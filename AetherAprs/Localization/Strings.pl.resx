@@ -605,6 +605,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortStatusConnected" xml:space="preserve"><value>Połączono</value></data>
   <data name="PortStatusDegraded" xml:space="preserve"><value>Zdegradowany</value></data>
   <data name="PortStatusWaitingToRetry" xml:space="preserve"><value>Oczekiwanie na ponowną próbę (próba {0})</value></data>
+  <data name="PortLastReceive" xml:space="preserve"><value>Ostatni RX: {0}</value></data>
+  <data name="PortLastTransmit" xml:space="preserve"><value>Ostatni TX: {0}</value></data>
   <data name="KissTransportUnavailable" xml:space="preserve"><value>{0} nie jest dostępny na tej platformie</value></data>
   <data name="PortTypeAfsk" xml:space="preserve"><value>AFSK</value></data>
   <data name="AfskSettings" xml:space="preserve"><value>Ustawienia AFSK</value></data>

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
@@ -228,6 +229,78 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         await mapToggleTcs.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
         Assert.Equal(1, toggleCount);
         Assert.Equal(1, mapToggleCount);
+    }
+
+    [Fact]
+    public void StatusIndicators_AreMutuallyExclusive()
+    {
+        PortConfig config = new() { Name = "Port", IsEnabled = false };
+        PortItemViewModel vm = Create(config);
+
+        // A disabled port is stopped and nothing else.
+        Assert.True(vm.StatusIsStopped);
+        Assert.False(vm.StatusIsConnected);
+        Assert.False(vm.StatusIsBusy);
+        Assert.False(vm.StatusIsDegraded);
+
+        vm.IsEnabled = true;
+        Assert.False(vm.StatusIsStopped);
+        Assert.True(vm.StatusIsBusy);
+
+        vm.ApplySessionStatus(new PortSessionStatus(config.Id, PortSessionState.Connected));
+        Assert.True(vm.StatusIsConnected);
+        Assert.False(vm.StatusIsBusy);
+        Assert.False(vm.StatusIsDegraded);
+
+        vm.ApplySessionStatus(new PortSessionStatus(config.Id, PortSessionState.Degraded, Error: "boom"));
+        Assert.True(vm.StatusIsDegraded);
+        Assert.False(vm.StatusIsConnected);
+        Assert.False(vm.StatusIsBusy);
+        Assert.False(vm.StatusIsStopped);
+    }
+
+    [Fact]
+    public void ErrorText_IsShownOnlyWhileThePortIsMeantToRun()
+    {
+        PortConfig config = new() { Name = "Port", IsEnabled = true };
+        PortItemViewModel vm = Create(config);
+
+        Assert.Null(vm.ErrorText);
+        Assert.False(vm.HasError);
+
+        vm.ApplySessionStatus(new PortSessionStatus(config.Id, PortSessionState.Degraded, Error: "TLS failed"));
+        Assert.Equal(Localization.Strings.Format("ErrorPrefix", "TLS failed"), vm.ErrorText);
+        Assert.True(vm.HasError);
+
+        // Turning the port off hides the error: it is no longer a problem to fix.
+        vm.IsEnabled = false;
+        Assert.Null(vm.ErrorText);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public void ActivityText_ReportsLastReceiveAndTransmit()
+    {
+        PortConfig config = new() { Name = "Port", IsEnabled = true };
+        PortItemViewModel vm = Create(config);
+
+        Assert.Null(vm.ActivityText);
+        Assert.False(vm.HasActivity);
+
+        DateTimeOffset received = new(2026, 11, 28, 14, 44, 18, TimeSpan.Zero);
+        DateTimeOffset transmitted = new(2026, 11, 28, 14, 45, 30, TimeSpan.Zero);
+        vm.ApplySessionStatus(new PortSessionStatus(
+            config.Id,
+            PortSessionState.Connected,
+            LastReceiveUtc: received,
+            LastTransmitUtc: transmitted));
+
+        string expectedReceive = received.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
+        string expectedTransmit = transmitted.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
+
+        Assert.True(vm.HasActivity);
+        Assert.Contains(Localization.Strings.Format("PortLastReceive", expectedReceive), vm.ActivityText);
+        Assert.Contains(Localization.Strings.Format("PortLastTransmit", expectedTransmit), vm.ActivityText);
     }
 
     private static PortItemViewModel Create(PortConfig config) =>

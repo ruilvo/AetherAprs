@@ -14,44 +14,97 @@ xmlns:loc="clr-namespace:AetherAprs.Localization;assembly=AetherAprs"
              mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="100"
              x:Class="AetherAprs.Views.Components.PortItemComponent"
              x:DataType="vm:PortItemViewModel">
-  
+
+  <UserControl.Resources>
+    <!-- Status colours. They are fixed rather than themed so the meaning of the
+         indicator does not change with the selected Material palette. -->
+    <SolidColorBrush x:Key="PortStatusConnectedBrush" Color="#2E7D32" />
+    <SolidColorBrush x:Key="PortStatusBusyBrush" Color="#EF6C00" />
+    <SolidColorBrush x:Key="PortStatusErrorBrush" Color="#C62828" />
+    <SolidColorBrush x:Key="PortStatusStoppedBrush" Color="#9E9E9E" />
+  </UserControl.Resources>
+
   <controls:Card Classes="StandardCard" HorizontalAlignment="Stretch">
-    <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
-      <!-- Clickable area for edit -->
-      <Button Grid.Row="0" Grid.Column="0" Grid.RowSpan="2"
-              Background="Transparent" BorderThickness="0" Padding="8"
-              Command="{Binding EditCommand}"
-              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-              HorizontalContentAlignment="Left">
-        <StackPanel>
-          <!-- Port name -->
-          <TextBlock Text="{Binding Name}"
-                     Classes="Headline6"
-                     Foreground="{DynamicResource MaterialBodyBrush}" />
-          
-          <!-- Status text -->
-          <TextBlock Text="{Binding StatusText}"
-                     Classes="Caption"
-                     Foreground="{DynamicResource MaterialBodyLightBrush}"
-                     Margin="0,4,0,0" />
-        </StackPanel>
-      </Button>
+    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto"
+          ColumnSpacing="12" RowSpacing="6">
 
-      <!-- Type badge -->
-      <Border Grid.Row="0" Grid.Column="1" Classes="PrimaryBadge">
-        <TextBlock Text="{Binding TypeName}" />
-      </Border>
+      <!-- Runtime state indicator, vertically centred over the whole card -->
+      <Panel Grid.Row="0" Grid.RowSpan="3" Grid.Column="0"
+             Width="14" Height="14"
+             VerticalAlignment="Center">
+        <Ellipse Width="10" Height="10"
+                 Fill="{StaticResource PortStatusConnectedBrush}"
+                 IsVisible="{Binding StatusIsConnected}" />
+        <Ellipse Width="10" Height="10"
+                 Fill="{StaticResource PortStatusBusyBrush}"
+                 IsVisible="{Binding StatusIsBusy}" />
+        <Ellipse Width="10" Height="10"
+                 Fill="{StaticResource PortStatusErrorBrush}"
+                 IsVisible="{Binding StatusIsDegraded}" />
+        <Ellipse Width="10" Height="10"
+                 Fill="{StaticResource PortStatusStoppedBrush}"
+                 IsVisible="{Binding StatusIsStopped}" />
+      </Panel>
 
-      <!-- Toggle switch (make it accessible with min height) -->
-      <ToggleSwitch Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="2"
-                    IsChecked="{Binding IsEnabled}"
-                    VerticalAlignment="Center"
-                    MinHeight="48" />
+      <!-- Port name -->
+      <TextBlock Grid.Row="0" Grid.Column="1"
+                 Text="{Binding Name}"
+                 Classes="Headline6"
+                 Foreground="{DynamicResource MaterialBodyBrush}"
+                 TextTrimming="CharacterEllipsis"
+                 VerticalAlignment="Center" />
 
-      <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+      <!-- Type badge and enable switch -->
+      <StackPanel Grid.Row="0" Grid.Column="2"
+                  Orientation="Horizontal"
+                  Spacing="8"
+                  VerticalAlignment="Center">
+        <Border Classes="PrimaryBadge">
+          <TextBlock Text="{Binding TypeName}" />
+        </Border>
+
+        <ToggleSwitch IsChecked="{Binding IsEnabled}"
+                      VerticalAlignment="Center"
+                      MinHeight="48" />
+      </StackPanel>
+
+      <!-- What the port is doing, why it is not connected, and recent traffic -->
+      <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Spacing="2">
+        <TextBlock Text="{Binding StatusText}"
+                   Classes="Caption"
+                   Foreground="{DynamicResource MaterialBodyLightBrush}" />
+
+        <TextBlock Text="{Binding ErrorText}"
+                   Classes="Caption"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding HasError}"
+                   Foreground="{DynamicResource MaterialValidationErrorBrush}" />
+
+        <TextBlock Text="{Binding ActivityText}"
+                   Classes="Caption"
+                   IsVisible="{Binding HasActivity}"
+                   Foreground="{DynamicResource MaterialBodyLightBrush}" />
+      </StackPanel>
+
+      <!-- Port actions -->
+      <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
                   Orientation="Horizontal"
                   HorizontalAlignment="Right"
                   Spacing="4">
+        <!-- Settings -->
+        <Button Background="Transparent"
+                BorderThickness="0"
+                Padding="8"
+                VerticalAlignment="Center"
+                Command="{Binding EditCommand}"
+                ToolTip.Tip="{loc:Loc EditPort}"
+                AutomationProperties.Name="{loc:Loc EditPort}">
+          <avalonia:MaterialIcon Kind="CogOutline"
+                                 Width="24"
+                                 Height="24"
+                                 Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
+        </Button>
+
         <!-- Show on map -->
         <Button Background="Transparent"
                 BorderThickness="0"
@@ -74,7 +127,7 @@ xmlns:loc="clr-namespace:AetherAprs.Localization;assembly=AetherAprs"
           </Panel>
         </Button>
 
-        <!-- Delete button -->
+        <!-- Delete -->
         <Button Background="Transparent"
                 BorderThickness="0"
                 Command="{Binding DeleteCommand}"

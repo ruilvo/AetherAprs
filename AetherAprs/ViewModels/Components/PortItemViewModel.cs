@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
@@ -78,6 +80,68 @@ public partial class PortItemViewModel : ViewModelBase
     /// <summary>When the session will next try to connect, if it is waiting.</summary>
     public DateTimeOffset? NextRetryUtc => _sessionStatus?.NextRetryUtc;
 
+    /// <summary>Whether the session reports a live connection.</summary>
+    public bool StatusIsConnected => IsEnabled && _sessionStatus?.State == PortSessionState.Connected;
+
+    /// <summary>Whether the session reports a degraded connection.</summary>
+    public bool StatusIsDegraded => IsEnabled && _sessionStatus?.State == PortSessionState.Degraded;
+
+    /// <summary>
+    /// Whether the port is enabled but neither connected nor degraded, so the card
+    /// shows it as working on the connection rather than as healthy.
+    /// </summary>
+    public bool StatusIsBusy => IsEnabled && !StatusIsConnected && !StatusIsDegraded;
+
+    /// <summary>Whether the operator has switched the port off.</summary>
+    public bool StatusIsStopped => !IsEnabled;
+
+    /// <summary>
+    /// Last receive and transmit times reported by the session, or
+    /// <see langword="null"/> when neither has happened since it started.
+    /// </summary>
+    public string? ActivityText
+    {
+        get
+        {
+            if (_sessionStatus is not { } status)
+            {
+                return null;
+            }
+
+            List<string> parts = [];
+
+            if (FormatActivity(status.LastReceiveUtc) is { } received)
+            {
+                parts.Add(Localization.Strings.Format("PortLastReceive", received));
+            }
+
+            if (FormatActivity(status.LastTransmitUtc) is { } transmitted)
+            {
+                parts.Add(Localization.Strings.Format("PortLastTransmit", transmitted));
+            }
+
+            return parts.Count == 0 ? null : string.Join(" · ", parts);
+        }
+    }
+
+    /// <summary>Whether there is any last-receive/transmit activity to show.</summary>
+    public bool HasActivity => ActivityText is not null;
+
+    /// <summary>
+    /// The session's last error, shown only while the port is meant to be running.
+    /// A stopped port reports no error: the operator turned it off on purpose.
+    /// </summary>
+    public string? ErrorText =>
+        IsEnabled && _sessionStatus?.Error is { Length: > 0 } error
+            ? Localization.Strings.Format("ErrorPrefix", error)
+            : null;
+
+    /// <summary>Whether <see cref="ErrorText"/> has something to show.</summary>
+    public bool HasError => ErrorText is not null;
+
+    private static string? FormatActivity(DateTimeOffset? utc) =>
+        utc?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
+
     [ObservableProperty]
     public partial bool IsEnabled { get; set; }
 
@@ -91,9 +155,26 @@ public partial class PortItemViewModel : ViewModelBase
     public void ApplySessionStatus(PortSessionStatus? status)
     {
         _sessionStatus = status;
+        RaiseStatusProperties();
+    }
+
+    /// <summary>
+    /// Refreshes every property the card renders from the session status, so a
+    /// single transition updates the text, the indicator, and the details.
+    /// </summary>
+    private void RaiseStatusProperties()
+    {
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(RetryCount));
         OnPropertyChanged(nameof(NextRetryUtc));
+        OnPropertyChanged(nameof(StatusIsConnected));
+        OnPropertyChanged(nameof(StatusIsDegraded));
+        OnPropertyChanged(nameof(StatusIsBusy));
+        OnPropertyChanged(nameof(StatusIsStopped));
+        OnPropertyChanged(nameof(ActivityText));
+        OnPropertyChanged(nameof(HasActivity));
+        OnPropertyChanged(nameof(ErrorText));
+        OnPropertyChanged(nameof(HasError));
     }
 
     public PortItemViewModel(
@@ -119,7 +200,7 @@ public partial class PortItemViewModel : ViewModelBase
 
     partial void OnIsEnabledChanged(bool value)
     {
-        OnPropertyChanged(nameof(StatusText));
+        RaiseStatusProperties();
         if (!_isInitializing)
         {
             _ = HandleToggleAsync();
