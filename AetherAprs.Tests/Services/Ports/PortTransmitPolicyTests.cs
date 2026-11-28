@@ -30,8 +30,9 @@ public sealed class PortTransmitPolicyTests
         sessionManager
             .SendAsync(port.Id, Arg.Any<AprsPacket>(), Arg.Any<CancellationToken>())
             .Returns(PortSessionSendStatus.Sent);
+        IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
 
-        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager);
+        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
 
         PortTransmitOutcome outcome = await policy.SendAsync(
             port.Id,
@@ -42,6 +43,7 @@ public sealed class PortTransmitPolicyTests
         Assert.Equal(PortSessionSendStatus.Sent, outcome.Status);
         Assert.False(outcome.StartedSession);
         await sessionManager.DidNotReceive().StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
+        await supervisor.DidNotReceive().StartPortAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -52,8 +54,9 @@ public sealed class PortTransmitPolicyTests
         sessionManager
             .SendAsync(port.Id, Arg.Any<AprsPacket>(), Arg.Any<CancellationToken>())
             .Returns(PortSessionSendStatus.NotRunning);
+        IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
 
-        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager);
+        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
 
         PortTransmitOutcome outcome = await policy.SendAsync(
             port.Id,
@@ -64,6 +67,7 @@ public sealed class PortTransmitPolicyTests
         Assert.Equal(PortSessionSendStatus.NotRunning, outcome.Status);
         Assert.False(outcome.StartedSession);
         await sessionManager.DidNotReceive().StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
+        await supervisor.DidNotReceive().StartPortAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -74,8 +78,9 @@ public sealed class PortTransmitPolicyTests
         sessionManager
             .SendAsync(port.Id, Arg.Any<AprsPacket>(), Arg.Any<CancellationToken>())
             .Returns(PortSessionSendStatus.NotRunning);
+        IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
 
-        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager);
+        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
 
         PortTransmitOutcome outcome = await policy.SendAsync(
             port.Id,
@@ -85,21 +90,23 @@ public sealed class PortTransmitPolicyTests
 
         Assert.Equal(PortSessionSendStatus.NotRunning, outcome.Status);
         await sessionManager.DidNotReceive().StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
+        await supervisor.DidNotReceive().StartPortAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task SendAsync_NoSessionAndEnabledPort_StartsThenSendsAndReportsTheStart()
+    public async Task SendAsync_NoSessionAndEnabledPort_StartsThroughTheSupervisorThenSends()
     {
         PortConfig port = CreatePort(isEnabled: true);
         IPortSessionManager sessionManager = Substitute.For<IPortSessionManager>();
         sessionManager
             .SendAsync(port.Id, Arg.Any<AprsPacket>(), Arg.Any<CancellationToken>())
             .Returns(PortSessionSendStatus.NotRunning, PortSessionSendStatus.Sent);
-        sessionManager
-            .StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>())
-            .Returns(PortSessionStartResult.Started(port.Id, "TcpKiss"));
+        IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
+        supervisor
+            .StartPortAsync(port.Id, Arg.Any<CancellationToken>())
+            .Returns(new PortSessionStatus(port.Id, PortSessionState.Connected));
 
-        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager);
+        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
 
         PortTransmitOutcome outcome = await policy.SendAsync(
             port.Id,
@@ -109,7 +116,10 @@ public sealed class PortTransmitPolicyTests
 
         Assert.Equal(PortSessionSendStatus.Sent, outcome.Status);
         Assert.True(outcome.StartedSession);
-        await sessionManager.Received(1).StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
+        // The policy asks the lifecycle owner, never the modem owner directly, so an
+        // implicit start is visible in the status the operator is looking at.
+        await supervisor.Received(1).StartPortAsync(port.Id, Arg.Any<CancellationToken>());
+        await sessionManager.DidNotReceive().StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -120,12 +130,12 @@ public sealed class PortTransmitPolicyTests
         sessionManager
             .SendAsync(port.Id, Arg.Any<AprsPacket>(), Arg.Any<CancellationToken>())
             .Returns(PortSessionSendStatus.NotRunning);
-        InvalidOperationException failure = new("modem refused");
-        sessionManager
-            .StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>())
-            .Returns(PortSessionStartResult.Failed(port.Id, failure));
+        IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
+        supervisor
+            .StartPortAsync(port.Id, Arg.Any<CancellationToken>())
+            .Returns(new PortSessionStatus(port.Id, PortSessionState.Degraded) { Error = "modem refused" });
 
-        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager);
+        PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
 
         PortTransmitOutcome outcome = await policy.SendAsync(
             port.Id,
@@ -135,7 +145,7 @@ public sealed class PortTransmitPolicyTests
 
         Assert.Equal(PortSessionSendStatus.NotRunning, outcome.Status);
         Assert.False(outcome.StartedSession);
-        Assert.Same(failure, outcome.Error);
+        Assert.Equal("modem refused", outcome.Error?.Message);
     }
 
     private static PortConfig CreatePort(bool isEnabled) => new()

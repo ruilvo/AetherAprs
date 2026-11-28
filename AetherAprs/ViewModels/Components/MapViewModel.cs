@@ -47,6 +47,63 @@ public partial class MapViewModel(IUserLocationLayerService userLocationLayerSer
     [ObservableProperty]
     public partial bool HasUserMovedMap { get; set; }
 
+    /// <summary>
+    /// The world point the map was last showing, if it has been laid out at least once.
+    /// </summary>
+    /// <remarks>
+    /// The page view is discarded when the operator navigates away, but the map is
+    /// part of the operator's session: coming back must show the same place instead
+    /// of snapping back to the current position. The view records the viewport here
+    /// and restores it when it is created again.
+    /// </remarks>
+    public MPoint? LastCenterPoint { get; private set; }
+
+    /// <summary>The resolution the map last used, in world units per pixel.</summary>
+    public double? LastResolution { get; private set; }
+
+    /// <summary>The rotation, in degrees, the map last used.</summary>
+    public double? LastRotation { get; private set; }
+
+    /// <summary>Whether a previous viewport is available to restore.</summary>
+    public bool HasSavedViewport => LastCenterPoint is not null && LastResolution is not null;
+
+    /// <summary>
+    /// Records the viewport the map is showing so a recreated page can restore it.
+    /// </summary>
+    /// <param name="viewport">The viewport reported by the navigator.</param>
+    public void RememberViewport(Viewport viewport)
+    {
+        // A viewport without a size is the map before its first layout, not a place
+        // the operator chose to look at.
+        if (viewport.Width <= 0 || viewport.Height <= 0)
+        {
+            return;
+        }
+
+        LastCenterPoint = new MPoint(viewport.CenterX, viewport.CenterY);
+        LastResolution = viewport.Resolution;
+        LastRotation = viewport.Rotation;
+    }
+
+    /// <summary>
+    /// Builds the viewport a recreated map should show, keeping the size it is about
+    /// to be laid out with.
+    /// </summary>
+    /// <param name="current">The navigator's current viewport.</param>
+    /// <returns>The viewport to apply, or <see langword="null"/> when nothing was saved.</returns>
+    public Viewport? CreateRestoreViewport(Viewport current)
+    {
+        return HasSavedViewport
+            ? current with
+            {
+                CenterX = LastCenterPoint!.X,
+                CenterY = LastCenterPoint.Y,
+                Resolution = LastResolution!.Value,
+                Rotation = LastRotation ?? 0
+            }
+            : null;
+    }
+
     [RelayCommand]
     public void CenterOnUser()
     {

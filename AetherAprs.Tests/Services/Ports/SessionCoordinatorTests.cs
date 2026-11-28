@@ -231,6 +231,87 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
+    public async Task StartPortAsync_ConnectsOnlyThatPort_AndArmsOnlyIt()
+    {
+        Guid portId = Guid.NewGuid();
+        FakePortController controller = new();
+        await using SessionCoordinator coordinator = CreateCoordinator(controller, new RecordingStateStore());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus status = await coordinator.StartPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortSessionState.Connected, status.State);
+        Assert.Equal(portId, Assert.Single(coordinator.Ports).PortId);
+        Assert.True(coordinator.Intent.Includes(portId));
+        Assert.Equal(SessionLifecycleState.Running, coordinator.State);
+    }
+
+    [Fact]
+    public async Task StartPortAsync_FirstAttemptFails_ReturnsDegradedAndKeepsSupervising()
+    {
+        Guid portId = Guid.NewGuid();
+        FakePortController controller = new() { FailuresBeforeSuccess = 1 };
+        await using SessionCoordinator coordinator = CreateCoordinator(controller, new RecordingStateStore());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus status = await coordinator.StartPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+
+        // The caller learns the first outcome, but the port stays armed so the
+        // supervisor keeps retrying instead of reporting a permanent stop.
+        Assert.Equal(PortSessionState.Degraded, status.State);
+        Assert.False(string.IsNullOrEmpty(status.Error));
+        Assert.True(coordinator.Intent.Includes(portId));
+    }
+
+    [Fact]
+    public async Task StopPortAsync_StopsOnlyThatPort_AndKeepsTheRestRunning()
+    {
+        Guid first = Guid.NewGuid();
+        Guid second = Guid.NewGuid();
+        FakePortController controller = new();
+        await using SessionCoordinator coordinator = CreateCoordinator(controller, new RecordingStateStore());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        await coordinator.StartAsync([first, second], TestContext.Current.CancellationToken);
+        Assert.Equal(SessionLifecycleState.Running, coordinator.State);
+
+        PortSessionStopResult result = await coordinator.StopPortAsync(
+            first,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortSessionStopStatus.Stopped, result.Status);
+        Assert.Equal(PortSessionState.Stopped, coordinator.FindStatus(first)!.State);
+        Assert.Equal(PortSessionState.Connected, coordinator.FindStatus(second)!.State);
+        Assert.False(coordinator.Intent.Includes(first));
+        Assert.True(coordinator.Intent.Includes(second));
+        // The aggregate follows what is still running, not the port that just stopped.
+        Assert.Equal(SessionLifecycleState.Running, coordinator.State);
+    }
+
+    [Fact]
+    public async Task ForgetPortAsync_RemovesTheRuntimeStatusOfADeletedPort()
+    {
+        Guid portId = Guid.NewGuid();
+        FakePortController controller = new();
+        await using SessionCoordinator coordinator = CreateCoordinator(controller, new RecordingStateStore());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);
+
+        PortSessionStopResult result = await coordinator.ForgetPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortSessionStopStatus.Stopped, result.Status);
+        Assert.Null(coordinator.FindStatus(portId));
+        Assert.Empty(coordinator.Ports);
+        Assert.False(coordinator.Intent.IsArmed);
+        Assert.Equal(SessionLifecycleState.Stopped, coordinator.State);
+    }
+
+    [Fact]
     public async Task SessionStateStore_RoundTripsSnapshotThroughTheDatabase()
     {
         using TempAppDatabase database = TempAppDatabase.CreateEmpty();

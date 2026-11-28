@@ -61,15 +61,14 @@ public interface IApplicationSessionControl
 /// </summary>
 /// <remarks>
 /// The order is the contract: disarm the supervisor first so no reconnect can
-/// create a new modem generation, then sweep every running session, then cancel
-/// location work, then release the keep-alive reasons that held the foreground
-/// service. A failing step is recorded and the next one still runs: a stop that
-/// gives up halfway leaves the operator with a notification they cannot dismiss.
+/// create a new modem generation, then cancel location work, then release the
+/// keep-alive reasons that held the foreground service. A failing step is
+/// recorded and the next one still runs: a stop that gives up halfway leaves the
+/// operator with a notification they cannot dismiss.
 /// </remarks>
 public sealed class ApplicationSessionControl : IApplicationSessionControl, IDisposable
 {
-    private readonly SessionCoordinator _coordinator;
-    private readonly IPortService _portService;
+    private readonly IPortSessionSupervisor _supervisor;
     private readonly ILocationCoordinator _locationCoordinator;
     private readonly IKeepAliveService _keepAliveService;
     private readonly ILogger<ApplicationSessionControl> _logger;
@@ -79,26 +78,22 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
     /// <summary>
     /// Initializes a new application-session stop owner.
     /// </summary>
-    /// <param name="coordinator">The session supervisor that owns the intent.</param>
-    /// <param name="portService">The compatibility façade over running sessions.</param>
+    /// <param name="supervisor">The session supervisor that owns the intent and every modem.</param>
     /// <param name="locationCoordinator">The owner of the location worker and its purposes.</param>
     /// <param name="keepAliveService">The serialized foreground-service hold.</param>
     /// <param name="logger">The logger for stop failures.</param>
     public ApplicationSessionControl(
-        SessionCoordinator coordinator,
-        IPortService portService,
+        IPortSessionSupervisor supervisor,
         ILocationCoordinator locationCoordinator,
         IKeepAliveService keepAliveService,
         ILogger<ApplicationSessionControl> logger)
     {
-        ArgumentNullException.ThrowIfNull(coordinator);
-        ArgumentNullException.ThrowIfNull(portService);
+        ArgumentNullException.ThrowIfNull(supervisor);
         ArgumentNullException.ThrowIfNull(locationCoordinator);
         ArgumentNullException.ThrowIfNull(keepAliveService);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _coordinator = coordinator;
-        _portService = portService;
+        _supervisor = supervisor;
         _locationCoordinator = locationCoordinator;
         _keepAliveService = keepAliveService;
         _logger = logger;
@@ -117,14 +112,10 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
         await _stopGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            // Disarm and disconnect in one step. The coordinator rejects reconnects
-            // once it is stopping, so no new session can appear while the rest of
-            // the teardown runs.
-            await RunStepAsync("session", _coordinator.StopAsync, failures).ConfigureAwait(false);
-
-            // A send may have started a session implicitly, outside the
-            // coordinator's armed set, so sweep every running modem as well.
-            await RunStepAsync("ports", _portService.StopAllPortsAsync, failures).ConfigureAwait(false);
+            // Disarm and disconnect in one step. The coordinator owns every session
+            // (startup, operator toggle, implicit transmit start), so this sweep is
+            // what stops the modems; no second path can leave one running.
+            await RunStepAsync("session", StopPortsAsync, failures).ConfigureAwait(false);
 
             // Location tracking is the other long-lived worker that holds the
             // foreground service. The session stop ends every purpose, not just the
@@ -156,6 +147,33 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
         }
 
         return failures.Count == 0 ? ApplicationSessionStopResult.Success : new(failures);
+    }
+
+    /// <summary>
+    /// Stops every supervised port and reports the ones that could not disconnect.
+    /// </summary>
+    private async Task StopPortsAsync()
+    {
+        IReadOnlyList<PortSessionStopResult> results = await _supervisor
+            .StopAllPortsAsync(CancellationToken.None)
+            .ConfigureAwait(false);
+
+        List<string> failedPorts = [];
+        foreach (PortSessionStopResult result in results)
+        {
+            if (result.Status is PortSessionStopStatus.Failed)
+            {
+                failedPorts.Add($"{result.PortId}: {result.Error?.Message}");
+            }
+        }
+
+        if (failedPorts.Count > 0)
+        {
+            // Report the failures so the caller knows the teardown was incomplete;
+            // the remaining steps still run.
+            throw new InvalidOperationException(
+                $"Some ports did not stop: {string.Join("; ", failedPorts)}");
+        }
     }
 
     private async Task RunStepAsync(

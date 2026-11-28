@@ -388,6 +388,10 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             }
             else
             {
+                // A port the operator just created is enabled by default: saving the
+                // form is the request to run it, so it must connect immediately
+                // instead of waiting for a second visit to toggle it on.
+                config.IsEnabled = true;
                 await _portService.AddPortAsync(config);
             }
 

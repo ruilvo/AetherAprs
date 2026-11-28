@@ -577,6 +577,36 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         harness.Navigation.Received(1).GoBack();
     }
 
+    [Fact]
+    public async Task Save_WithANewPort_PersistsItEnabledSoItStartsImmediately()
+    {
+        PortEditingHarness harness = CreateHarness();
+        harness.ViewModel.SelectedPortSettingsType = typeof(KissSettings);
+        harness.ViewModel.Name = "New port";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        // Saving a new port is the request to run it: the port must not come back
+        // disabled and wait for a second, manual toggle.
+        await harness.PortService.Received(1).AddPortAsync(Arg.Is<PortConfig>(config =>
+            config.IsEnabled &&
+            config.Name == "New port"));
+    }
+
+    [Fact]
+    public async Task Save_WithAnExistingDisabledPort_KeepsItDisabled()
+    {
+        PortEditingHarness harness = CreateHarness(existingConfig: ExistingAprsIsPort());
+        harness.ViewModel.Name = "Renamed";
+
+        await harness.ViewModel.SaveCommand.ExecuteAsync(null);
+
+        // Editing settings must never switch a port the operator turned off back on.
+        await harness.PortService.Received(1).UpdatePortAsync(Arg.Is<PortConfig>(config =>
+            config.Name == "Renamed" && !config.IsEnabled));
+        await harness.PortService.DidNotReceive().AddPortAsync(Arg.Any<PortConfig>());
+    }
+
     [Theory]
     [InlineData("delay", -1)]
     [InlineData("tail", -1)]

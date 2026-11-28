@@ -85,6 +85,43 @@ public interface ISessionStatusSource
 }
 
 /// <summary>
+/// The lifecycle owner of the ports the operator asked to run.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This is the only component that starts and stops modem sessions on behalf of
+/// operator intent. <see cref="PortService"/> and the transmit policy ask it,
+/// instead of driving <see cref="IPortSessionManager"/> themselves, so the status
+/// the UI renders can never disagree with the session that is actually running.
+/// </para>
+/// <para>
+/// Starting a port arms it for supervision: a failed first attempt leaves the port
+/// degraded and the coordinator keeps retrying. Only an explicit stop disarms it.
+/// That is what keeps saved enablement independent of a transient network failure.
+/// </para>
+/// </remarks>
+public interface IPortSessionSupervisor : ISessionStatusSource
+{
+    /// <summary>The status of one port, or <see langword="null"/> when it was never seen.</summary>
+    PortSessionStatus? FindStatus(Guid portId);
+
+    /// <summary>
+    /// Arms a port and connects it. Completes after the first attempt, whether it
+    /// succeeded or not; supervision retries a failure in the background.
+    /// </summary>
+    Task<PortSessionStatus> StartPortAsync(Guid portId, CancellationToken cancellationToken = default);
+
+    /// <summary>Disarms a port, cancels its retries and disconnects it.</summary>
+    Task<PortSessionStopResult> StopPortAsync(Guid portId, CancellationToken cancellationToken = default);
+
+    /// <summary>Stops a port and forgets its runtime status, for a deleted port.</summary>
+    Task<PortSessionStopResult> ForgetPortAsync(Guid portId, CancellationToken cancellationToken = default);
+
+    /// <summary>Disarms and disconnects every supervised port.</summary>
+    Task<IReadOnlyList<PortSessionStopResult>> StopAllPortsAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Coordinates application lifecycle and reconnect work independently of the UI.
 /// </summary>
 /// <remarks>
@@ -95,7 +132,7 @@ public interface ISessionStatusSource
 /// instead of once per packet. Stopping always uses an internal deadline: a
 /// cancelled caller cannot leave sessions half torn down.
 /// </remarks>
-public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
+public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSupervisor
 {
     private static readonly TimeSpan DefaultInitialBackoff = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DefaultMaximumBackoff = TimeSpan.FromMinutes(5);
@@ -116,6 +153,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, PortSessionStatus> _ports = [];
     private readonly Dictionary<Guid, Task> _reconnectTasks = [];
+    private readonly Dictionary<Guid, CancellationTokenSource> _portCts = [];
 
     private CancellationTokenSource? _sessionCts;
     private SessionIntent _intent = SessionIntent.Disarmed;
@@ -213,6 +251,15 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
         }
     }
 
+    /// <inheritdoc />
+    public PortSessionStatus? FindStatus(Guid portId)
+    {
+        lock (_gate)
+        {
+            return _ports.TryGetValue(portId, out PortSessionStatus? status) ? status : null;
+        }
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -244,7 +291,14 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
         StartDiagnosticTimer();
     }
 
-    public async Task StartAsync(
+    /// <summary>
+    /// Arms every port in the set and starts supervising them.
+    /// </summary>
+    /// <remarks>
+    /// This is the startup path: it returns as soon as the reconnect work is
+    /// scheduled, so a slow transport never delays the rest of the application.
+    /// </remarks>
+    public Task StartAsync(
         IReadOnlyCollection<Guid> portIds,
         CancellationToken cancellationToken = default)
     {
@@ -254,8 +308,20 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
             throw new ArgumentException("At least one port is required.", nameof(portIds));
         }
 
-        IReadOnlyList<Guid> armedPortIds;
+        return ArmAsync(portIds, cancellationToken);
+    }
 
+    /// <inheritdoc />
+    public async Task<PortSessionStatus> StartPortAsync(
+        Guid portId,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        TaskCompletionSource<PortSessionStatus> firstAttempt = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        bool supervised;
         lock (_gate)
         {
             if (!_initialized)
@@ -263,37 +329,161 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                 throw new InvalidOperationException("Session coordinator is not initialized.");
             }
 
-            if (_state is not SessionLifecycleState.Stopped)
+            if (_state is SessionLifecycleState.Stopping)
             {
-                return;
+                throw new InvalidOperationException("The session is stopping.");
             }
 
-            _intent = SessionIntent.Armed(portIds);
-            armedPortIds = _intent.PortIds;
-            _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            _state = SessionLifecycleState.Starting;
-            foreach (Guid portId in armedPortIds)
-            {
-                _ports[portId] = new PortSessionStatus(
-                    portId,
-                    PortSession.Fire(PortSessionState.Stopped, PortSessionTrigger.Connect));
-            }
+            _intent = SessionIntent.Armed([.. _intent.PortIds, portId]);
+            _sessionCts ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            supervised = TryStartReconnectLoopLocked(portId, firstAttempt);
         }
 
         PublishTransition();
 
+        if (!supervised)
+        {
+            // Another caller is already supervising this port; its retries are what
+            // the operator will see, so report the state that exists now.
+            return FindStatus(portId)
+                ?? new PortSessionStatus(portId, PortSessionState.Connecting);
+        }
+
+        return await firstAttempt.Task.ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<PortSessionStopResult> StopPortAsync(
+        Guid portId,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        Task? loop;
+        CancellationTokenSource? portCts;
         lock (_gate)
         {
-            foreach (Guid portId in armedPortIds)
-            {
-                if (_sessionCts is null || _state is SessionLifecycleState.Stopping or SessionLifecycleState.Stopped)
-                {
-                    break;
-                }
+            _intent = SessionIntent.Armed(_intent.PortIds.Where(id => id != portId));
+            _reconnectTasks.Remove(portId, out loop);
+            _portCts.Remove(portId, out portCts);
+        }
 
-                _reconnectTasks[portId] = ReconnectLoopAsync(portId, _sessionCts.Token);
+        portCts?.Cancel();
+
+        using CancellationTokenSource teardown = new(_teardownTimeout);
+        PortSessionStopResult result = await StopOneAsync(portId, loop, teardown.Token).ConfigureAwait(false);
+
+        portCts?.Dispose();
+
+        PublishTransition();
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<PortSessionStopResult> ForgetPortAsync(
+        Guid portId,
+        CancellationToken cancellationToken = default)
+    {
+        PortSessionStopResult result = await StopPortAsync(portId, cancellationToken).ConfigureAwait(false);
+
+        bool changed;
+        lock (_gate)
+        {
+            changed = _ports.Remove(portId);
+            UpdateAggregateStateLocked();
+        }
+
+        if (changed)
+        {
+            PublishTransition();
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<PortSessionStopResult>> StopAllPortsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        return StopCoreAsync();
+    }
+
+    /// <summary>
+    /// Adds ports to the intent and schedules their supervision without waiting for
+    /// the first attempt.
+    /// </summary>
+    private Task ArmAsync(IEnumerable<Guid> portIds, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (!_initialized)
+            {
+                throw new InvalidOperationException("Session coordinator is not initialized.");
+            }
+
+            if (_state is SessionLifecycleState.Stopping)
+            {
+                return Task.CompletedTask;
+            }
+
+            _intent = SessionIntent.Armed([.. _intent.PortIds, .. portIds]);
+            _sessionCts ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            foreach (Guid portId in _intent.PortIds)
+            {
+                _ = TryStartReconnectLoopLocked(portId, firstAttempt: null);
             }
         }
+
+        PublishTransition();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Creates the supervision loop for one port when it is not already running.
+    /// The caller must hold <see cref="_gate"/>.
+    /// </summary>
+    /// <returns><see langword="true"/> when a new loop was started.</returns>
+    private bool TryStartReconnectLoopLocked(
+        Guid portId,
+        TaskCompletionSource<PortSessionStatus>? firstAttempt)
+    {
+        if (_sessionCts is null || _state is SessionLifecycleState.Stopping)
+        {
+            return false;
+        }
+
+        if (_reconnectTasks.TryGetValue(portId, out Task? running) && !running.IsCompleted)
+        {
+            return false;
+        }
+
+        PortSessionState current = _ports.TryGetValue(portId, out PortSessionStatus? known)
+            ? known.State
+            : PortSessionState.Stopped;
+        PortSessionState connecting = PortSession.CanFire(current, PortSessionTrigger.Connect)
+            ? PortSession.Fire(current, PortSessionTrigger.Connect)
+            : current;
+
+        _ports[portId] = (known ?? new PortSessionStatus(portId, connecting)) with
+        {
+            State = connecting,
+            RetryCount = 0,
+            NextRetryUtc = null,
+            Error = null
+        };
+
+        // The port is armed and connecting, so the aggregate must say so even before
+        // the first attempt reports back: a slow BLE connect otherwise leaves the
+        // whole session reading Stopped while a modem is being opened.
+        UpdateAggregateStateLocked();
+
+        CancellationTokenSource portCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
+        _portCts[portId] = portCts;
+        _reconnectTasks[portId] = ReconnectLoopAsync(portId, firstAttempt, portCts.Token);
+        return true;
     }
 
     /// <summary>
@@ -307,7 +497,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
     public async Task StopAsync()
     {
         ThrowIfDisposed();
-        await StopCoreAsync().ConfigureAwait(false);
+        _ = await StopCoreAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -371,36 +561,55 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                 return Task.CompletedTask;
             }
 
-            _reconnectTasks[portId] = ReconnectLoopAsync(portId, _sessionCts.Token);
+            _ = TryStartReconnectLoopLocked(portId, firstAttempt: null);
         }
 
         return Task.CompletedTask;
     }
 
-    private async Task StopCoreAsync()
+    /// <summary>
+    /// Disarms every port, cancels supervision and disconnects the transports.
+    /// </summary>
+    /// <remarks>
+    /// Teardown always runs against an internal deadline so a wedged transport
+    /// cannot keep the session alive after the operator asked to stop. Every port
+    /// is reported, including the ones whose disconnect failed.
+    /// </remarks>
+    private async Task<IReadOnlyList<PortSessionStopResult>> StopCoreAsync()
     {
-        Task[] reconnectTasks;
         Guid[] ports;
+        Task[] loops;
+        CancellationTokenSource[] portCts;
 
         lock (_gate)
         {
-            if (_state == SessionLifecycleState.Stopped)
+            if (_state is SessionLifecycleState.Stopped
+                && _reconnectTasks.Count == 0
+                && _portCts.Count == 0)
             {
-                return;
+                return [];
             }
 
             _intent = SessionIntent.Disarmed;
             _state = SessionLifecycleState.Stopping;
-            reconnectTasks = [.. _reconnectTasks.Values];
             ports = [.. _ports.Keys];
+            loops = [.. _reconnectTasks.Values];
+            portCts = [.. _portCts.Values];
+            _reconnectTasks.Clear();
+            _portCts.Clear();
             _sessionCts?.Cancel();
+        }
+
+        foreach (CancellationTokenSource portCtsSource in portCts)
+        {
+            portCtsSource.Cancel();
         }
 
         using CancellationTokenSource teardown = new(_teardownTimeout);
 
         try
         {
-            await Task.WhenAll(reconnectTasks).WaitAsync(teardown.Token).ConfigureAwait(false);
+            await Task.WhenAll(loops).WaitAsync(teardown.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -416,49 +625,19 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                 $"A reconnect loop ended with an error: {exception.Message}");
         }
 
+        List<PortSessionStopResult> results = [with(ports.Length)];
         foreach (Guid portId in ports)
         {
-            try
-            {
-                await _portController.DisconnectAsync(portId, teardown.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (teardown.IsCancellationRequested)
-            {
-                _diagnostics?.Record(
-                    "session",
-                    DiagnosticSeverity.Warning,
-                    "Stopping",
-                    "The teardown deadline expired while disconnecting ports.");
-                break;
-            }
-            catch (Exception exception)
-            {
-                _diagnostics?.Record(
-                    "session",
-                    DiagnosticSeverity.Error,
-                    "Stopping",
-                    $"A port could not be disconnected: {exception.Message}");
-            }
+            results.Add(await StopOneAsync(portId, loop: null, teardown.Token).ConfigureAwait(false));
+        }
+
+        foreach (CancellationTokenSource portCtsSource in portCts)
+        {
+            portCtsSource.Dispose();
         }
 
         lock (_gate)
         {
-            foreach (Guid portId in ports)
-            {
-                _ = PortSession.TryFire(
-                    _ports[portId].State,
-                    PortSessionTrigger.Disconnect,
-                    out PortSessionState stopped);
-
-                _ports[portId] = _ports[portId] with
-                {
-                    State = stopped,
-                    NextRetryUtc = null,
-                    Error = null
-                };
-            }
-
-            _reconnectTasks.Clear();
             _sessionCts?.Dispose();
             _sessionCts = null;
             _state = SessionLifecycleState.Stopped;
@@ -478,9 +657,92 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                 "Stopping",
                 "The teardown deadline expired before the final session state was written.");
         }
+
+        return results;
     }
 
-    private async Task ReconnectLoopAsync(Guid portId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Waits for one port's supervision to end, disconnects it, and records it as
+    /// stopped. Never throws: a port that fails to disconnect is still released.
+    /// </summary>
+    private async Task<PortSessionStopResult> StopOneAsync(
+        Guid portId,
+        Task? loop,
+        CancellationToken teardownToken)
+    {
+        if (loop is not null)
+        {
+            try
+            {
+                await loop.WaitAsync(teardownToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (teardownToken.IsCancellationRequested)
+            {
+                _diagnostics?.Record(
+                    "session",
+                    DiagnosticSeverity.Warning,
+                    "Stopping",
+                    "The teardown deadline expired while waiting for a reconnect attempt.");
+            }
+            catch (Exception)
+            {
+                // The loop already recorded the failure on the port status.
+            }
+        }
+
+        Exception? error = null;
+        try
+        {
+            await _portController.DisconnectAsync(portId, teardownToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (teardownToken.IsCancellationRequested)
+        {
+            _diagnostics?.Record(
+                "session",
+                DiagnosticSeverity.Warning,
+                "Stopping",
+                "The teardown deadline expired while disconnecting a port.");
+        }
+        catch (Exception exception)
+        {
+            error = exception;
+            _diagnostics?.Record(
+                "session",
+                DiagnosticSeverity.Error,
+                "Stopping",
+                $"A port could not be disconnected: {exception.Message}");
+        }
+
+        lock (_gate)
+        {
+            if (_ports.TryGetValue(portId, out PortSessionStatus? current))
+            {
+                _ = PortSession.TryFire(
+                    current.State,
+                    PortSessionTrigger.Disconnect,
+                    out PortSessionState stopped);
+
+                _ports[portId] = current with
+                {
+                    State = stopped,
+                    RetryCount = 0,
+                    NextRetryUtc = null,
+                    Error = null
+                };
+            }
+
+            UpdateAggregateStateLocked();
+        }
+
+        return error is null
+            ? PortSessionStopResult.Stopped(portId)
+            : PortSessionStopResult.Failed(portId, error);
+    }
+
+    private async Task ReconnectLoopAsync(
+        Guid portId,
+        TaskCompletionSource<PortSessionStatus>? firstAttempt,
+        CancellationToken cancellationToken)
     {
         int retryCount = 0;
 
@@ -509,10 +771,12 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                         NextRetryUtc = null,
                         Error = null
                     });
+                ReportFirstAttempt(portId, firstAttempt);
                 return;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                ReportFirstAttempt(portId, firstAttempt);
                 return;
             }
             catch (Exception ex)
@@ -529,9 +793,38 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
                         Error = ex.Message
                     });
 
-                await _delayAsync(delay, cancellationToken).ConfigureAwait(false);
+                // Only the caller that asked for this start needs the first outcome;
+                // later attempts are supervision.
+                ReportFirstAttempt(portId, firstAttempt);
+                firstAttempt = null;
+
+                try
+                {
+                    await _delayAsync(delay, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
             }
         }
+
+        ReportFirstAttempt(portId, firstAttempt);
+    }
+
+    /// <summary>
+    /// Publishes the outcome of the first supervised attempt to the caller that
+    /// asked for the start, if it is still waiting.
+    /// </summary>
+    private void ReportFirstAttempt(Guid portId, TaskCompletionSource<PortSessionStatus>? firstAttempt)
+    {
+        if (firstAttempt is null)
+        {
+            return;
+        }
+
+        firstAttempt.TrySetResult(
+            FindStatus(portId) ?? new PortSessionStatus(portId, PortSessionState.Stopped));
     }
 
     private TimeSpan CalculateBackoff(int retryCount)
@@ -616,7 +909,10 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
 
             SessionLifecycleState previousAggregateState = _state;
             UpdateAggregateStateLocked();
-            changed = _state != previousAggregateState;
+
+            // A per-port transition matters to the UI even when the aggregate does
+            // not move (two ports starting, one becoming connected).
+            changed = next != current.State || _state != previousAggregateState;
         }
 
         if (changed)
@@ -629,21 +925,34 @@ public sealed class SessionCoordinator : IAsyncDisposable, ISessionStatusSource
 
     private void UpdateAggregateStateLocked()
     {
-        if (_ports.Count == 0)
-        {
-            _state = SessionLifecycleState.Stopped;
-        }
-        else if (_state is SessionLifecycleState.Stopping)
+        if (_state is SessionLifecycleState.Stopping)
         {
             return;
         }
-        else if (_ports.Values.All(port => port.State == PortSessionState.Connected))
+
+        // Aggregate over the ports that are meant to run. A port the operator
+        // stopped is not "starting": asking about it kept the whole session stuck
+        // in Starting forever, which is exactly what the card rendered.
+        List<PortSessionStatus> active = [];
+        foreach (PortSessionStatus port in _ports.Values)
         {
-            _state = SessionLifecycleState.Running;
+            if (port.State is not PortSessionState.Stopped)
+            {
+                active.Add(port);
+            }
         }
-        else if (_ports.Values.Any(port => port.State is PortSessionState.Degraded))
+
+        if (active.Count == 0)
+        {
+            _state = SessionLifecycleState.Stopped;
+        }
+        else if (active.Any(port => port.State is PortSessionState.Degraded))
         {
             _state = SessionLifecycleState.Degraded;
+        }
+        else if (active.All(port => port.State == PortSessionState.Connected))
+        {
+            _state = SessionLifecycleState.Running;
         }
         else
         {

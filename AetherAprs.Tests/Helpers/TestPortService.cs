@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System;
+
 using AetherAprs.Services.Diagnostics;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
@@ -13,8 +15,8 @@ namespace AetherAprs.Tests.Helpers;
 
 /// <summary>
 /// Builds the real port runtime over a temporary database: configuration owner,
-/// session manager, ingest queue and forwarding queue, wired the way the
-/// composition root wires them.
+/// session manager, lifecycle supervisor, ingest queue and forwarding queue, wired
+/// the way the composition root wires them.
 /// </summary>
 internal static class TestPortService
 {
@@ -27,12 +29,22 @@ internal static class TestPortService
             database,
             collaborators.SecretProtector);
 
+        // The coordinator is the single lifecycle owner, exactly as in the
+        // composition root. The controller resolves port settings per connect, so
+        // it talks to the manager and the configuration, never back to the facade.
+        PortSessionController controller = new(configuration, sessionManager);
+        SessionCoordinator supervisor = new(
+            controller,
+            StoreFactory.CreateSessionStateStore(database),
+            diagnosticPersistInterval: TimeSpan.Zero);
+        supervisor.InitializeAsync().GetAwaiter().GetResult();
+
         PacketIngestPipeline ingest = new(
             collaborators.PacketStorageService,
             NullLogger<PacketIngestPipeline>.Instance,
             collaborators.DiagnosticSink,
             collaborators.IngestOptions);
-        PortTransmitPolicy transmitPolicy = new(configuration, sessionManager);
+        PortTransmitPolicy transmitPolicy = new(configuration, sessionManager, supervisor);
         DigipeatRouter digipeat = new(
             configuration,
             sessionManager,
@@ -51,6 +63,7 @@ internal static class TestPortService
         return new PortService(
             configuration,
             sessionManager,
+            supervisor,
             transmitPolicy,
             ingest,
             digipeat,

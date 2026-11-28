@@ -274,7 +274,7 @@ public sealed class DigipeatRouterTests
         await using DigipeatRouter router = new(
             configuration,
             sessionManager,
-            new PortTransmitPolicy(configuration, sessionManager),
+            new PortTransmitPolicy(configuration, sessionManager, Substitute.For<IPortSessionSupervisor>()),
             digipeater,
             NullLogger<DigipeatRouter>.Instance);
 
@@ -418,7 +418,7 @@ public sealed class DigipeatRouterTests
         DigipeatRouter router = new(
             configuration,
             sessionManager,
-            new PortTransmitPolicy(configuration, sessionManager),
+            new PortTransmitPolicy(configuration, sessionManager, Substitute.For<IPortSessionSupervisor>()),
             digipeater,
             NullLogger<DigipeatRouter>.Instance,
             options: options,

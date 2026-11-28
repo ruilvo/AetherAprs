@@ -182,7 +182,7 @@ public sealed class PortServiceTests
     }
 
     [Fact]
-    public async Task SetPortEnabledAsyncWithNullTypeSettingsLeavesIsEnabledFalse()
+    public async Task SetPortEnabledAsyncWithNullTypeSettingsKeepsTheSavedIntentEnabled()
     {
         PortConfig port = new()
         {
@@ -194,13 +194,15 @@ public sealed class PortServiceTests
         using TempAppDatabase db = TempAppDatabase.Create(port);
         PortService service = await CreateAndInitializeServiceAsync(db);
 
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => service.SetPortEnabledAsync(port.Id, true));
+        // A connect the transport rejects must not rewrite the operator's choice:
+        // the intent stays enabled, the failure is visible, and supervision retries.
+        await service.SetPortEnabledAsync(port.Id, true);
 
-        Assert.Contains("Failed to start port", ex.Message, StringComparison.Ordinal);
-        Assert.False(Assert.Single(service.Ports).IsEnabled);
+        Assert.True(Assert.Single(service.Ports).IsEnabled);
         using AppDbContext context = db.CreateContext();
-        Assert.False(Assert.Single(context.Ports.AsNoTracking()).IsEnabled);
+        Assert.True(Assert.Single(context.Ports.AsNoTracking()).IsEnabled);
+
+        await service.SetPortEnabledAsync(port.Id, false);
     }
 
     [Fact]

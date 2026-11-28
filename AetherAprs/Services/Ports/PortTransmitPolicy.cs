@@ -20,16 +20,20 @@ internal sealed class PortTransmitPolicy : IPortTransmitPolicy
 {
     private readonly IPortConfigurationSource _configurationSource;
     private readonly IPortSessionManager _sessionManager;
+    private readonly IPortSessionSupervisor _supervisor;
 
     public PortTransmitPolicy(
         IPortConfigurationSource configurationSource,
-        IPortSessionManager sessionManager)
+        IPortSessionManager sessionManager,
+        IPortSessionSupervisor supervisor)
     {
         ArgumentNullException.ThrowIfNull(configurationSource);
         ArgumentNullException.ThrowIfNull(sessionManager);
+        ArgumentNullException.ThrowIfNull(supervisor);
 
         _configurationSource = configurationSource;
         _sessionManager = sessionManager;
+        _supervisor = supervisor;
     }
 
     /// <inheritdoc />
@@ -58,12 +62,17 @@ internal sealed class PortTransmitPolicy : IPortTransmitPolicy
             return new PortTransmitOutcome(PortSessionSendStatus.NotRunning, StartedSession: false);
         }
 
-        PortSessionStartResult start = await _sessionManager
-            .StartAsync(port, cancellationToken)
+        // Start through the supervisor, never around it: an implicit start still
+        // has to appear in the session status the operator is looking at.
+        PortSessionStatus status = await _supervisor
+            .StartPortAsync(portId, cancellationToken)
             .ConfigureAwait(false);
-        if (!start.IsRunning)
+        if (status.State is not (PortSessionState.Connected or PortSessionState.Connecting))
         {
-            return new PortTransmitOutcome(PortSessionSendStatus.NotRunning, StartedSession: false, start.Error);
+            return new PortTransmitOutcome(
+                PortSessionSendStatus.NotRunning,
+                StartedSession: false,
+                status.Error is { Length: > 0 } error ? new InvalidOperationException(error) : null);
         }
 
         if (await _sessionManager

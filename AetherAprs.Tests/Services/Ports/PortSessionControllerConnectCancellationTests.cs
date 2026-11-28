@@ -3,34 +3,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
-using AetherAprs.Models.Aprs.Packets;
-using AetherAprs.Services.Packets;
-using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Tests.Helpers;
 using AetherAprs.Transports.Kiss;
-
-using NSubstitute;
 
 using Xunit;
 
 namespace AetherAprs.Tests.Services.Ports;
 
 /// <summary>
-/// Regression tests: the session start path must forward the
-/// caller's cancellation token through <see cref="IKissStreamFactory"/> to the
-/// Bluetooth connector, so a stuck BLE/RFCOMM connect can be aborted.
+/// Regression tests: the connect path must forward the caller's cancellation token
+/// through <see cref="IKissStreamFactory"/> to the Bluetooth connector, so a stuck
+/// BLE/RFCOMM connect can be aborted by the supervisor.
 /// </summary>
-public sealed class PortServiceConnectCancellationTests
+public sealed class PortSessionControllerConnectCancellationTests
 {
     [Fact]
-    public async Task StartSessionAsync_ForwardsCancellationToBluetoothConnectors()
+    public async Task ConnectAsync_ForwardsCancellationToBluetoothConnectors()
     {
         Guid classicPortId = Guid.NewGuid();
         Guid lePortId = Guid.NewGuid();
@@ -46,34 +40,49 @@ public sealed class PortServiceConnectCancellationTests
             {
                 DeviceAddress = "AA:BB:CC:DD:EE:FF"
             }));
-        await using PortService service = CreateService(db, factory);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
 
-        await AssertCancellationIsForwardedAsync(service, classicPortId, classicConnector);
-        await AssertCancellationIsForwardedAsync(service, lePortId, leConnector);
+        IPortConfigurationService configuration = StoreFactory.CreatePortConfigurationService(db);
+        await configuration.InitializeAsync(TestContext.Current.CancellationToken);
+        PortSessionController controller = new(
+            configuration,
+            TestSessionManager.Create(TestModemFactory.Create(kissStreamFactory: factory)));
+
+        await AssertCancellationIsForwardedAsync(controller, classicPortId, classicConnector);
+        await AssertCancellationIsForwardedAsync(controller, lePortId, leConnector);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_UnknownPort_FailsInsteadOfConnecting()
+    {
+        using TempAppDatabase db = TempAppDatabase.Create();
+        IPortConfigurationService configuration = StoreFactory.CreatePortConfigurationService(db);
+        await configuration.InitializeAsync(TestContext.Current.CancellationToken);
+        PortSessionController controller = new(
+            configuration,
+            TestSessionManager.Create(TestModemFactory.Create()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => controller.ConnectAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
     }
 
     private static async Task AssertCancellationIsForwardedAsync(
-        PortService service,
+        PortSessionController controller,
         Guid portId,
         BlockingConnector connector)
     {
         using CancellationTokenSource cts = new();
-        Task<PortSessionStartResult> startTask = service.StartSessionAsync(portId, cts.Token);
+        Task connect = controller.ConnectAsync(portId, cts.Token);
 
         await connector.Entered.Task.WaitAsync(
             TestTimeouts.TestTimeout,
             TestContext.Current.CancellationToken);
         cts.Cancel();
 
-        // Cancellation is reported as a structured result rather than an exception,
-        // so supervision can distinguish it from a rejected transport, but the
-        // original OperationCanceledException must still be attached.
-        PortSessionStartResult result = await startTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+        // Cancellation must surface to the supervisor as cancellation so it can tell
+        // an operator stop from a rejected transport.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => connect.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken));
 
-        Assert.Equal(PortSessionStartStatus.Cancelled, result.Status);
-        Assert.IsType<OperationCanceledException>(result.Error, exactMatch: false);
-        Assert.False(result.IsRunning);
         Assert.True(connector.CapturedToken.CanBeCanceled);
         Assert.True(connector.CapturedToken.IsCancellationRequested);
         Assert.True(connector.ObservedCancellation);
@@ -91,27 +100,6 @@ public sealed class PortServiceConnectCancellationTests
             Transport = transport
         }
     };
-
-    private static PortService CreateService(TempAppDatabase db, IKissStreamFactory kissStreamFactory)
-    {
-        IDigipeaterService digipeater = Substitute.For<IDigipeaterService>();
-        digipeater.GetDigipeatTargets(
-            Arg.Any<AprsPacket>(),
-            Arg.Any<Guid>(),
-            Arg.Any<bool>(),
-            Arg.Any<IReadOnlyList<PortInfo>>())
-            .Returns([]);
-
-        return TestPortService.Create(
-            db,
-            TestSessionManager.Create(TestModemFactory.Create(kissStreamFactory: kissStreamFactory)),
-            new TestPortService.PortServiceCollaborators
-            {
-                PacketStorageService = Substitute.For<IPacketStorageService>(),
-                DigipeaterService = digipeater,
-                KeepAliveService = Substitute.For<IKeepAliveService>()
-            });
-    }
 
     private sealed class BlockingConnector(Type settingsType) : IKissStreamConnector
     {
@@ -146,5 +134,4 @@ public sealed class PortServiceConnectCancellationTests
             throw new InvalidOperationException("The blocking connect completed unexpectedly.");
         }
     }
-
 }

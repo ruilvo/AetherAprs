@@ -21,6 +21,7 @@ public partial class HomePage : UserControl
 {
     private HomeViewModel? _currentViewModel;
     private MPoint? _pendingCenterPoint;
+    private bool _restoreViewportPending;
     private bool _mapEventsWired;
 
     public HomePage()
@@ -41,6 +42,7 @@ public partial class HomePage : UserControl
         WireMapEvents();
         BindViewModel(DataContext as HomeViewModel);
         TryApplyPendingCenter();
+        TryRestoreViewport();
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -51,6 +53,7 @@ public partial class HomePage : UserControl
         UnbindViewModel();
         UnwireMapEvents();
         _pendingCenterPoint = null;
+        _restoreViewportPending = false;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -93,7 +96,11 @@ public partial class HomePage : UserControl
         }
     }
 
-    private void OnLayoutChanged(object? sender, EventArgs e) => TryApplyPendingCenter();
+    private void OnLayoutChanged(object? sender, EventArgs e)
+    {
+        TryApplyPendingCenter();
+        TryRestoreViewport();
+    }
 
     private void BindViewModel(HomeViewModel? viewModel)
     {
@@ -138,11 +145,23 @@ public partial class HomePage : UserControl
             mapModel.ZoomInRequested += OnZoomInRequested;
             mapModel.ZoomOutRequested += OnZoomOutRequested;
 
-            // The first location fix can arrive before this view is created (tracking
-            // starts at app startup and the fused provider returns almost instantly),
-            // in which case the auto-center event fires with no subscriber attached.
-            // Re-issue the request; this is a no-op while no location is known yet.
-            mapModel.CenterOnUser();
+            // A page created after the operator already looked around has to come
+            // back to the same place. Only a map without a remembered viewport
+            // follows the live position, so returning to the page never yanks the
+            // map away from where it was left.
+            if (mapModel.HasSavedViewport)
+            {
+                _restoreViewportPending = true;
+            }
+            else
+            {
+                // The first location fix can arrive before this view is created
+                // (tracking starts at app startup and the fused provider returns
+                // almost instantly), in which case the auto-center event fires with
+                // no subscriber attached. Re-issue the request; this is a no-op
+                // while no location is known yet.
+                mapModel.CenterOnUser();
+            }
         }
     }
 
@@ -171,9 +190,15 @@ public partial class HomePage : UserControl
         _currentViewModel = null;
     }
 
-    private void OnViewportChanged(object? sender, ViewportChangedEventArgs e) =>
+    private void OnViewportChanged(object? sender, ViewportChangedEventArgs e)
+    {
+        // Remember where the operator is looking so a recreated page restores it
+        // instead of snapping back to the user's position.
+        _currentViewModel?.Map?.RememberViewport(e.Viewport);
+
         // Forward resolution changes so the beacons layer can re-cluster as the user zooms.
         _currentViewModel?.UpdateMapResolution(e.Viewport.Resolution);
+    }
 
     private void OnMapPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e) =>
         // User is interacting with the map - disable follow mode
@@ -209,6 +234,30 @@ public partial class HomePage : UserControl
 
         _pendingCenterPoint = null;
         ApplyCenterPoint(navigator, mapPoint);
+    }
+
+    private void TryRestoreViewport()
+    {
+        if (!_restoreViewportPending)
+        {
+            return;
+        }
+
+        Navigator? navigator = MapControl.Map?.Navigator;
+        if (navigator is null || !HasMapViewport(navigator))
+        {
+            // Wait for the first layout: a viewport without a size cannot be
+            // restored meaningfully.
+            return;
+        }
+
+        Viewport? target = _currentViewModel?.Map?.CreateRestoreViewport(navigator.Viewport);
+        _restoreViewportPending = false;
+
+        if (target is { } viewport)
+        {
+            navigator.SetViewport(viewport);
+        }
     }
 
     private static bool HasMapViewport(Navigator navigator)

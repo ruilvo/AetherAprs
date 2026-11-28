@@ -7,10 +7,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AetherAprs.Configuration;
 using AetherAprs.Models;
-using AetherAprs.Models.Aprs.Packets;
-using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Lifecycle;
 using AetherAprs.Services.Location;
 using AetherAprs.Services.Platform;
@@ -55,18 +52,25 @@ public sealed class ApplicationSessionControlTests
     }
 
     [Fact]
-    public async Task StopAsync_SweepsSessionsTheCoordinatorDidNotArm()
+    public async Task StopAsync_StopsEverySupervisedPort_EvenOneStartedByATransmit()
     {
-        // A send can start a modem implicitly, so the coordinator's armed set is not
-        // the whole running set: the port service sweep is what closes that gap.
-        FakePortService portService = new();
-        await using SessionCoordinator coordinator = CreateCoordinator(new FakePortController());
-        ApplicationSessionControl control = CreateControl(coordinator, portService: portService);
+        // Implicit transmit starts now go through the supervisor, so its disarm is
+        // the whole running set: there is no second session outside its knowledge.
+        Guid portId = Guid.NewGuid();
+        FakePortController controller = new();
+        await using SessionCoordinator coordinator = CreateCoordinator(controller);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        _ = await coordinator.StartPortAsync(portId, TestContext.Current.CancellationToken);
+        Assert.Equal(PortSessionState.Connected, Assert.Single(coordinator.Ports).State);
+
+        ApplicationSessionControl control = CreateControl(coordinator);
 
         ApplicationSessionStopResult result = await control.StopAsync();
 
         Assert.True(result.Succeeded);
-        Assert.Equal(1, portService.StopAllCalls);
+        Assert.False(coordinator.Intent.IsArmed);
+        Assert.Equal(PortSessionState.Stopped, Assert.Single(coordinator.Ports).State);
+        Assert.Equal(1, controller.DisconnectAttempts);
     }
 
     [Fact]
@@ -87,18 +91,15 @@ public sealed class ApplicationSessionControlTests
     }
 
     [Fact]
-    public async Task StopAsync_ReportsAFailedStep_AndStillRunsTheRest()
+    public async Task StopAsync_ReportsAFailedPortStep_AndStillRunsTheRest()
     {
-        FakePortService portService = new()
-        {
-            StopFailure = new InvalidOperationException("simulated failure")
-        };
         FakeLocationTrackingService location = new();
         FakeKeepAliveService keepAlive = new();
-        await using SessionCoordinator coordinator = CreateCoordinator(new FakePortController());
+        await using SessionCoordinator coordinator = CreateCoordinator(new ThrowingController());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        _ = await coordinator.StartPortAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
         ApplicationSessionControl control = CreateControl(
             coordinator,
-            portService: portService,
             location: location,
             keepAlive: keepAlive);
 
@@ -106,8 +107,7 @@ public sealed class ApplicationSessionControlTests
 
         Assert.False(result.Succeeded);
         ApplicationSessionStopFailure failure = Assert.Single(result.Failures);
-        Assert.Equal("ports", failure.Step);
-        Assert.Equal("simulated failure", failure.Message);
+        Assert.Equal("session", failure.Step);
 
         // The operator asked to close the application: one failed step must not
         // leave location polling or the foreground service running.
@@ -118,20 +118,24 @@ public sealed class ApplicationSessionControlTests
     [Fact]
     public async Task StopAsync_SerializesConcurrentStops()
     {
-        FakePortService portService = new() { BlockStop = true };
-        await using SessionCoordinator coordinator = CreateCoordinator(new FakePortController());
-        ApplicationSessionControl control = CreateControl(coordinator, portService: portService);
+        BlockingDisconnectController controller = new();
+        await using SessionCoordinator coordinator = CreateCoordinator(controller);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        _ = await coordinator.StartPortAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
+        ApplicationSessionControl control = CreateControl(coordinator);
 
         Task<ApplicationSessionStopResult> first = control.StopAsync();
-        await portService.StopEntered.Task;
+        await controller.DisconnectEntered.Task;
         Task<ApplicationSessionStopResult> second = control.StopAsync();
 
-        portService.ReleaseStop();
+        controller.ReleaseDisconnect();
 
         await Task.WhenAll(first, second);
 
-        Assert.Equal(1, portService.MaxConcurrentStops);
-        Assert.Equal(2, portService.StopAllCalls);
+        // The stop gate keeps the two disconnects from interleaving, so the teardown
+        // runs once and the second call reuses the already-stopped state.
+        Assert.Equal(1, controller.MaxConcurrentDisconnects);
+        Assert.Equal(0, controller.Failures);
     }
 
     [Fact]
@@ -152,11 +156,9 @@ public sealed class ApplicationSessionControlTests
 
     private static ApplicationSessionControl CreateControl(
         SessionCoordinator coordinator,
-        FakePortService? portService = null,
         FakeLocationTrackingService? location = null,
         FakeKeepAliveService? keepAlive = null) => new(
             coordinator,
-            portService ?? new FakePortService(),
             new LocationCoordinator(
             location ?? new FakeLocationTrackingService(),
             TimeProvider.System,
@@ -164,7 +166,7 @@ public sealed class ApplicationSessionControlTests
             keepAlive ?? new FakeKeepAliveService(),
             NullLogger<ApplicationSessionControl>.Instance);
 
-    private static SessionCoordinator CreateCoordinator(FakePortController controller) =>
+    private static SessionCoordinator CreateCoordinator(ISessionPortController controller) =>
         new(
             controller,
             new RecordingStateStore(),
@@ -199,6 +201,58 @@ public sealed class ApplicationSessionControlTests
         }
     }
 
+    /// <summary>
+    /// Connects but refuses to disconnect, so the teardown has a failing step that
+    /// the rest of the stop must survive.
+    /// </summary>
+    private sealed class ThrowingController : ISessionPortController
+    {
+        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("simulated disconnect failure");
+    }
+
+    /// <summary>
+    /// Holds the disconnect open so two stops can be observed for serialization.
+    /// </summary>
+    private sealed class BlockingDisconnectController : ISessionPortController
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _activeDisconnects;
+
+        public int MaxConcurrentDisconnects { get; private set; }
+
+        public int Failures { get; private set; }
+
+        public TaskCompletionSource DisconnectEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseDisconnect() => _gate.TrySetResult();
+
+        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken)
+        {
+            int active = Interlocked.Increment(ref _activeDisconnects);
+            MaxConcurrentDisconnects = Math.Max(MaxConcurrentDisconnects, active);
+            DisconnectEntered.TrySetResult();
+
+            try
+            {
+                await _gate.Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                Failures++;
+                throw;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeDisconnects);
+            }
+        }
+    }
+
     private sealed class RecordingStateStore : ISessionStateStore
     {
         public Task<SessionSnapshot?> LoadAsync(CancellationToken cancellationToken) =>
@@ -206,68 +260,6 @@ public sealed class ApplicationSessionControlTests
 
         public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken) =>
             Task.CompletedTask;
-    }
-
-    private sealed class FakePortService : IPortService
-    {
-        private readonly TaskCompletionSource _stopGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _activeStops;
-
-        public int StopAllCalls { get; private set; }
-        public int MaxConcurrentStops { get; private set; }
-        public bool BlockStop { get; init; }
-        public Exception? StopFailure { get; init; }
-        public TaskCompletionSource StopEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public IReadOnlyList<PortConfig> Ports => [];
-
-        public event EventHandler? PortsChanged
-        {
-            add { }
-            remove { }
-        }
-
-        public event EventHandler<PortPacketReceivedEventArgs>? PacketReceived
-        {
-            add { }
-            remove { }
-        }
-
-        public void ReleaseStop() => _stopGate.TrySetResult();
-
-        public async Task StopAllPortsAsync()
-        {
-            StopAllCalls++;
-            int active = Interlocked.Increment(ref _activeStops);
-            MaxConcurrentStops = Math.Max(MaxConcurrentStops, active);
-            StopEntered.TrySetResult();
-
-            try
-            {
-                if (BlockStop)
-                {
-                    await _stopGate.Task;
-                }
-
-                if (StopFailure is not null)
-                {
-                    throw StopFailure;
-                }
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _activeStops);
-            }
-        }
-
-        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task AddPortAsync(PortConfig port) => Task.CompletedTask;
-        public Task UpdatePortAsync(PortConfig port) => Task.CompletedTask;
-        public Task RemovePortAsync(Guid id) => Task.CompletedTask;
-        public Task SetPortEnabledAsync(Guid id, bool enabled) => Task.CompletedTask;
-        public Task SetPortShowOnMapAsync(Guid id, bool showOnMap) => Task.CompletedTask;
-        public Task SendPacketAsync(Guid id, AprsPacket packet) => Task.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class FakeLocationTrackingService : ILocationTrackingService

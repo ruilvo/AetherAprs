@@ -159,9 +159,10 @@ public static class ServiceProviderFactory
         services.AddSingleton<PortService>();
         services.AddSingleton<IPortService>(services => services.GetRequiredService<PortService>());
         services.AddSingleton<IPortServiceTelemetry>(services => services.GetRequiredService<PortService>());
-        services.AddSingleton<IPortSessionRuntime>(services => services.GetRequiredService<PortService>());
-        services.AddSingleton<ISessionPortController, PortServiceSessionController>();
+        services.AddSingleton<ISessionPortController, PortSessionController>();
         services.AddSingleton<SessionCoordinator>();
+        services.AddSingleton<IPortSessionSupervisor>(
+            services => services.GetRequiredService<SessionCoordinator>());
         services.AddSingleton<ISessionStatusSource>(
             services => services.GetRequiredService<SessionCoordinator>());
         services.AddSingleton<SessionCoordinatorTelemetryBridge>();

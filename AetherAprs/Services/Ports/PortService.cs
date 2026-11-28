@@ -28,10 +28,11 @@ namespace AetherAprs.Services.Ports;
 /// operator intent, forwards observations to consumers, and keeps the
 /// keep-alive reason aligned with the running set.
 /// </summary>
-public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRuntime, IAsyncDisposable
+public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
 {
     private readonly IPortConfigurationService _configuration;
     private readonly IPortSessionManager _sessionManager;
+    private readonly IPortSessionSupervisor _supervisor;
     private readonly IPortTransmitPolicy _transmitPolicy;
     private readonly IPacketIngestPipeline _ingestPipeline;
     private readonly IDigipeatRouter _digipeatRouter;
@@ -44,6 +45,7 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
     public PortService(
         IPortConfigurationService configuration,
         IPortSessionManager sessionManager,
+        IPortSessionSupervisor supervisor,
         IPortTransmitPolicy transmitPolicy,
         IPacketIngestPipeline ingestPipeline,
         IDigipeatRouter digipeatRouter,
@@ -53,6 +55,7 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(sessionManager);
+        ArgumentNullException.ThrowIfNull(supervisor);
         ArgumentNullException.ThrowIfNull(transmitPolicy);
         ArgumentNullException.ThrowIfNull(ingestPipeline);
         ArgumentNullException.ThrowIfNull(digipeatRouter);
@@ -61,6 +64,7 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
 
         _configuration = configuration;
         _sessionManager = sessionManager;
+        _supervisor = supervisor;
         _transmitPolicy = transmitPolicy;
         _ingestPipeline = ingestPipeline;
         _digipeatRouter = digipeatRouter;
@@ -106,23 +110,27 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
     /// <summary>Total inbound packets dropped across all ports.</summary>
     public long TotalDroppedPackets => _ingestPipeline.TotalDroppedPackets;
 
-    /// <inheritdoc />
-    public Task<PortSessionStartResult> StartSessionAsync(Guid portId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Persists a new port and starts it when the operator asked for it to run.
+    /// </summary>
+    /// <remarks>
+    /// A port the operator just added is enabled by default, so a newly created
+    /// port starts immediately instead of waiting for a second manual toggle.
+    /// </remarks>
+    public async Task AddPortAsync(PortConfig port)
     {
-        PortConfig? port = _configuration.Find(portId);
-        if (port is null)
+        ArgumentNullException.ThrowIfNull(port);
+
+        await _configuration.AddAsync(port, CancellationToken.None).ConfigureAwait(false);
+
+        if (port.IsEnabled)
         {
-            return Task.FromResult(PortSessionStartResult.UnknownPort(portId));
+            await RequestPortPermissionsAsync(port).ConfigureAwait(false);
+            _ = await _supervisor.StartPortAsync(port.Id, CancellationToken.None).ConfigureAwait(false);
         }
 
-        return _sessionManager.StartAsync(port, cancellationToken);
+        await SyncKeepAliveAsync().ConfigureAwait(false);
     }
-
-    /// <inheritdoc />
-    public Task<PortSessionStopResult> StopSessionAsync(Guid portId, CancellationToken cancellationToken) =>
-        _sessionManager.StopAsync(portId, cancellationToken: cancellationToken);
-
-    public Task AddPortAsync(PortConfig port) => _configuration.AddAsync(port, CancellationToken.None);
 
     public async Task UpdatePortAsync(PortConfig updatedPort)
     {
@@ -136,16 +144,16 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
 
         bool storedIsEnabled = stored.IsEnabled;
 
-        // Ask the manager before the write so the restart decision reflects the
-        // session that is actually running, not the newly published intent.
-        bool wasRunning = _sessionManager.IsRunning(updatedPort.Id);
+        // Read the supervised set before the write so the restart decision reflects
+        // the session that is actually running, not the newly published intent.
+        bool wasSupervised = _supervisor.FindStatus(updatedPort.Id) is { State: not PortSessionState.Stopped };
 
         if (!await _configuration.UpdateAsync(updatedPort, CancellationToken.None).ConfigureAwait(false))
         {
             return;
         }
 
-        if (wasRunning || storedIsEnabled)
+        if (wasSupervised || storedIsEnabled || updatedPort.IsEnabled)
         {
             _logger.LogDebug(
                 "Restarting port {PortName} ({PortId}) after settings update.",
@@ -160,27 +168,27 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
             }
 
             // The running session was built from the previous settings, so it is
-            // stopped before the new ones are used; the manager serializes this
-            // against any concurrent start.
-            await _sessionManager
-                .StopAsync(updatedPort.Id, cancellationToken: CancellationToken.None)
+            // stopped before the new ones are used. The supervisor serializes this
+            // against its own retries and resolves the new settings on reconnect.
+            _ = await _supervisor
+                .StopPortAsync(updatedPort.Id, CancellationToken.None)
                 .ConfigureAwait(false);
 
             if (updatedPort.IsEnabled)
             {
-                PortSessionStartResult start = await _sessionManager
-                    .StartAsync(updatedPort.Clone(), CancellationToken.None)
+                PortSessionStatus status = await _supervisor
+                    .StartPortAsync(updatedPort.Id, CancellationToken.None)
                     .ConfigureAwait(false);
 
-                if (!start.IsRunning && start.Status != PortSessionStartStatus.Cancelled)
+                if (status.State is PortSessionState.Degraded)
                 {
                     // The edit is committed and the operator intent is preserved;
-                    // the port simply reports degraded until supervision retries.
+                    // the port reports degraded while supervision keeps retrying.
                     _logger.LogWarning(
-                        start.Error,
-                        "Port {PortName} ({PortId}) was updated but could not be restarted.",
+                        "Port {PortName} ({PortId}) was updated but the first reconnect failed: {Error}",
                         updatedPort.Name,
-                        updatedPort.Id);
+                        updatedPort.Id,
+                        status.Error);
                 }
             }
         }
@@ -190,10 +198,10 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
 
     public async Task RemovePortAsync(Guid id)
     {
-        // Stop and forget the runtime state first, so no gate or session outlives
+        // Stop and forget the runtime state first, so no supervised retry outlives
         // the configuration it belonged to.
-        await _sessionManager
-            .RemoveAsync(id, CancellationToken.None)
+        _ = await _supervisor
+            .ForgetPortAsync(id, CancellationToken.None)
             .ConfigureAwait(false);
 
         await _configuration.DeleteAsync(id, CancellationToken.None).ConfigureAwait(false);
@@ -232,28 +240,26 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
             // launch is asked about now, not only during the startup burst.
             await RequestPortPermissionsAsync(current).ConfigureAwait(false);
 
-            PortSessionStartResult start = await _sessionManager
-                .StartAsync(current, CancellationToken.None)
+            PortSessionStatus status = await _supervisor
+                .StartPortAsync(current.Id, CancellationToken.None)
                 .ConfigureAwait(false);
 
-            if (!start.IsRunning && start.Status != PortSessionStartStatus.Cancelled)
+            if (status.State is PortSessionState.Degraded)
             {
-                // The start failed: roll the installed intent back to disabled,
-                // durably first, before reporting the failure to the caller. This
-                // always writes, because the failure means the persisted intent
-                // cannot be honoured regardless of how it got there.
-                await _configuration
-                    .SetEnabledAsync(id, false, CancellationToken.None)
-                    .ConfigureAwait(false);
-
-                await SyncKeepAliveAsync().ConfigureAwait(false);
-                throw new InvalidOperationException($"Failed to start port '{current.Name}'.");
+                // The saved intent stays enabled: a transient network failure must
+                // never switch the operator's port off. Supervision keeps retrying
+                // and the card explains what is wrong.
+                _logger.LogWarning(
+                    "Port {PortName} ({PortId}) was enabled but the first connect failed: {Error}",
+                    current.Name,
+                    current.Id,
+                    status.Error);
             }
         }
         else
         {
-            await _sessionManager
-                .StopAsync(id, cancellationToken: CancellationToken.None)
+            _ = await _supervisor
+                .StopPortAsync(id, CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -318,8 +324,8 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
 
     public async Task StopAllPortsAsync()
     {
-        IReadOnlyList<PortSessionStopResult> results = await _sessionManager
-            .StopAllAsync(CancellationToken.None)
+        IReadOnlyList<PortSessionStopResult> results = await _supervisor
+            .StopAllPortsAsync(CancellationToken.None)
             .ConfigureAwait(false);
 
         int failures = results.Count(result => result.Status == PortSessionStopStatus.Failed);
@@ -416,12 +422,14 @@ public class PortService : IPortService, IPortServiceTelemetry, IPortSessionRunt
         _ingestPipeline.PacketStored -= OnPacketStored;
         await _digipeatRouter.DisposeAsync().ConfigureAwait(false);
 
-        // Stop sessions through the manager that owns them, bounded so a transport
+        // Stop sessions through the supervisor that owns them, bounded so a transport
         // that never answers cannot make disposal hang. A port that cannot be
         // reached is reported rather than allowed to block shutdown.
         using (CancellationTokenSource teardown = new(TimeSpan.FromSeconds(10)))
         {
-            IReadOnlyList<PortSessionStopResult> stops = await _sessionManager.StopAllAsync(teardown.Token).ConfigureAwait(false);
+            IReadOnlyList<PortSessionStopResult> stops = await _supervisor
+                .StopAllPortsAsync(teardown.Token)
+                .ConfigureAwait(false);
             foreach (PortSessionStopResult? failed in stops.Where(stop => stop.Status == PortSessionStopStatus.Failed))
             {
                 _logger.LogWarning(
