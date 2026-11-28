@@ -174,7 +174,7 @@ Load/save behaviour worth knowing when relocating settings:
 true), `Type` discriminator (`aprs-is` / `kiss` / `afsk` / null).
 
 - APRS-IS: `Server` (255), `ServerPort`, `Passcode` (32, secret-protected), `Filter`
-  (256, empty means receive all), `Security` (`Plaintext`=0 / `Tls`=1).
+  (256, empty means receive all). Connections are always plaintext; TLS is not offered.
 - KISS: `Transport` (`tcp` / `bt-spp` / `ble`); TCP `Host` (255) + `Port`; Bluetooth
   Classic `DeviceAddress` (64) + `DeviceName` (200); Bluetooth LE `DeviceAddress` (64),
   `DeviceName` (200), `ServiceUuid`, `RxCharacteristicUuid`, `TxCharacteristicUuid`.

@@ -57,7 +57,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="Passcode" xml:space="preserve"><value>Passcode</value></data>
   <data name="PasscodePlaceholder" xml:space="preserve"><value>Automatisch aus dem Rufzeichen übernommen</value></data>
   <data name="PortCredentialsUnavailableNotice" xml:space="preserve"><value>Der gespeicherte Passcode für diesen Port konnte nicht gelesen werden. Erneut eingeben, um das Senden wiederherzustellen; bis dahin bleibt der Port im reinen Empfangsbetrieb.</value></data>
-  <data name="UseTls" xml:space="preserve"><value>TLS verwenden (verschlüsselte Verbindung mit Zertifikatsprüfung)</value></data>
   <data name="FilterOptional" xml:space="preserve"><value>Filter (optional)</value></data>
   <data name="FilterRangeSection" xml:space="preserve"><value>Bereichsfilter (um einen Punkt)</value></data>
   <data name="FilterLatitude" xml:space="preserve"><value>Breitengrad</value></data>

@@ -107,22 +107,6 @@ public interface IPortTypeSettings
 }
 
 /// <summary>
-/// How an APRS-IS connection is secured.
-/// </summary>
-public enum AprsIsSecurityMode
-{
-    /// <summary>
-    /// Legacy plain-text TCP connection. Credentials and position data travel unencrypted.
-    /// </summary>
-    Plaintext = 0,
-
-    /// <summary>
-    /// TLS connection with normal certificate and hostname validation.
-    /// </summary>
-    Tls = 1
-}
-
-/// <summary>
 /// APRS-IS specific port configuration.
 /// </summary>
 public class AprsIsSettings : IPortTypeSettings
@@ -131,7 +115,6 @@ public class AprsIsSettings : IPortTypeSettings
     public const int DefaultServerPort = 14580;
     public const string DefaultPasscode = "-1";
     public const string DefaultFilter = "m/50";
-    public const AprsIsSecurityMode DefaultSecurity = AprsIsSecurityMode.Plaintext;
 
     /// <summary>
     /// Longest server address that fits the persisted column.
@@ -211,31 +194,13 @@ public class AprsIsSettings : IPortTypeSettings
         set => field = string.IsNullOrWhiteSpace(value) ? string.Empty : value;
     } = DefaultFilter;
 
-    /// <summary>
-    /// Gets or sets whether the connection uses TLS. Default is
-    /// <see cref="AprsIsSecurityMode.Plaintext"/> for backwards compatibility.
-    /// </summary>
-    public AprsIsSecurityMode Security
-    {
-        get;
-        set
-        {
-            if (!Enum.IsDefined(value))
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown APRS-IS security mode.");
-            }
-            field = value;
-        }
-    } = DefaultSecurity;
-
     /// <inheritdoc />
     public IPortTypeSettings Clone() => new AprsIsSettings
     {
         Server = Server,
         ServerPort = ServerPort,
         Passcode = Passcode,
-        Filter = Filter,
-        Security = Security
+        Filter = Filter
     };
 }
 
