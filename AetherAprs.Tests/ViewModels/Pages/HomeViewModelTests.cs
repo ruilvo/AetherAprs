@@ -534,10 +534,8 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
     private sealed class TestLocationTrackingService : ILocationTrackingService
     {
-        private bool _tracking;
-
         public LocationData? CurrentLocation { get; private set; }
-        public bool IsTracking => _tracking;
+        public bool IsTracking { get; private set; }
         public bool IsLocationAvailable => true;
         public int StartCount { get; private set; }
         public int PermissionRequestCount { get; private set; }
@@ -559,7 +557,7 @@ public sealed class HomeViewModelTests : TestFixtureBase
         public Task<LocationTrackingStart> StartTrackingAsync()
         {
             StartCount++;
-            _tracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
+            IsTracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
             return Task.FromResult(Outcome);
         }
 
@@ -567,14 +565,14 @@ public sealed class HomeViewModelTests : TestFixtureBase
         {
             PermissionRequestCount++;
             StartCount++;
-            _tracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
+            IsTracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
             return Task.FromResult(Outcome);
         }
 
         public void StopTracking()
         {
             StopCount++;
-            _tracking = false;
+            IsTracking = false;
         }
         public void Dispose() { }
     }

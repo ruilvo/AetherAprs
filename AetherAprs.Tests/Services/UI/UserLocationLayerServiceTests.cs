@@ -17,9 +17,9 @@ using Mapsui.Nts;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
-using NTSGeometry = NetTopologySuite.Geometries.Geometry;
-
 using Xunit;
+
+using NTSGeometry = NetTopologySuite.Geometries.Geometry;
 
 namespace AetherAprs.Tests.Services.UI;
 

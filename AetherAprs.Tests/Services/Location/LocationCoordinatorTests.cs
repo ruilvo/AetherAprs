@@ -255,10 +255,8 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
 
     private sealed class FakeTrackingService : ILocationTrackingService
     {
-        private bool _tracking;
-
         public LocationData? CurrentLocation { get; private set; }
-        public bool IsTracking => _tracking;
+        public bool IsTracking { get; private set; }
         public bool IsLocationAvailable => true;
         public int StartCount { get; private set; }
         public int PermissionRequestCount { get; private set; }
@@ -286,7 +284,7 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
             }
 
             StartCount++;
-            _tracking = true;
+            IsTracking = true;
             return Task.FromResult(Outcome);
         }
 
@@ -294,14 +292,14 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
         {
             PermissionRequestCount++;
             StartCount++;
-            _tracking = true;
+            IsTracking = true;
             return Task.FromResult(Outcome);
         }
 
         public void StopTracking()
         {
             StopCount++;
-            _tracking = false;
+            IsTracking = false;
             AfterStop?.Invoke();
         }
 
