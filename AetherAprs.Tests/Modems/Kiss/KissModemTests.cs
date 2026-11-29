@@ -52,7 +52,7 @@ public class KissModemTests
     public async Task SendAsync_EmptyDataFrame_WritesEncodedFrame()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x00, []);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -69,7 +69,7 @@ public class KissModemTests
     public async Task SendAsync_DataFrameWithPayload_WritesEscapedFrame()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x00, [0x01, 0x02, 0x03]);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -89,7 +89,7 @@ public class KissModemTests
     public async Task SendAsync_DataWithFEND_FrameEscapesTheBytes()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x00, [0xC0]);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -108,7 +108,7 @@ public class KissModemTests
     public async Task SendAsync_DataWithFESC_FrameEscapesTheBytes()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x00, [0xDB]);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -127,7 +127,7 @@ public class KissModemTests
     public async Task SendAsync_TXDelayCommand_EncodesCommandByte()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new((byte)KissCommandType.TXDelay, [0x05]);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -141,7 +141,7 @@ public class KissModemTests
     public async Task SendAsync_PortInUpperBits_CommandBytePreservesPort()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x30, [0x01]); // port 3, DataFrame
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -154,7 +154,7 @@ public class KissModemTests
     public async Task SendAsync_FlushesStreamAfterWrite()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         KissFrame frame = new(0x00, [0x01]);
         await modem.SendAsync(frame, TestContext.Current.CancellationToken);
@@ -184,8 +184,8 @@ public class KissModemTests
     [Fact]
     public async Task Start_FirstCall_Succeeds()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem modem = new(stream);
 
         modem.Start();
 
@@ -195,8 +195,8 @@ public class KissModemTests
     [Fact]
     public async Task Start_DoubleCall_ThrowsInvalidOperationException()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem modem = new(stream);
 
         modem.Start();
 
@@ -207,7 +207,7 @@ public class KissModemTests
     public async Task StopAsync_WithoutStart_IsNoOp()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         // Should not throw
         await modem.StopAsync();
@@ -217,7 +217,7 @@ public class KissModemTests
     public async Task StartThenStopAsync_CompletesCleanly()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         modem.Start();
         await modem.StopAsync();
@@ -233,7 +233,7 @@ public class KissModemTests
         // Regression: a restart used to reuse the cancelled CTS, so the new
         // read loop exited immediately and no frames were ever received.
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         modem.Start();
         await modem.StopAsync();
@@ -255,7 +255,7 @@ public class KissModemTests
     public async Task StopAsync_Twice_IsNoOpSecondTime()
     {
         using MemoryStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         modem.Start();
         await modem.StopAsync();
@@ -271,7 +271,7 @@ public class KissModemTests
     {
         // FEND + cmd(0x00) + data(0x01) + FEND
         using MemoryStream stream = new([0xC0, 0x00, 0x01, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -289,7 +289,7 @@ public class KissModemTests
     public async Task FrameReceived_EmptyPayload_ReceivesFrameWithNoData()
     {
         using MemoryStream stream = new([0xC0, 0x00, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -307,7 +307,7 @@ public class KissModemTests
     {
         // FEND + cmd + FESC(0xDB) + TFEND(0xDC) + FEND
         using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0xDC, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -325,7 +325,7 @@ public class KissModemTests
     {
         // FEND + cmd + FESC(0xDB) + TFESC(0xDD) + FEND
         using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0xDD, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -343,7 +343,7 @@ public class KissModemTests
     {
         // Two frames: [FEND 0x00 0x01 FEND] [FEND 0x01 0x05 FEND]
         using MemoryStream stream = new([0xC0, 0x00, 0x01, 0xC0, 0xC0, 0x01, 0x05, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         List<KissFrame> receivedFrames = [];
         TaskCompletionSource<bool> tcs = new();
@@ -376,7 +376,7 @@ public class KissModemTests
         // FEND + data(0x01) + FEND FEND + data(0x02) + FEND
         // The FEND-FEND boundary should not create an empty frame
         using MemoryStream stream = new([0xC0, 0x00, 0x01, 0xC0, 0xC0, 0x00, 0x02, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         List<KissFrame> receivedFrames = [];
         TaskCompletionSource<bool> tcs = new();
@@ -403,9 +403,9 @@ public class KissModemTests
     [Fact]
     public async Task FrameReceived_NonZeroPort_ExtractsPort()
     {
-        // Command = 0x31 → port 3 (upper nibble), TXDelay (lower nibble)
+        // Command = 0x31 â†’ port 3 (upper nibble), TXDelay (lower nibble)
         using MemoryStream stream = new([0xC0, 0x31, 0x05, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -423,8 +423,8 @@ public class KissModemTests
     {
         // Return (0xFF) uses all 8 bits. The lower 4 bits extract 0x0F = 15,
         // and port extracts upper nibble = 15.
-        await using MemoryStream stream = new([0xC0, 0xFF, 0xC0]).ConfigureAwait(false);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using MemoryStream stream = new([0xC0, 0xFF, 0xC0]);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -442,7 +442,7 @@ public class KissModemTests
     {
         // Two FENDs with nothing between them should not generate a frame
         using MemoryStream stream = new([0xC0, 0xC0, 0xC0, 0x00, 0x01, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         List<KissFrame> receivedFrames = [];
         TaskCompletionSource<bool> tcs = new();
@@ -475,7 +475,7 @@ public class KissModemTests
     {
         // FEND + cmd + FESC(0xDB) + 0x42(invalid) + FEND
         using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0x42, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<Exception> tcs = new();
         modem.ReceiveError += (_, ex) => tcs.TrySetResult(ex);
@@ -493,7 +493,7 @@ public class KissModemTests
     {
         // FEND + cmd + FESC(0xDB) + FEND (incomplete escape at end)
         using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<Exception> tcs = new();
         modem.ReceiveError += (_, ex) => tcs.TrySetResult(ex);
@@ -510,7 +510,7 @@ public class KissModemTests
     public async Task ReceiveError_ReadError_FiresErrorEvent()
     {
         using FailingStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<Exception> tcs = new();
         modem.ReceiveError += (_, ex) => tcs.TrySetResult(ex);
@@ -527,7 +527,7 @@ public class KissModemTests
     public async Task ReceiveError_RemoteStreamClosure_FiresErrorEvent()
     {
         using RemoteClosedStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         TaskCompletionSource<Exception> tcs = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -549,7 +549,7 @@ public class KissModemTests
     public async Task InvalidEscapeSequence_FrameReceivedNotFired()
     {
         using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0x42, 0xC0]);
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         bool frameReceived = false;
         modem.FrameReceived += (_, _) => frameReceived = true;

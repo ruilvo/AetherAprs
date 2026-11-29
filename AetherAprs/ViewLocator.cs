@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Diagnostics.CodeAnalysis;
+
 using AetherAprs.Localization;
 using AetherAprs.ViewModels;
 using AetherAprs.ViewModels.Components;
@@ -20,6 +22,10 @@ namespace AetherAprs;
 /// </summary>
 public class ViewLocator : IDataTemplate
 {
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The control becomes part of the visual tree that the data template builds, and Avalonia disposes it with its parent.")]
     public Control? Build(object? param) => param switch
     {
         MainViewModel => new MainView(),

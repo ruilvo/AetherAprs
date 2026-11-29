@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -381,6 +382,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(portIds);
         if (portIds.Count == 0)
         {
             throw new ArgumentException("At least one port is required.", nameof(portIds));
@@ -469,6 +471,10 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The supervision was removed from the map, and it disposes its own token source when its loop ends; the coordinator only signals it.")]
     public async Task<PortSessionStopResult> StopPortAsync(
         Guid portId,
         CancellationToken cancellationToken = default)
@@ -498,6 +504,10 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     }
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The supervision was removed from the map, and it disposes its own token source when its loop ends; the coordinator only awaits it.")]
     public async Task<PortSessionStopResult> ForgetPortAsync(
         Guid portId,
         CancellationToken cancellationToken = default)

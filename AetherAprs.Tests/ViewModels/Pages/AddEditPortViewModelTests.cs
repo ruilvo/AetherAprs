@@ -54,7 +54,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.Same(selected, viewModel.SelectedBleDevice);
 
         viewModel.StopBleScanCommand.Execute(null);
-        await scanTask.ConfigureAwait(false);
+        await scanTask;
     }
 
     [Fact]

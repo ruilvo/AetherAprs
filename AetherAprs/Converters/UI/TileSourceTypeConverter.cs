@@ -28,7 +28,7 @@ public class TileSourceTypeConverter : IValueConverter
         {
             TileSourceType.OsmOnline => Strings.Get("TileSourceOsmOnline", culture),
             TileSourceType.MbTilesOffline => Strings.Get("TileSourceMbTilesOffline", culture),
-            _ => value.ToString()
+            _ => tileSource.ToString()
         };
     }
 

@@ -10,8 +10,6 @@ using AetherAprs.Services.Platform;
 
 using Android.Media;
 
-using Microsoft.Extensions.Logging;
-
 namespace AetherAprs.Android.Services.Platform;
 
 /// <summary>
@@ -20,8 +18,7 @@ namespace AetherAprs.Android.Services.Platform;
 /// </summary>
 public sealed class AudioPlaybackService(
     AudioRoutePlatformSource audioRoute,
-    AudioTransmitGate routeGate,
-    ILogger<AudioPlaybackService>? logger = null) : IAudioPlaybackService
+    AudioTransmitGate routeGate) : IAudioPlaybackService
 {
     private readonly AudioRoutePlatformSource _audioRoute = audioRoute;
     private readonly AudioTransmitGate _routeGate = routeGate;

@@ -119,7 +119,7 @@ public sealed class PacketIngestPipelineTests
         await using PacketIngestPipeline pipeline = new(
             storage,
             NullLogger<PacketIngestPipeline>.Instance,
-            options: new PacketIngestOptions { QueueCapacity = 4 }).ConfigureAwait(false);
+            options: new PacketIngestOptions { QueueCapacity = 4 });
 
         pipeline.Accept(Guid.NewGuid(), CreatePacket());
 

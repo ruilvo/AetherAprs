@@ -52,7 +52,7 @@ public sealed class DiagnosticsTests
 
         await using SessionCoordinator coordinator = new(
             new FakePortController(),
-            new FakeStateStore()).ConfigureAwait(false);
+            new FakeStateStore());
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);
 
@@ -83,7 +83,7 @@ public sealed class DiagnosticsTests
 
         await using SessionCoordinator coordinator = new(
             new FakePortController(),
-            new FakeStateStore()).ConfigureAwait(false);
+            new FakeStateStore());
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
 
         string report = new RedactedSupportReportService(
@@ -106,7 +106,7 @@ public sealed class DiagnosticsTests
     {
         await using SessionCoordinator coordinator = new(
             new FakePortController(),
-            new FakeStateStore()).ConfigureAwait(false);
+            new FakeStateStore());
 
         string report = new RedactedSupportReportService(
             new BoundedDiagnosticEventStore(),
@@ -125,7 +125,7 @@ public sealed class DiagnosticsTests
 
         await using SessionCoordinator coordinator = new(
             new FakePortController(),
-            new FakeStateStore()).ConfigureAwait(false);
+            new FakeStateStore());
 
         string report = new RedactedSupportReportService(
             new BoundedDiagnosticEventStore(),

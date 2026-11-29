@@ -27,9 +27,9 @@ public sealed class ModemFactoryTests
     {
         ModemFactory factory = TestModemFactory.Create();
 
-        await using IPortModem modem = (await factory.CreateAsync(
+        await using IPortModem modem = await factory.CreateAsync(
             CreatePort(new AprsIsSettings()),
-            TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            TestContext.Current.CancellationToken);
 
         Assert.Equal("APRS-IS", modem.TransportName);
     }
@@ -40,12 +40,12 @@ public sealed class ModemFactoryTests
         ModemFactory factory = TestModemFactory.Create(
             kissStreamFactory: new StubKissStreamFactory(new MemoryStream()));
 
-        await using IPortModem modem = (await factory.CreateAsync(
+        await using IPortModem modem = await factory.CreateAsync(
             CreatePort(new KissSettings
             {
                 Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
             }),
-            TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            TestContext.Current.CancellationToken);
 
         Assert.Equal("KISS", modem.TransportName);
     }
@@ -55,9 +55,9 @@ public sealed class ModemFactoryTests
     {
         ModemFactory factory = TestModemFactory.Create();
 
-        await using IPortModem modem = (await factory.CreateAsync(
+        await using IPortModem modem = await factory.CreateAsync(
             CreatePort(new AfskSettings()),
-            TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            TestContext.Current.CancellationToken);
 
         Assert.Equal("AFSK", modem.TransportName);
     }

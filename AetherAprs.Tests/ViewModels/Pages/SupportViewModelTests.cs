@@ -176,7 +176,7 @@ public sealed class SupportViewModelTests
         _transientFeedbackService.DidNotReceive().Show(Arg.Any<string>());
 
         pendingClear.SetResult(new LocalDataClearResult(LocalDataCategory.PacketHistory, RemovedRows));
-        await firstClear.ConfigureAwait(false);
+        await firstClear;
 
         Assert.False(viewModel.IsBusy);
         _transientFeedbackService.Received(1).Show(Arg.Any<string>());

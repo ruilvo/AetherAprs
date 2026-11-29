@@ -56,6 +56,7 @@ public abstract class ViewModelBase : ObservableObject, INotifyDataErrorInfo
     /// <param name="errors">Messages for that property; empty when it is valid.</param>
     protected void SetErrors(string propertyName, IReadOnlyList<string> errors)
     {
+        ArgumentNullException.ThrowIfNull(errors);
         bool known = _errors.TryGetValue(propertyName, out IReadOnlyList<string>? previous);
 
         if (errors.Count == 0)

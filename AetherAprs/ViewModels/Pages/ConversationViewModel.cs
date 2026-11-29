@@ -164,6 +164,7 @@ public partial class ConversationViewModel(
     /// </summary>
     public void ApplyTemplateResult(MessageTemplateDialogResult result)
     {
+        ArgumentNullException.ThrowIfNull(result);
         MessageText = result.Text;
         if (IsDestinationEditable)
         {

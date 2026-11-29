@@ -6,7 +6,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <Project>
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <AnalysisLevel>latest-Recommended</AnalysisLevel>
+    <!--
+    Pin the analyzer set to the target framework instead of following whatever the
+    installed SDK ships. "latest" silently added rules on SDK updates, which turned a
+    green build red without a source change.
+    -->
+    <AnalysisLevel>11.0-Recommended</AnalysisLevel>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>

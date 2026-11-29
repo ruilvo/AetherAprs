@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -32,6 +33,10 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
     private readonly HttpClient _httpClient;
     private readonly IFreeSpaceProvider _freeSpaceProvider;
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "HttpClient takes ownership of the handler and disposes it with the client.")]
     public OfflineTilePackageDownloader()
         : this(new HttpClientHandler(), new DriveFreeSpaceProvider())
     {
@@ -85,7 +90,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
 
         try
         {
-            await using (SqliteConnection connection = (await OpenPackageAsync(region, temporaryPath, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false))
+            using (SqliteConnection connection = await OpenPackageAsync(region, temporaryPath, cancellationToken).ConfigureAwait(false))
             {
                 for (int zoom = region.MinZoom; zoom <= region.MaxZoom; zoom++)
                 {
@@ -254,7 +259,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         byte[] data,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
             "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES ($zoom, $column, $row, $data);";
         command.Parameters.AddWithValue("$zoom", zoom);
@@ -270,7 +275,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         string value,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "INSERT INTO metadata (name, value) VALUES ($name, $value);";
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$value", value);
@@ -282,7 +287,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         string sql,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

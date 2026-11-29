@@ -280,9 +280,12 @@ public readonly record struct KissConnectionContext(IKissConnectionObserver? Obs
         Observer?.Report(KissConnectionProgress.Progress(transport, stage, EffectiveAttempt));
 
     /// <summary>Reports a fully built progress record for this attempt.</summary>
-    public void Report(KissConnectionProgress progress) =>
+    public void Report(KissConnectionProgress progress)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
         Observer?.Report(
             progress.Attempt == EffectiveAttempt ? progress : progress with { Attempt = EffectiveAttempt });
+    }
 }
 
 /// <summary>

@@ -102,6 +102,7 @@ public static class PathHelper
     /// <returns>A comma-separated string of callsigns.</returns>
     public static string FormatPath(IReadOnlyList<Callsign> path)
     {
+        ArgumentNullException.ThrowIfNull(path);
         if (path.Count == 0)
         {
             return string.Empty;

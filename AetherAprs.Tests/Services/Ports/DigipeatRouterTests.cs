@@ -276,7 +276,7 @@ public sealed class DigipeatRouterTests
             sessionManager,
             new PortTransmitPolicy(configuration, sessionManager, Substitute.For<IPortSessionSupervisor>()),
             digipeater,
-            NullLogger<DigipeatRouter>.Instance).ConfigureAwait(false);
+            NullLogger<DigipeatRouter>.Instance);
 
         router.Enqueue(source.Id, CreatePacket());
 
@@ -381,7 +381,7 @@ public sealed class DigipeatRouterTests
             sessionManager,
             transmitPolicy,
             CreateDigipeater(target.Id),
-            NullLogger<DigipeatRouter>.Instance).ConfigureAwait(false);
+            NullLogger<DigipeatRouter>.Instance);
         await router.StartAsync(TestContext.Current.CancellationToken);
 
         router.Enqueue(source.Id, CreatePacket());

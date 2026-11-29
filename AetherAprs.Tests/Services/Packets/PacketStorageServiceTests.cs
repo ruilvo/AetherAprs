@@ -91,7 +91,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets
             .Include(p => p.Position)
             .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
@@ -135,7 +135,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: true, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets
             .Include(p => p.Message)
             .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
@@ -160,7 +160,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         MessagePacket packet = CreateOutboundMessage();
         Guid logicalId = Guid.NewGuid();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        await using SqliteRuntimeWriter secondWriter = new(_db.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter secondWriter = new(_db.Factory);
         PacketStorageService secondStore = new(secondWriter, _configurationService, _logger);
         TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task[] first = [.. Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
@@ -254,7 +254,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets
             .Include(p => p.Message)
             .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
@@ -282,7 +282,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets
             .Include(p => p.Status)
             .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
@@ -316,7 +316,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets
             .Include(p => p.Weather)
             .FirstOrDefaultAsync(TestContext.Current.CancellationToken);
@@ -349,7 +349,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets.FirstOrDefaultAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(stored);
@@ -375,7 +375,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId: null, isOutbound: false, TestContext.Current.CancellationToken);
 
         // Assert
-        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false);
+        await using AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken));
         PacketRecord? stored = await db.Packets.FirstOrDefaultAsync(TestContext.Current.CancellationToken);
 
         Assert.NotNull(stored);
@@ -426,7 +426,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.StorePacketAsync(packet, portId: null, cancellationToken: cancellationToken);
 
         Assert.Equal(packet.Raw, observedRaw);
-        await using AppDbContext context = (await _db.Factory.CreateDbContextAsync(cancellationToken)).ConfigureAwait(false);
+        await using AppDbContext context = (await _db.Factory.CreateDbContextAsync(cancellationToken));
         Assert.Equal(1, await context.Packets.CountAsync(cancellationToken));
     }
 
@@ -437,7 +437,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         string invalidPath = Path.Combine(Path.GetTempPath(), $"ReadOnlyDir-{Guid.NewGuid():N}", "invalid.db");
         TestDbContextFactory invalidFactory = new(invalidPath);
 
-        await using SqliteRuntimeWriter writer = new(invalidFactory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(invalidFactory);
         PacketStorageService service = new(writer, _configurationService, _logger);
         bool notified = false;
         service.PacketStored += (_, _) => notified = true;
@@ -469,7 +469,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
     public async Task CleanupOldPacketsAsync_RemovesPacketsOlderThanRetention()
     {
         // Arrange - insert 3 packets: 2 old, 1 recent
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             PacketRecord oldPacket1 = new()
             {
@@ -514,7 +514,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         // Assert
         Assert.True(result.Succeeded);
         Assert.Equal(2, result.RemovedPackets);
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             List<PacketRecord> remaining = await db.Packets.ToListAsync(TestContext.Current.CancellationToken);
             PacketRecord item = Assert.Single(remaining);
@@ -526,7 +526,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
     public async Task CleanupOldPacketsAsync_NoOldPackets_DoesNothing()
     {
         // Arrange - insert only recent packets
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             PacketRecord recentPacket = new()
             {
@@ -547,7 +547,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await _service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             List<PacketRecord> remaining = await db.Packets.ToListAsync(TestContext.Current.CancellationToken);
             Assert.Single(remaining);
@@ -562,7 +562,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
             Aprs = _appSettings.Aprs with { PacketRetentionMaxRows = 2 },
         };
         Guid openMessageId = Guid.NewGuid();
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             db.Packets.AddRange(
                 CreatePacketRecord("BOUND1", DateTime.UtcNow.AddMinutes(-4)),
@@ -602,7 +602,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
 
         await _service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
 
-        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
+        await using (AppDbContext db = (await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)))
         {
             List<PacketRecord> remaining = await db.Packets
                 .Include(packet => packet.Message)
@@ -620,7 +620,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         string invalidPath = Path.Combine(Path.GetTempPath(), $"ReadOnlyDir-{Guid.NewGuid():N}", "invalid.db");
         TestDbContextFactory invalidFactory = new(invalidPath);
 
-        await using SqliteRuntimeWriter writer = new(invalidFactory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(invalidFactory);
         PacketStorageService service = new(writer, _configurationService, _logger);
 
         // Act - the sweep reports the failure instead of throwing or claiming success

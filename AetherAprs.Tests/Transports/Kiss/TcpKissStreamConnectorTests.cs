@@ -58,10 +58,10 @@ public sealed class TcpKissStreamConnectorTests
             RecordingObserver observer = new();
 
             int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-            await using Stream stream = (await connector.ConnectAsync(
+            await using Stream stream = await connector.ConnectAsync(
                 new TcpKissTransportSettings { Host = "127.0.0.1", Port = port },
                 new KissConnectionContext(observer, 2),
-                TestContext.Current.CancellationToken)).ConfigureAwait(false);
+                TestContext.Current.CancellationToken);
 
             using System.Net.Sockets.TcpClient server = await serverTask.AsTask().WaitAsync(
                 TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);

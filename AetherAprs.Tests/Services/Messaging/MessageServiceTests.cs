@@ -143,7 +143,7 @@ public sealed class MessageServiceTests
         IConfigurationService configuration = CreateConfiguration("N0CALL", defaultSsid: 1);
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(
             writer,
             configuration,
@@ -1005,7 +1005,7 @@ public sealed class MessageServiceTests
         {
             Aprs = new AprsSettings { Callsign = "N0CALL", Ssid = (AprsSsid)1 }
         });
-        await using SqliteRuntimeWriter writer = new(db.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(db.Factory);
         PacketStorageService storage = new(
             writer,
             storageConfiguration,
@@ -1097,7 +1097,7 @@ public sealed class MessageServiceTests
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
         TestClock clock = new();
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(writer, configuration, NullLogger<PacketStorageService>.Instance);
         SqliteRuntimeReader reader = new(database.Factory);
         OutboxMessageStore outbox = new(writer, reader, clock, NullLogger<OutboxMessageStore>.Instance);
@@ -1165,7 +1165,7 @@ public sealed class MessageServiceTests
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
         TestClock clock = new();
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(writer, configuration, NullLogger<PacketStorageService>.Instance);
         SqliteRuntimeReader reader = new(database.Factory);
         OutboxMessageStore outbox = new(writer, reader, clock, NullLogger<OutboxMessageStore>.Instance);
@@ -1285,7 +1285,7 @@ public sealed class MessageServiceTests
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
         TestClock clock = new();
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(writer, configuration, NullLogger<PacketStorageService>.Instance);
         SqliteRuntimeReader reader = new(database.Factory);
         OutboxMessageStore outbox = new(writer, reader, clock, NullLogger<OutboxMessageStore>.Instance);
@@ -1355,7 +1355,7 @@ public sealed class MessageServiceTests
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
         TestClock clock = new();
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(writer, configuration, NullLogger<PacketStorageService>.Instance);
         SqliteRuntimeReader reader = new(database.Factory);
         OutboxMessageStore outbox = new(writer, reader, clock, NullLogger<OutboxMessageStore>.Instance);
@@ -1397,7 +1397,7 @@ public sealed class MessageServiceTests
         IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
         TestClock clock = new();
-        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
+        await using SqliteRuntimeWriter writer = new(database.Factory);
         PacketStorageService storage = new(writer, configuration, NullLogger<PacketStorageService>.Instance);
         SqliteRuntimeReader reader = new(database.Factory);
         OutboxMessageStore outbox = new(writer, reader, clock, NullLogger<OutboxMessageStore>.Instance);
@@ -1497,7 +1497,7 @@ public sealed class MessageServiceTests
         TempAppDatabase db,
         int? messageNumber)
     {
-        await using AppDbContext context = db.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = db.CreateContext();
         return await context.Packets
             .Where(p => p.IsOutbound && p.Message != null && p.Message.Number == messageNumber)
             .CountAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);

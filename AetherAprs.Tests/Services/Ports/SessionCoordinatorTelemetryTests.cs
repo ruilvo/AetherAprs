@@ -44,12 +44,12 @@ public sealed class SessionCoordinatorTelemetryTests
             },
             jitter: () => 0,
             initialBackoff: TimeSpan.FromSeconds(1),
-            maximumBackoff: TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            maximumBackoff: TimeSpan.FromSeconds(3));
         await using SessionCoordinatorTelemetryBridge bridge = new(
             portService,
             telemetry,
             coordinator,
-            NullLogger<SessionCoordinatorTelemetryBridge>.Instance).ConfigureAwait(false);
+            NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
         coordinator.StateChanged += (_, args) => states.Enqueue(args.Snapshot);
 
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
@@ -102,12 +102,12 @@ public sealed class SessionCoordinatorTelemetryTests
             controller,
             store,
             timeProvider: clock,
-            diagnosticPersistInterval: TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            diagnosticPersistInterval: TimeSpan.FromMinutes(1));
         await using SessionCoordinatorTelemetryBridge bridge = new(
             portService,
             telemetry,
             coordinator,
-            NullLogger<SessionCoordinatorTelemetryBridge>.Instance).ConfigureAwait(false);
+            NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
 
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);

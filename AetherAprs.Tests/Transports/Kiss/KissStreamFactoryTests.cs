@@ -37,12 +37,12 @@ public sealed class KissStreamFactoryTests
         StubConnector unsupported = new(typeof(TcpKissTransportSettings), isSupported: false);
         KissStreamFactory factory = new([unsupported, supported]);
 
-        await using Stream stream = (await factory.OpenAsync(
+        await using Stream stream = await factory.OpenAsync(
             new KissSettings
             {
                 Transport = new TcpKissTransportSettings()
             },
-            TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            TestContext.Current.CancellationToken);
 
         Assert.Same(supported.LastOpenedStream, stream);
         Assert.Equal(1, supported.ConnectCount);
@@ -62,7 +62,7 @@ public sealed class KissStreamFactoryTests
             {
                 Transport = new BluetoothClassicKissTransportSettings()
             },
-            cts.Token)).ConfigureAwait(false))
+            cts.Token)))
         {
             Assert.Equal(cts.Token, classic.CapturedToken);
         }
@@ -72,7 +72,7 @@ public sealed class KissStreamFactoryTests
             {
                 Transport = new BluetoothLeKissTransportSettings()
             },
-            cts.Token)).ConfigureAwait(false))
+            cts.Token)))
         {
             Assert.Equal(cts.Token, le.CapturedToken);
         }

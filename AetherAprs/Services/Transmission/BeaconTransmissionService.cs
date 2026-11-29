@@ -364,6 +364,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
         LocationData? userLocation,
         IEnumerable<PortConfig> portsJustEnabled)
     {
+        ArgumentNullException.ThrowIfNull(portsJustEnabled);
         if (userLocation == null || !portsJustEnabled.Any())
         {
             return [];

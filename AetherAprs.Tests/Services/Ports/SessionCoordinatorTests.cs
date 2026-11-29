@@ -78,7 +78,7 @@ public sealed class SessionCoordinatorTests
 
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);
-        await controller.ConnectStarted.Task.ConfigureAwait(false);
+        await controller.ConnectStarted.Task;
 
         await coordinator.StopAsync();
 

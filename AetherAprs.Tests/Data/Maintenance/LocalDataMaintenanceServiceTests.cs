@@ -320,13 +320,13 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
 
     private async Task<int> CountPacketsAsync()
     {
-        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = _database.CreateContext();
         return await context.Packets.CountAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task<int> CountOutboxAsync()
     {
-        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = _database.CreateContext();
         return await context.OutboxMessages.CountAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
@@ -338,21 +338,21 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
 
     private async Task AddPacketsAsync(IEnumerable<PacketRecord> packets)
     {
-        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = _database.CreateContext();
         context.Packets.AddRange(packets);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task AddOutboxAsync(IEnumerable<OutboxMessageRecord> messages)
     {
-        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = _database.CreateContext();
         context.OutboxMessages.AddRange(messages);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task AddTilesAsync(int count)
     {
-        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        await using AppDbContext context = _database.CreateContext();
         IEnumerable<MapTileRecord> tiles = Enumerable.Range(0, count).Select(index => new MapTileRecord
         {
             ZoomLevel = 10,

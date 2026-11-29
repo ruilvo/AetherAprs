@@ -111,11 +111,11 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
         // pending), the handler must not leak in the static event invocation list and
         // the caller must not hang forever: cancel after a bounded wait.
         using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(30));
-        await using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
+        using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
         {
             MainActivity.OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(timeoutCts.Token);
-        }).ConfigureAwait(false);
+        });
 
         MainActivity.OnPermissionResult += OnPermissionResultHandler;
 
@@ -214,8 +214,8 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
                 .SetWaitForAccurateLocation(false)
                 .Build();
 
-            await using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
-                tcs.TrySetCanceled(cancellationToken)).ConfigureAwait(false);
+            using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
+                tcs.TrySetCanceled(cancellationToken));
 
             try
             {
@@ -275,7 +275,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
 
         // Use cancellation token to allow cancelling the request.
         // Registration disposed via using so the lambda is not rooted for the token's lifetime.
-        await using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken)).ConfigureAwait(false);
+        using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
 
         // SUPPRESSED WARNING CA1416: Platform compatibility
         // RequestLocationUpdates is available on all Android API levels we support (API 23+).

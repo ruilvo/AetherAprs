@@ -312,7 +312,7 @@ public class KissSerializerTests
     {
         ArgumentException exception = Assert.Throws<ArgumentException>(() => KissSerializer.DecodeFrame([]));
 
-        Assert.Contains("empty", exception.Message.ToLowerInvariant());
+        Assert.Contains("empty", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

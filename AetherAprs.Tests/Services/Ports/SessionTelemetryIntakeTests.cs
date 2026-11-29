@@ -71,7 +71,7 @@ public sealed class SessionTelemetryIntakeTests
             queueCapacity: 2);
 
         Assert.True(intake.Post(Receive(blocking)));
-        await entered.Task.ConfigureAwait(false);
+        await entered.Task;
 
         Assert.True(intake.Post(Receive(second)));
         Assert.True(intake.Post(Receive(third)));

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -71,6 +72,10 @@ public sealed class ModemFactory(
         };
     }
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The modem is handed to the OwnedPortModem wrapper, which disposes it when the port closes.")]
     private IPortModem CreateAprsIsModem(AprsIsSettings settings)
     {
         Callsign callsign = ResolveCallsign();
@@ -95,6 +100,10 @@ public sealed class ModemFactory(
         return new OwnedPortModem(modem, "APRS-IS");
     }
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "OwnedPortModem owns both the APRS wrapper and the KISS modem; the factory disposes the stream when the wrapper cannot be built.")]
     private async Task<IPortModem> CreateKissModemAsync(
         KissSettings settings,
         KissConnectionContext context,
@@ -124,6 +133,10 @@ public sealed class ModemFactory(
         return new OwnedPortModem(modem, "KISS", kissModem);
     }
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The modem is handed to the OwnedPortModem wrapper, which disposes it when the port closes.")]
     private IPortModem CreateAfskModem(AfskSettings settings)
     {
         AfskModem modem = new(

@@ -29,7 +29,7 @@ public sealed class ApplicationSessionControlTests
         await using SessionCoordinator coordinator = CreateCoordinator(controller);
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);
-        await controller.ConnectStarted.Task.ConfigureAwait(false);
+        await controller.ConnectStarted.Task;
         ApplicationSessionControl control = CreateControl(coordinator);
 
         ApplicationSessionStopResult result = await control.StopAsync();
@@ -132,7 +132,7 @@ public sealed class ApplicationSessionControlTests
         ApplicationSessionControl control = CreateControl(coordinator);
 
         Task<ApplicationSessionStopResult> first = control.StopAsync();
-        await controller.DisconnectEntered.Task.ConfigureAwait(false);
+        await controller.DisconnectEntered.Task;
         Task<ApplicationSessionStopResult> second = control.StopAsync();
 
         controller.ReleaseDisconnect();

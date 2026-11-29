@@ -73,6 +73,7 @@ public sealed class AprsSsidJsonConverter : JsonConverter<AprsSsid>
         AprsSsid value,
         JsonSerializerOptions options)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         if (!Enum.IsDefined(value))
         {
             throw new JsonException($"Invalid APRS SSID value: {value}.");

@@ -38,9 +38,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task Start_FirstCall_Succeeds()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         aprsModem.Start();
         // No exception is the assertion
@@ -49,9 +49,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task Start_DoubleCall_ThrowsInvalidOperationException()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         aprsModem.Start();
         Assert.Throws<InvalidOperationException>(() => aprsModem.Start());
@@ -60,9 +60,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task StopAsync_WithoutStart_IsNoOp()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         await aprsModem.StopAsync();
         // No exception is the assertion
@@ -71,9 +71,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task StartThenStopAsync_CompletesCleanly()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         aprsModem.Start();
         await aprsModem.StopAsync();
@@ -86,9 +86,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task SendAsync_PositionPacket_WritesKissFrame()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         PositionPacket packet = new()
         {
@@ -114,9 +114,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task SendAsync_MessagePacket_WritesKissFrame()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         MessagePacket packet = new()
         {
@@ -137,9 +137,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task SendAsync_StatusPacket_WritesKissFrame()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         StatusPacket packet = new()
         {
@@ -158,9 +158,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task SendAsync_NullPacket_ThrowsArgumentNullException()
     {
-        await using MemoryStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             aprsModem.SendAsync(null!, TestContext.Current.CancellationToken));
@@ -177,9 +177,9 @@ public class AprsRfModemTests
         byte[] ax25Data = BuildAx25Frame("APZ001", "N0CALL", "!3830.00N/00906.00E#");
         byte[] kissBuffer = BuildKissFrame(ax25Data);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<AprsPacket> tcs = new();
         aprsModem.PacketReceived += (_, packet) => tcs.TrySetResult(packet);
@@ -199,9 +199,9 @@ public class AprsRfModemTests
         byte[] ax25Data = BuildAx25Frame("APZ001", "N0CALL", ":OTHER   :Hello{5}");
         byte[] kissBuffer = BuildKissFrame(ax25Data);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<AprsPacket> tcs = new();
         aprsModem.PacketReceived += (_, packet) => tcs.TrySetResult(packet);
@@ -220,9 +220,9 @@ public class AprsRfModemTests
         byte[] ax25Data = BuildAx25Frame("APZ001", "N0CALL", ">Online via APRS");
         byte[] kissBuffer = BuildKissFrame(ax25Data);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<AprsPacket> tcs = new();
         aprsModem.PacketReceived += (_, packet) => tcs.TrySetResult(packet);
@@ -240,9 +240,9 @@ public class AprsRfModemTests
         byte[] ax25Data = BuildAx25Frame("APZ001", "N0CALL", "_c100s020t080h55b10100");
         byte[] kissBuffer = BuildKissFrame(ax25Data);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<AprsPacket> tcs = new();
         aprsModem.PacketReceived += (_, packet) => tcs.TrySetResult(packet);
@@ -261,9 +261,9 @@ public class AprsRfModemTests
         byte[] ax25Data = BuildAx25Frame("APZ001", "N0CALL", "#weird format data");
         byte[] kissBuffer = BuildKissFrame(ax25Data);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<AprsPacket> tcs = new();
         aprsModem.PacketReceived += (_, packet) => tcs.TrySetResult(packet);
@@ -280,9 +280,9 @@ public class AprsRfModemTests
         // KISS TXDelay command frame (not a data frame)
         byte[] kissBuffer = BuildKissFrame(0x01, [0x05]);
 
-        await using MemoryStream stream = new(kissBuffer).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new(kissBuffer);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         bool packetReceived = false;
         aprsModem.PacketReceived += (_, _) => packetReceived = true;
@@ -304,9 +304,9 @@ public class AprsRfModemTests
     public async Task ReceiveError_CorruptFrame_FiresErrorEvent()
     {
         // KISS frame with invalid escape sequence
-        await using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0x42, 0xC0]).ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using MemoryStream stream = new([0xC0, 0x00, 0xDB, 0x42, 0xC0]);
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<Exception> errorTcs = new();
         aprsModem.ReceiveError += (_, ex) => errorTcs.TrySetResult(ex);
@@ -320,9 +320,9 @@ public class AprsRfModemTests
     [Fact]
     public async Task ReceiveError_KissModemError_FiresErrorEvent()
     {
-        await using FailingStream stream = new().ConfigureAwait(false);
-        await using KissModem kissModem = new(stream).ConfigureAwait(false);
-        await using AprsRfModem aprsModem = new(kissModem).ConfigureAwait(false);
+        await using FailingStream stream = new();
+        await using KissModem kissModem = new(stream);
+        await using AprsRfModem aprsModem = new(kissModem);
 
         TaskCompletionSource<Exception> errorTcs = new();
         aprsModem.ReceiveError += (_, ex) => errorTcs.TrySetResult(ex);

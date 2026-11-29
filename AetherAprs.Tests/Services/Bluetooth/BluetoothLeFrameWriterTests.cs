@@ -125,7 +125,7 @@ public sealed class BluetoothLeFrameWriterTests
         Assert.False(write.IsCompleted);
 
         transport.Release();
-        await write.ConfigureAwait(false);
+        await write;
 
         Assert.Equal(new[] { 30, 30 }, transport.ChunkLengths());
     }

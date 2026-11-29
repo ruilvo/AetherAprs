@@ -56,12 +56,15 @@ public static class MapCentering
     public static Viewport CreateCenteredViewport(
         Viewport current,
         MPoint point,
-        IReadOnlyList<double> resolutions) =>
-        current with
+        IReadOnlyList<double> resolutions)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+        return current with
         {
             CenterX = point.X,
             CenterY = point.Y,
             Resolution = SelectResolution(resolutions),
             Rotation = 0
         };
+    }
 }

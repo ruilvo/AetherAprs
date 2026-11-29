@@ -152,10 +152,12 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
     [Fact]
     public async Task PacketBurstDuringARebuild_QueuesExactlyOneReplacement()
     {
-        // Arrange - the first query only completes when its token is cancelled, so the
-        // latch has to coalesce a burst into one superseded run plus one replacement.
+        // Arrange - the first query only completes when the test releases it, so the
+        // whole burst provably lands while that run is still in flight and the latch
+        // has to coalesce it into one superseded run plus exactly one replacement.
         int calls = 0;
         List<CancellationToken> tokens = [];
+        TaskCompletionSource<IReadOnlyDictionary<string, PacketRecord>> firstQuery = new();
         _filterService.GetVisiblePortIds().Returns([]);
         _queryService
             .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
@@ -165,25 +167,16 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
                 tokens.Add(token);
                 calls++;
                 return calls == 1
-                    ? Task.Delay(Timeout.InfiniteTimeSpan, token)
-                        .ContinueWith<IReadOnlyDictionary<string, PacketRecord>>(
-                            _ => new Dictionary<string, PacketRecord>(),
-                            TestContext.Current.CancellationToken,
-                            TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default)
+                    ? firstQuery.Task
                     : Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(
                         new Dictionary<string, PacketRecord>());
             });
 
         ReceivedBeaconsMapLayerService service = CreateService();
 
-        // Act
+        // Act - park the first rebuild inside its query, then raise the burst. Nothing
+        // can advance between the events because only the test can release that query.
         _storageService.PacketStored += Raise.Event();
-
-        // The burst has to land while the first query is still in flight. Raising it
-        // earlier races the rebuild loop: on a loaded run the loop can finish a whole
-        // replacement between two events, and each later event then legitimately
-        // starts its own rebuild instead of coalescing into the pending one.
         await WaitUntilAsync(() => calls >= 1);
 
         for (int index = 0; index < 5; index++)
@@ -191,10 +184,12 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
             _storageService.PacketStored += Raise.Event();
         }
 
+        await WaitUntilAsync(() => tokens[0].IsCancellationRequested);
+        firstQuery.SetResult(new Dictionary<string, PacketRecord>());
+
         // Assert - the five late events cancelled the first run and produced exactly
         // one more query, not five.
         await WaitUntilAsync(() => calls >= 2);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, calls);
         Assert.True(tokens[0].IsCancellationRequested);

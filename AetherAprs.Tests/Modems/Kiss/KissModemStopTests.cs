@@ -32,7 +32,7 @@ public sealed class KissModemStopTests
     public async Task StopAsync_ReadIgnoresCancellation_CompletesWithinBoundedTime()
     {
         using DisposalUnblockedReadStream stream = new();
-        await using KissModem modem = new(stream).ConfigureAwait(false);
+        await using KissModem modem = new(stream);
 
         modem.Start();
         await stream.ReadStarted.WaitAsync(TestTimeout, TestContext.Current.CancellationToken);

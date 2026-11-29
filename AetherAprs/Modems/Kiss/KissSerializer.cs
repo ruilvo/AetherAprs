@@ -48,6 +48,7 @@ public static class KissSerializer
     /// <exception cref="ArgumentException">Thrown when <paramref name="rawData"/> is empty.</exception>
     public static KissFrame DecodeFrame(byte[] rawData)
     {
+        ArgumentNullException.ThrowIfNull(rawData);
         if (rawData.Length == 0)
         {
             throw new ArgumentException("Frame data cannot be empty.", nameof(rawData));

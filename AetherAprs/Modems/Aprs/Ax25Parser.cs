@@ -26,6 +26,7 @@ public static class Ax25Parser
     /// <exception cref="ArgumentException">Thrown if the data is too short or malformed.</exception>
     public static AprsPacket ParseFrame(byte[] ax25Data)
     {
+        ArgumentNullException.ThrowIfNull(ax25Data);
         (Callsign source, Callsign dest, Callsign[]? path, byte[]? infoBytes) = DecodeAx25(ax25Data);
         string info = Encoding.ASCII.GetString(infoBytes);
         AprsPacket packet = AprsInfoFieldParser.ParseInfoField(info, source, dest, path);

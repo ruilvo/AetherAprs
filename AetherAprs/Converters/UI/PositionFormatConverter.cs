@@ -29,7 +29,7 @@ public class PositionFormatConverter : IValueConverter
             PositionFormat.Uncompressed => Strings.Get("PositionFormatUncompressed", culture),
             PositionFormat.Compressed => Strings.Get("PositionFormatCompressed", culture),
             PositionFormat.MicE => Strings.Get("PositionFormatMicE", culture),
-            _ => value.ToString()
+            _ => format.ToString()
         };
     }
 

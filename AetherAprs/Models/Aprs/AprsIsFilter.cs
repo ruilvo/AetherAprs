@@ -190,7 +190,7 @@ public sealed class AprsIsFilter
                 continue;
             }
 
-            string key = token[..slash].ToLowerInvariant();
+            string key = token[..slash].ToUpperInvariant();
             string value = token[(slash + 1)..];
             if (!ParseDirective(result, key, value))
             {
@@ -205,7 +205,7 @@ public sealed class AprsIsFilter
     {
         switch (key)
         {
-            case "r":
+            case "R":
                 if (!TryParseDoubles(value, 3, out double[]? range))
                 {
                     return false;
@@ -215,7 +215,7 @@ public sealed class AprsIsFilter
                 target.RangeDistanceKm = range[2];
                 return true;
 
-            case "p":
+            case "P":
                 List<string> prefixes = SplitParts(value);
                 if (prefixes.Count == 0)
                 {
@@ -224,7 +224,7 @@ public sealed class AprsIsFilter
                 target.Prefixes.AddRange(prefixes);
                 return true;
 
-            case "b":
+            case "B":
                 List<string> buddies = SplitParts(value);
                 if (buddies.Count == 0)
                 {
@@ -233,7 +233,7 @@ public sealed class AprsIsFilter
                 target.Buddies.AddRange(buddies);
                 return true;
 
-            case "t":
+            case "T":
                 AprsIsPacketType flags = AprsIsPacketType.None;
                 foreach (char c in value)
                 {
@@ -251,7 +251,7 @@ public sealed class AprsIsFilter
                 target.PacketTypes |= flags;
                 return true;
 
-            case "a":
+            case "A":
                 if (!TryParseDoubles(value, 4, out double[]? area))
                 {
                     return false;
@@ -262,7 +262,7 @@ public sealed class AprsIsFilter
                 target.AreaEastLongitude = area[3];
                 return true;
 
-            case "m":
+            case "M":
                 if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double dist))
                 {
                     return false;

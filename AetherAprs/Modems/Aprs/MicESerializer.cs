@@ -38,6 +38,7 @@ public static class MicESerializer
     /// <returns>The Mic-E destination address (no SSID).</returns>
     public static Callsign EncodeDestination(PositionPacket packet)
     {
+        ArgumentNullException.ThrowIfNull(packet);
         double latitude = Math.Abs(packet.Location.Latitude);
         bool isNorth = packet.Location.Latitude >= 0;
 
@@ -71,6 +72,7 @@ public static class MicESerializer
     /// <returns>The Mic-E info field string.</returns>
     public static string FormatInfoField(PositionPacket packet)
     {
+        ArgumentNullException.ThrowIfNull(packet);
         double longitude = Math.Abs(packet.Location.Longitude);
 
         (int degrees, int minutes, int hundredths) = SplitDegrees(longitude);

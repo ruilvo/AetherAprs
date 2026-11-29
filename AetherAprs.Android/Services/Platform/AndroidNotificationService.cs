@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -47,6 +48,8 @@ public sealed class AndroidNotificationService : INotificationService
         string conversationId,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(conversationId);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Deep-link to the conversation: launch MainActivity (SingleTop|ClearTop so

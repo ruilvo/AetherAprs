@@ -59,7 +59,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task Constructor_ValidArgs_Succeeds()
     {
-        await using AprsIsModem modem = new("rotate.aprs2.net", 14580, Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("rotate.aprs2.net", 14580, Source, "12345");
         Assert.NotNull(modem);
     }
 
@@ -70,7 +70,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task Start_FirstCall_Succeeds()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
         modem.Start();
         // No exception is the assertion
     }
@@ -78,7 +78,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task Start_DoubleCall_ThrowsInvalidOperationException()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
         modem.Start();
         Assert.Throws<InvalidOperationException>(() => modem.Start());
     }
@@ -86,7 +86,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task Start_ConcurrentCalls_OnlyOneSucceeds()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
 
         const int contenders = 8;
         int started = 0;
@@ -125,7 +125,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task StopAsync_WithoutStart_IsNoOp()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
         await modem.StopAsync();
         // No exception is the assertion
     }
@@ -133,7 +133,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task StartThenStopAsync_CompletesCleanly()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
         modem.Start();
         await modem.StopAsync();
     }
@@ -145,7 +145,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task SendAsync_NotStarted_ThrowsInvalidOperationException()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
 
         PositionPacket packet = new()
         {
@@ -163,7 +163,7 @@ public class AprsIsModemTests
     [Fact]
     public async Task SendAsync_NullPacket_ThrowsArgumentNullException()
     {
-        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", ClosedLoopbackPort(), Source, "12345");
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             modem.SendAsync(null!, TestContext.Current.CancellationToken));
@@ -175,7 +175,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -184,7 +184,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         string? login = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         Assert.Contains("filter", login);
@@ -216,7 +216,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -225,7 +225,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
 
@@ -244,7 +244,7 @@ public class AprsIsModemTests
         await writer.WriteLineAsync("# logresp N0CALL verified, server TEST");
         await writer.FlushAsync(TestContext.Current.CancellationToken);
 
-        await send.ConfigureAwait(false);
+        await send;
 
         string? transmitted = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         Assert.Equal("N0CALL>APZ001,qAo:!3830.00N/00906.00W#", transmitted);
@@ -256,7 +256,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -265,7 +265,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL verified, server TEST");
@@ -307,7 +307,7 @@ public class AprsIsModemTests
             "127.0.0.1",
             endpoint.Port,
             new Callsign("N0CALL", 1),
-            "12345").ConfigureAwait(false);
+            "12345");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -332,7 +332,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -341,7 +341,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL unverified, server TEST");
@@ -375,7 +375,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -384,7 +384,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL verified, server TEST");
@@ -406,7 +406,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         TaskCompletionSource<AprsPacket> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
         modem.PacketReceived += (_, packet) => received.TrySetResult(packet);
@@ -418,7 +418,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL unverified, server TEST");
@@ -438,7 +438,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345", "m/50");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -447,7 +447,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL failed, server TEST");
@@ -475,7 +475,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345");
 
         modem.Start();
         using TcpClient server = await listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
@@ -484,7 +484,7 @@ public class AprsIsModemTests
         await using StreamWriter writer = new(stream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         _ = await reader.ReadLineAsync(TestContext.Current.CancellationToken);
         await writer.WriteLineAsync("# logresp N0CALL failed, server TEST");
@@ -508,7 +508,7 @@ public class AprsIsModemTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         IPEndPoint endpoint = (IPEndPoint)listener.LocalEndpoint;
-        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345").ConfigureAwait(false);
+        await using AprsIsModem modem = new("127.0.0.1", endpoint.Port, Source, "12345");
 
         modem.Start();
 
@@ -520,7 +520,7 @@ public class AprsIsModemTests
             await using StreamWriter firstWriter = new(firstStream, Encoding.ASCII, leaveOpen: true)
             {
                 NewLine = "\r\n"
-            }.ConfigureAwait(false);
+            };
 
             _ = await firstReader.ReadLineAsync(TestContext.Current.CancellationToken);
             await firstWriter.WriteLineAsync("# logresp N0CALL verified, server TEST");
@@ -543,7 +543,7 @@ public class AprsIsModemTests
         await using StreamWriter secondWriter = new(secondStream, Encoding.ASCII, leaveOpen: true)
         {
             NewLine = "\r\n"
-        }.ConfigureAwait(false);
+        };
 
         string? secondLogin = await secondReader.ReadLineAsync(TestContext.Current.CancellationToken);
         Assert.NotNull(secondLogin);

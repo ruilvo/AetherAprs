@@ -22,6 +22,7 @@ public static class MapClusterer
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<int>> Cluster(IReadOnlyList<MPoint> points, double cellSize)
     {
+        ArgumentNullException.ThrowIfNull(points);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
 
         Dictionary<(long CellX, long CellY), List<int>> groups = [];

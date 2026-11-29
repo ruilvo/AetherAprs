@@ -150,13 +150,17 @@ public static class DigipeatPolicy
         hop.Base is "WIDE1" or "WIDE2" or "TRACE";
 
     /// <summary>Determines whether this station is configured to serve the given alias.</summary>
-    public static bool RespondsToAlias(Callsign hop, DigipeatAliasPolicy policy) => hop.Base switch
+    public static bool RespondsToAlias(Callsign hop, DigipeatAliasPolicy policy)
     {
-        "WIDE1" => policy.RespondToWide1,
-        "WIDE2" => policy.RespondToWide2,
-        "TRACE" => policy.RespondToTrace,
-        _ => false
-    };
+        ArgumentNullException.ThrowIfNull(policy);
+        return hop.Base switch
+        {
+            "WIDE1" => policy.RespondToWide1,
+            "WIDE2" => policy.RespondToWide2,
+            "TRACE" => policy.RespondToTrace,
+            _ => false
+        };
+    }
 
     /// <summary>
     /// Determines whether the path shows that this station has already repeated the
@@ -167,6 +171,7 @@ public static class DigipeatPolicy
     /// </summary>
     public static bool IsLoop(IReadOnlyList<Callsign> path, Callsign? ownCallsign)
     {
+        ArgumentNullException.ThrowIfNull(path);
         if (ownCallsign is null)
         {
             return false;

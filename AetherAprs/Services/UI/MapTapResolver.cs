@@ -36,6 +36,7 @@ public static class MapTapResolver
         double resolution)
     {
         ArgumentNullException.ThrowIfNull(layers);
+        ArgumentNullException.ThrowIfNull(worldPosition);
 
         double tolerance = resolution * TapTolerancePixels;
 

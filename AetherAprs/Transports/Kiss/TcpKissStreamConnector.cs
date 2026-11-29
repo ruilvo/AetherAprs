@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
@@ -48,6 +49,10 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
         ConnectAsync(settings, KissConnectionContext.None, cancellationToken);
 
     /// <inheritdoc />
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The connected client is owned by the returned network stream; every failure path disposes it.")]
     public async Task<Stream> ConnectAsync(
         IKissTransportSettings settings,
         KissConnectionContext context,

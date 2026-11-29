@@ -328,7 +328,11 @@ public sealed class SymbolCodeJsonConverter : JsonConverter<SymbolCode>
     public override void Write(
         Utf8JsonWriter writer,
         SymbolCode value,
-        JsonSerializerOptions options) => writer.WriteStringValue(value.ToChar().ToString());
+        JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToChar().ToString());
+    }
 }
 
 /// <summary>

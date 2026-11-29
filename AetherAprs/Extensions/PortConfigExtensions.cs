@@ -16,13 +16,18 @@ public static class PortConfigExtensions
     /// <summary>
     /// Gets the APRS-IS settings for this port, or null if not an APRS-IS port.
     /// </summary>
-    public static AprsIsSettings? GetAprsIsSettings(this PortConfig port) => port.TypeSettings as AprsIsSettings;
+    public static AprsIsSettings? GetAprsIsSettings(this PortConfig port)
+    {
+        ArgumentNullException.ThrowIfNull(port);
+        return port.TypeSettings as AprsIsSettings;
+    }
 
     /// <summary>
     /// Gets the APRS-IS settings for this port, throwing if not an APRS-IS port.
     /// </summary>
     public static AprsIsSettings GetAprsIsSettingsOrThrow(this PortConfig port)
     {
+        ArgumentNullException.ThrowIfNull(port);
         if (port.TypeSettings is not AprsIsSettings settings)
         {
             throw new InvalidOperationException($"Port {port.Name} is not an APRS-IS port");
@@ -35,6 +40,7 @@ public static class PortConfigExtensions
     /// </summary>
     public static AprsIsSettings EnsureAprsIsSettings(this PortConfig port)
     {
+        ArgumentNullException.ThrowIfNull(port);
         if (port.TypeSettings is not AprsIsSettings settings)
         {
             settings = new AprsIsSettings();
@@ -46,13 +52,18 @@ public static class PortConfigExtensions
     /// <summary>
     /// Gets the KISS settings for this port, or null if not a KISS port.
     /// </summary>
-    public static KissSettings? GetKissSettings(this PortConfig port) => port.TypeSettings as KissSettings;
+    public static KissSettings? GetKissSettings(this PortConfig port)
+    {
+        ArgumentNullException.ThrowIfNull(port);
+        return port.TypeSettings as KissSettings;
+    }
 
     /// <summary>
     /// Gets the KISS settings for this port, throwing if not a KISS port.
     /// </summary>
     public static KissSettings GetKissSettingsOrThrow(this PortConfig port)
     {
+        ArgumentNullException.ThrowIfNull(port);
         if (port.TypeSettings is not KissSettings settings)
         {
             throw new InvalidOperationException($"Port {port.Name} is not a KISS port");
@@ -65,6 +76,7 @@ public static class PortConfigExtensions
     /// </summary>
     public static KissSettings EnsureKissSettings(this PortConfig port)
     {
+        ArgumentNullException.ThrowIfNull(port);
         if (port.TypeSettings is not KissSettings settings)
         {
             settings = new KissSettings { Transport = new TcpKissTransportSettings() };

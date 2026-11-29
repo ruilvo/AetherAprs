@@ -499,11 +499,11 @@ public class MainActivity : AvaloniaMainActivity
         // Use the LocationService's existing request code to avoid conflicts
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenSource locationTimeoutCts = new(TimeSpan.FromSeconds(30));
-        await using CancellationTokenRegistration locationRegistration = locationTimeoutCts.Token.Register(() =>
+        using CancellationTokenRegistration locationRegistration = locationTimeoutCts.Token.Register(() =>
         {
             OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(locationTimeoutCts.Token);
-        }).ConfigureAwait(false);
+        });
         void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
         {
             if (requestCode == 1001) // LocationPermissionRequestCode from LocationService
@@ -596,11 +596,11 @@ public class MainActivity : AvaloniaMainActivity
 
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenSource backgroundTimeoutCts = new(TimeSpan.FromSeconds(30));
-        await using CancellationTokenRegistration backgroundRegistration = backgroundTimeoutCts.Token.Register(() =>
+        using CancellationTokenRegistration backgroundRegistration = backgroundTimeoutCts.Token.Register(() =>
         {
             OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(backgroundTimeoutCts.Token);
-        }).ConfigureAwait(false);
+        });
         void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
         {
             if (requestCode == backgroundLocationRequestCode)
@@ -799,6 +799,8 @@ public class MainActivity : AvaloniaMainActivity
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        ArgumentNullException.ThrowIfNull(grantResults);
 
         // The request code is the queue's request id, so the kind the prompt was
         // shown for comes from the host rather than from a fixed code per kind.

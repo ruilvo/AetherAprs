@@ -32,7 +32,7 @@ public class PacketDisplayTimeRangeConverter : IValueConverter
             PacketDisplayTimeRange.LastMonth => Strings.Get("TimeRangeLastMonth", culture),
             PacketDisplayTimeRange.All => Strings.Get("TimeRangeAll", culture),
             PacketDisplayTimeRange.Custom => Strings.Get("TimeRangeCustom", culture),
-            _ => value.ToString()
+            _ => timeRange.ToString()
         };
     }
 

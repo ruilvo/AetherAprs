@@ -29,7 +29,7 @@ public class ThemeModeConverter : IValueConverter
             ThemeMode.System => Strings.Get("ThemeModeSystem", culture),
             ThemeMode.Light => Strings.Get("ThemeModeLight", culture),
             ThemeMode.Dark => Strings.Get("ThemeModeDark", culture),
-            _ => value.ToString()
+            _ => mode.ToString()
         };
     }
 

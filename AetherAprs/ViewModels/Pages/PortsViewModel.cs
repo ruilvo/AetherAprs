@@ -255,6 +255,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
 
     public void OnEditPort(PortItemViewModel item)
     {
+        ArgumentNullException.ThrowIfNull(item);
         _logger.LogInformation("Edit port {PortName} ({PortId})", item.Name, item.Id);
         PortConfig config = item.BuildConfig();
         AddEditPortViewModel vm = _addEditPortViewModelFactory.CreateForEdit(

@@ -346,6 +346,48 @@ dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA2263.severity = warning
 
 # ======================================================================
+# Framework-generated and framework-driven code
+# ======================================================================
+
+# EF Core scaffolds migrations and supplies the builder itself: the argument
+# is never null, so a null check would be dead code that the scaffolder would
+# regenerate away.
+
+[AetherAprs/Data/Migrations/*.cs]
+dotnet_diagnostic.CA1062.severity = none
+
+# EF Core owns the model-building pipeline and is the only caller.
+
+[AetherAprs/Data/AppDbContext.cs]
+dotnet_diagnostic.CA1062.severity = none
+
+# The .NET Android bindings mark every Java peer type (Intent, PendingIntent,
+# Notification, NotificationCompat.Builder, IntentFilter, Handler, LocationRequest,
+# key and cipher specs, GATT builders) as IDisposable because it wraps a JNI global
+# reference, not because the type holds a managed or native resource with a
+# deterministic lifetime. Android's own APIs take ownership of these objects
+# (PendingIntent is retained by the system, notifications by the NotificationManager,
+# intents are marshalled across the Binder boundary) and never close them, so
+# disposing them here would invalidate peers the platform still uses. Keeping the
+# rule enabled across the head would therefore produce suppressions on nearly every
+# platform call rather than finding real leaks.
+
+[AetherAprs.Android/*.cs]
+dotnet_diagnostic.CA2000.severity = none
+
+[AetherAprs.Android/**/*.cs]
+dotnet_diagnostic.CA2000.severity = none
+
+# The instrumentation project marshals its result Bundle across the same Binder
+# boundary, so the identical lifetime rule applies to it.
+
+[AetherAprs.Android.Tests/*.cs]
+dotnet_diagnostic.CA2000.severity = none
+
+[AetherAprs.Android.Tests/**/*.cs]
+dotnet_diagnostic.CA2000.severity = none
+
+# ======================================================================
 # Test project conventions
 # ======================================================================
 
@@ -354,3 +396,12 @@ dotnet_diagnostic.CA2263.severity = warning
 
 [AetherAprs.Tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
+
+# Test code contradicts these rules by design. xUnit1030 forbids ConfigureAwait(false)
+# in test methods, so CA2007 cannot be satisfied there. Fixtures hand ownership to the
+# system under test, to xUnit and to NSubstitute proxies, which CA2000 cannot follow.
+# Theory arguments are supplied by xUnit, so a null guard would be dead code.
+
+dotnet_diagnostic.CA2000.severity = none
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.CA1062.severity = none

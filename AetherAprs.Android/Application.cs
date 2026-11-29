@@ -1,6 +1,7 @@
 // This file is part of AetherAprs
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System;
 using System.IO;
 
 using AetherAprs.Android.Services.Bluetooth;
@@ -47,6 +48,8 @@ public class AndroidApp : App
 
     protected override void OverrideCoreServices(CoreServiceOverrides serviceOverrides)
     {
+        ArgumentNullException.ThrowIfNull(serviceOverrides);
+
         // Android implements these core services itself. Replacement is
         // explicit, so a core registration that disappears fails here instead
         // of silently falling back to the no-op default.

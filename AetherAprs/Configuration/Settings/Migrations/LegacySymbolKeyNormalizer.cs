@@ -52,6 +52,7 @@ public static class LegacySymbolKeyNormalizer
     /// <param name="logger">Logger for skipped values.</param>
     public static void Normalize(IDictionary<string, string?> values, ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(values);
         MigrateTable(values, logger);
         MigrateSymbolCode(values, LegacyCodeKeys, "Aprs:SymbolCode", logger);
         MigrateSymbolCode(values, LegacyOverlayKeys, "Aprs:SymbolOverlay", logger);

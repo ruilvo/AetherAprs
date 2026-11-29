@@ -67,11 +67,11 @@ public sealed class RestartResumeTests
             portService,
             Substitute.For<IRuntimePortTelemetry>(),
             coordinator,
-            NullLogger<SessionCoordinatorTelemetryBridge>.Instance).ConfigureAwait(false);
+            NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
         await using PortKeepAliveCoordinator portKeepAlive = new(
             coordinator,
             Substitute.For<IKeepAliveService>(),
-            NullLogger<PortKeepAliveCoordinator>.Instance).ConfigureAwait(false);
+            NullLogger<PortKeepAliveCoordinator>.Instance);
         SessionStartup startup = new(
             portService,
             coordinator,

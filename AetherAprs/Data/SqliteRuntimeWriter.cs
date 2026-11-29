@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Channels;
@@ -86,6 +87,10 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
     /// transaction. They must not commit, perform external side effects, or call the writer.
     /// The operation name is a fixed technical identifier suitable for diagnostics.
     /// </summary>
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The command is posted to the worker through the channel, which disposes it after running it; a rejected command is disposed here.")]
     internal Task<T> EnqueueAsync<T>(
         string operation,
         Func<AppDbContext, CancellationToken, Task<T>> execute,
@@ -126,6 +131,10 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
     /// work never runs; a failure after admission is reported to
     /// <paramref name="onFailure"/> instead of ending the writer.
     /// </summary>
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The command is posted to the worker through the channel, which disposes it after running it; a rejected command is disposed here.")]
     internal bool TryPost(
         string operation,
         Func<AppDbContext, CancellationToken, Task> execute,
@@ -207,12 +216,12 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
             T result = default!;
             try
             {
-                await using AppDbContext context = (await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                using AppDbContext context = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
                 // SQLite honours the connection's busy timeout for BEGIN IMMEDIATE, so
                 // lock contention surfaces as SQLITE_BUSY instead of a command timeout.
-                await using IDbContextTransaction transaction = (await context.Database
-                    .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                using IDbContextTransaction transaction = await context.Database
+                    .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
                 acquiredTransaction = true;
 
                 result = await execute(context, cancellationToken).ConfigureAwait(false);

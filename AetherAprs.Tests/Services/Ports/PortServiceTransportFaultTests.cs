@@ -43,7 +43,7 @@ public sealed class PortServiceTransportFaultTests
 
         using TempAppDatabase db = TempAppDatabase.Create(port);
         ScriptedPortModem modem = new();
-        await using TestPortService.PortRuntime runtime = (await CreateRuntimeAsync(db, modem)).ConfigureAwait(false);
+        await using TestPortService.PortRuntime runtime = (await CreateRuntimeAsync(db, modem));
         TaskCompletionSource<PortTransportFaultEventArgs> reported = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
         runtime.Telemetry.TransportFaulted += (_, args) => reported.TrySetResult(args);
@@ -75,7 +75,7 @@ public sealed class PortServiceTransportFaultTests
 
         using TempAppDatabase db = TempAppDatabase.Create(port);
         ScriptedPortModem modem = new();
-        await using TestPortService.PortRuntime runtime = (await CreateRuntimeAsync(db, modem)).ConfigureAwait(false);
+        await using TestPortService.PortRuntime runtime = (await CreateRuntimeAsync(db, modem));
 
         await runtime.Service.SetPortEnabledAsync(portId, true);
         await runtime.Service.SetPortEnabledAsync(portId, false);

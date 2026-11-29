@@ -21,11 +21,11 @@ public sealed class SessionStateWriterTests
     public async Task BurstOfRequests_IsCoalescedIntoTheNewestSnapshot()
     {
         GatedStateStore store = new(blockFirstSave: true);
-        await using SessionStateWriter writer = new(store, NullLogger.Instance).ConfigureAwait(false);
+        await using SessionStateWriter writer = new(store, NullLogger.Instance);
         writer.Start();
 
         writer.Request(CreateSnapshot(1));
-        await store.FirstSaveEntered.ConfigureAwait(false);
+        await store.FirstSaveEntered;
 
         writer.Request(CreateSnapshot(2));
         writer.Request(CreateSnapshot(3));
@@ -43,11 +43,11 @@ public sealed class SessionStateWriterTests
     public async Task FlushAsync_CompletesOnlyAfterTheSnapshotIsWritten()
     {
         GatedStateStore store = new(blockFirstSave: true);
-        await using SessionStateWriter writer = new(store, NullLogger.Instance).ConfigureAwait(false);
+        await using SessionStateWriter writer = new(store, NullLogger.Instance);
         writer.Start();
 
         writer.Request(CreateSnapshot(1));
-        await store.FirstSaveEntered.ConfigureAwait(false);
+        await store.FirstSaveEntered;
 
         Task flush = writer.FlushAsync(TestContext.Current.CancellationToken);
 
@@ -55,7 +55,7 @@ public sealed class SessionStateWriterTests
         Assert.Empty(store.Written);
 
         store.ReleaseGate();
-        await flush.ConfigureAwait(false);
+        await flush;
 
         Assert.Single(store.Written);
     }
@@ -64,7 +64,7 @@ public sealed class SessionStateWriterTests
     public async Task FlushAsync_WithoutPendingWork_CompletesImmediately()
     {
         GatedStateStore store = new();
-        await using SessionStateWriter writer = new(store, NullLogger.Instance).ConfigureAwait(false);
+        await using SessionStateWriter writer = new(store, NullLogger.Instance);
         writer.Start();
 
         await writer.FlushAsync(TestContext.Current.CancellationToken);
@@ -76,7 +76,7 @@ public sealed class SessionStateWriterTests
     public async Task FailedWrite_DoesNotStopLaterWrites()
     {
         GatedStateStore store = new() { FailuresRemaining = 1 };
-        await using SessionStateWriter writer = new(store, NullLogger.Instance).ConfigureAwait(false);
+        await using SessionStateWriter writer = new(store, NullLogger.Instance);
         writer.Start();
 
         writer.Request(CreateSnapshot(1));
@@ -126,7 +126,7 @@ public sealed class SessionStateWriterTests
     public async Task Request_BeforeStart_IsWrittenOnceTheWriterStarts()
     {
         GatedStateStore store = new();
-        await using SessionStateWriter writer = new(store, NullLogger.Instance).ConfigureAwait(false);
+        await using SessionStateWriter writer = new(store, NullLogger.Instance);
 
         writer.Request(CreateSnapshot(7));
 
