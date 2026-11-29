@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Data.Entities;
 using AetherAprs.Data.Mappers;
-using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Messaging;
 using AetherAprs.Services.Configuration;
@@ -35,12 +34,6 @@ internal sealed class PacketStorageService(
 
     public async Task StorePacketAsync(AprsPacket packet, Guid? portId, bool isOutbound = false, CancellationToken cancellationToken = default)
     {
-        if (isOutbound && packet is MessagePacket { MessageNumber: not null } message)
-        {
-            await EnsureOutboundMessageAsync(message, portId, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
         try
         {
             logger.LogDebug("Storing {Direction} packet of type {Type}",
@@ -77,50 +70,29 @@ internal sealed class PacketStorageService(
         NotifyPacketStored();
     }
 
-    public async Task EnsureOutboundMessageAsync(
+    public async Task RecordOutboundMessageAsync(
         MessagePacket packet,
         Guid? portId,
-        int retryCount = 0,
-        DateTimeOffset? nextRetryTime = null,
-        Guid? logicalId = null,
+        Guid logicalId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(packet);
-        if (packet.MessageNumber is not { } number)
-        {
-            throw new ArgumentException("A logical outbound message must have a message number.", nameof(packet));
-        }
 
         PacketRecord newRecord = PacketRecordMapper.ToRecord(
             packet, portId, DateTimeOffset.UtcNow, isOutbound: true, logicalId: logicalId);
-        AprsAddress addressee = packet.Addressee;
-        bool inserted = await writer.EnqueueAsync("packet.ensure-outbound-message", async (context, token) =>
+        bool inserted = await writer.EnqueueAsync("packet.record-outbound-message", async (context, token) =>
         {
-            List<PacketRecord> records = await (logicalId.HasValue
-                    ? FindOutboundMessageByLogicalId(context, logicalId.Value)
-                    : FindOutboundMessage(context, addressee, number))
-                .ToListAsync(token).ConfigureAwait(false);
-            if (records.Count == 0)
+            bool exists = await FindOutboundMessageByLogicalId(context, logicalId)
+                .AnyAsync(token)
+                .ConfigureAwait(false);
+            if (exists)
             {
-                newRecord.Message!.RetryCount = retryCount;
-                newRecord.Message.NextRetryTime = nextRetryTime?.UtcDateTime;
-                context.Packets.Add(newRecord);
-            }
-            else
-            {
-                foreach (PacketRecord? record in records)
-                {
-                    MessageDataRecord message = record.Message!;
-                    if (message.DeliveryStatus == MessageDeliveryStatus.Pending && retryCount > message.RetryCount)
-                    {
-                        message.RetryCount = retryCount;
-                        message.NextRetryTime = nextRetryTime?.UtcDateTime;
-                    }
-                }
+                return false;
             }
 
+            context.Packets.Add(newRecord);
             await context.SaveChangesAsync(token).ConfigureAwait(false);
-            return records.Count == 0;
+            return true;
         }, cancellationToken).ConfigureAwait(false);
 
         if (inserted)
@@ -168,40 +140,6 @@ internal sealed class PacketStorageService(
             }
         }
     }
-
-    public Task UpdateOutboundMessageStatusAsync(
-        AprsAddress addressee,
-        int messageNumber,
-        MessageDeliveryStatus deliveryStatus,
-        int retryCount,
-        DateTimeOffset? nextRetryTime,
-        CancellationToken cancellationToken = default)
-        => writer.EnqueueAsync("packet.update-outbound-message", async (context, token) =>
-    {
-        List<PacketRecord> records = await FindOutboundMessage(context, addressee, messageNumber)
-            .ToListAsync(token)
-            .ConfigureAwait(false);
-
-        foreach (PacketRecord? record in records)
-        {
-            MessageDataRecord message = record.Message!;
-            if (message.DeliveryStatus != MessageDeliveryStatus.Pending)
-            {
-                continue;
-            }
-
-            message.DeliveryStatus = deliveryStatus;
-            if (retryCount >= message.RetryCount)
-            {
-                message.RetryCount = retryCount;
-                message.NextRetryTime = nextRetryTime?.UtcDateTime;
-            }
-        }
-
-        return records.Count > 0
-            ? await context.SaveChangesAsync(token).ConfigureAwait(false)
-            : 0;
-    }, cancellationToken);
 
     public async Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default)
     {
@@ -302,8 +240,19 @@ internal sealed class PacketStorageService(
         int batchSize,
         CancellationToken cancellationToken)
     {
+        // The outbox owns open outbound work, so its open rows are what protects a
+        // history row from being pruned.
+        List<Guid> openMessageIds = await context.OutboxMessages
+            .Where(message => message.Status == MessageDeliveryStatus.Pending
+                || message.Status == MessageDeliveryStatus.Queued)
+            .Select(message => message.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
         List<long> ids = await candidates
-            .Where(IsSafeToDelete)
+            .Where(packet => !packet.IsOutbound
+                || packet.Message == null
+                || packet.Message.LogicalId == null
+                || !openMessageIds.Contains(packet.Message.LogicalId.Value))
             .OrderBy(packet => packet.Id)
             .Select(packet => packet.Id)
             .Take(batchSize)
@@ -313,21 +262,6 @@ internal sealed class PacketStorageService(
             : await context.Packets
                 .Where(packet => ids.Contains(packet.Id))
                 .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static readonly System.Linq.Expressions.Expression<Func<Data.Entities.PacketRecord, bool>> IsSafeToDelete =
-        packet => !packet.IsOutbound ||
-            packet.Message == null ||
-            packet.Message.DeliveryStatus != MessageDeliveryStatus.Pending;
-
-    private static IQueryable<PacketRecord> FindOutboundMessage(
-        AppDbContext context, AprsAddress addressee, int messageNumber)
-    {
-        AprsSsid ssid = (AprsSsid)addressee.Ssid.GetValueOrDefault();
-        return context.Packets.Where(packet =>
-            packet.IsOutbound && packet.PacketType == PacketTypes.Message &&
-            packet.Message != null && packet.Message.Number == messageNumber &&
-            packet.Message.AddresseeBase == addressee.Base && packet.Message.AddresseeSsid == ssid);
     }
 
     private static IQueryable<PacketRecord> FindOutboundMessageByLogicalId(

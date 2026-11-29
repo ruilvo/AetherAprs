@@ -604,12 +604,8 @@ public sealed class PortServiceReceivePipelineTests
             StoredPackets.Add(new StoredPacketCall(packet, portId, isOutbound));
         }
 
-        public Task EnsureOutboundMessageAsync(MessagePacket packet, Guid? portId, int retryCount,
-            DateTimeOffset? nextRetryTime, Guid? logicalId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task UpdateOutboundMessageStatusAsync(AprsAddress addressee, int messageNumber,
-            AetherAprs.Models.Messaging.MessageDeliveryStatus deliveryStatus, int retryCount,
-            DateTimeOffset? nextRetryTime, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task RecordOutboundMessageAsync(MessagePacket packet, Guid? portId, Guid logicalId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.FromResult(PacketRetentionResult.NothingRemoved);
     }

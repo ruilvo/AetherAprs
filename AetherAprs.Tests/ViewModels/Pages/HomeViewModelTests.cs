@@ -19,6 +19,7 @@ using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Location;
+using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.Transmission;
@@ -416,9 +417,14 @@ public sealed class HomeViewModelTests : TestFixtureBase
         AprsPortSettingsResolver portSettingsResolver = new(configuration);
         TestPacketFactory packetFactory = new();
 
+        OutboundBroadcast outboundBroadcast = new(
+            portService,
+            Substitute.For<IPacketStorageService>(),
+            NullLogger<OutboundBroadcast>.Instance);
+
         BeaconTransmissionService beaconTransmission = new(
             beaconService,
-            portService,
+            outboundBroadcast,
             configuration,
             portSettingsResolver,
             packetFactory,

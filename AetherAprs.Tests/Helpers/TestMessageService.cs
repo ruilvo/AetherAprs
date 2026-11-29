@@ -10,9 +10,11 @@ using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 using AetherAprs.Services.UI;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AetherAprs.Tests.Helpers;
 
@@ -36,7 +38,8 @@ internal static class TestMessageService
         IPacketQueryService? packetQueryService = null,
         INotificationService? notificationService = null,
         TimeProvider? timeProvider = null,
-        IActiveConversationTracker? activeConversationTracker = null)
+        IActiveConversationTracker? activeConversationTracker = null,
+        IOutboundBroadcast? outboundBroadcast = null)
     {
         FakeMessageOutbox shared = messageCommands as FakeMessageOutbox
             ?? messageQueries as FakeMessageOutbox
@@ -44,7 +47,10 @@ internal static class TestMessageService
 
         return new MessageService(
             portService,
-            packetStorageService,
+            outboundBroadcast ?? new OutboundBroadcast(
+                portService,
+                packetStorageService,
+                NullLogger<OutboundBroadcast>.Instance),
             configurationService,
             portSettingsResolver,
             packetFactory,

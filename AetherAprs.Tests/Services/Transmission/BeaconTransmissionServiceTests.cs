@@ -14,6 +14,7 @@ using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Configuration;
+using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.Transmission;
 
@@ -126,7 +127,10 @@ public sealed class BeaconTransmissionServiceTests
 
         return new BeaconTransmissionService(
             beaconService,
-            portService,
+            new OutboundBroadcast(
+                portService,
+                Substitute.For<IPacketStorageService>(),
+                NullLogger<OutboundBroadcast>.Instance),
             configurationService,
             resolver,
             packetFactory,

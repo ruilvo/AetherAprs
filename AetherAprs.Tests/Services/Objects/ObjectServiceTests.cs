@@ -21,6 +21,7 @@ using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Objects;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 
 using Geo;
 
@@ -218,8 +219,7 @@ public sealed class ObjectServiceTests
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
 
         return new ObjectService(
-            portService,
-            storage,
+            new OutboundBroadcast(portService, storage, NullLogger<OutboundBroadcast>.Instance),
             query ?? Substitute.For<IPacketQueryService>(),
             configuration,
             resolver,

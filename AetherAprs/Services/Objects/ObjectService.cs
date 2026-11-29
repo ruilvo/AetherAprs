@@ -18,6 +18,7 @@ using AetherAprs.Models.Objects;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 
 using Geo;
 
@@ -27,20 +28,18 @@ namespace AetherAprs.Services.Objects;
 
 /// <summary>
 /// Manages the lifecycle of APRS objects: create/update, kill, and list.
-/// Transmits via <see cref="IPortService"/> and persists via
-/// <see cref="IPacketStorageService"/>; reads via <see cref="IPacketQueryService"/>.
+/// Transmits through <see cref="IOutboundBroadcast"/>, which also records the
+/// history row; reads via <see cref="IPacketQueryService"/>.
 /// </summary>
 public sealed class ObjectService(
-    IPortService portService,
-    IPacketStorageService packetStorageService,
+    IOutboundBroadcast outboundBroadcast,
     IPacketQueryService packetQueryService,
     IConfigurationService configurationService,
     IAprsPortSettingsResolver portSettingsResolver,
     IPacketFactory packetFactory,
     ILogger<ObjectService> logger) : IObjectService
 {
-    private readonly IPortService _portService = portService;
-    private readonly IPacketStorageService _packetStorageService = packetStorageService;
+    private readonly IOutboundBroadcast _outboundBroadcast = outboundBroadcast;
     private readonly IPacketQueryService _packetQueryService = packetQueryService;
     private readonly IConfigurationService _configurationService = configurationService;
     private readonly IAprsPortSettingsResolver _portSettingsResolver = portSettingsResolver;
@@ -56,7 +55,7 @@ public sealed class ObjectService(
         CancellationToken cancellationToken = default)
     {
         ObjectPacket packet = BuildPacket(name, location, symbolTable, symbolCode, isLive: true, comment);
-        await TransmitAndStoreAsync(packet, cancellationToken).ConfigureAwait(false);
+        await TransmitAsync(packet, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task KillAsync(string name, CancellationToken cancellationToken = default)
@@ -84,7 +83,7 @@ public sealed class ObjectService(
             isLive: false,
             existing.Object.Comment);
 
-        await TransmitAndStoreAsync(packet, cancellationToken).ConfigureAwait(false);
+        await TransmitAsync(packet, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ObjectPacket>> GetObjectsAsync(CancellationToken cancellationToken = default)
@@ -125,25 +124,26 @@ public sealed class ObjectService(
             comment);
     }
 
-    private async Task TransmitAndStoreAsync(ObjectPacket packet, CancellationToken cancellationToken = default)
+    private async Task TransmitAsync(ObjectPacket packet, CancellationToken cancellationToken = default)
     {
-        List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
-        if (txPorts.Count == 0)
+        IReadOnlyList<PortConfig> ports = _outboundBroadcast.EnabledTransmitPorts();
+        if (ports.Count == 0)
         {
             throw new BroadcastFailedException(BroadcastFailure.NoTransmitRoute);
         }
 
-        foreach (PortConfig port in txPorts)
+        OutboundBroadcastResult result = await _outboundBroadcast
+            .SendAsync(packet, ports, cancellationToken)
+            .ConfigureAwait(false);
+        if (!result.AnySent)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await _portService.SendPacketAsync(port.Id, packet).ConfigureAwait(false);
-            await _packetStorageService.StorePacketAsync(packet, port.Id, isOutbound: true, cancellationToken)
-                .ConfigureAwait(false);
-            _logger.LogInformation(
-                "Transmitted {State} object {Name} on port {PortName}",
-                packet.IsLive ? "live" : "killed",
-                packet.Name,
-                port.Name);
+            throw new BroadcastFailedException(BroadcastFailure.TransmissionRejected);
         }
+
+        _logger.LogInformation(
+            "Transmitted {State} object {Name} on {PortNames}",
+            packet.IsLive ? "live" : "killed",
+            packet.Name,
+            string.Join(", ", result.SentPortNames));
     }
 }

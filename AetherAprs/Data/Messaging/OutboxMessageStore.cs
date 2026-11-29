@@ -28,7 +28,7 @@ internal sealed class OutboxMessageStore(
     SqliteRuntimeReader reader,
     TimeProvider timeProvider,
     ILogger<OutboxMessageStore> logger,
-    int maximumWireNumber = 9999) : IMessageCommands, IMessageQueries
+    int maximumWireNumber = 9999) : IMessageCommands, IMessageQueries, IOutboxRetention
 {
     /// <summary>Highest APRS message number this station will reserve.</summary>
     internal const int MaximumWireNumber = 9999;
@@ -141,8 +141,7 @@ internal sealed class OutboxMessageStore(
         }, cancellationToken);
 
     public Task<OutboxTransitionResult> ApplyDeliveryOutcomeAsync(
-        AprsAddress addressee,
-        int messageNumber,
+        Guid id,
         MessageDeliveryStatus outcome,
         CancellationToken cancellationToken = default)
     {
@@ -153,33 +152,18 @@ internal sealed class OutboxMessageStore(
 
         DeliveryTrigger trigger = MessageDelivery.TriggerForOutcome(outcome);
 
-        string addresseeBase = addressee.Base;
-        AprsSsid addresseeSsid = ToStoredSsid(addressee);
-        return writer.EnqueueAsync("outbox.apply-outcome", async (context, token) =>
+        // Identity, never the wire number: numbers are reusable once the reuse guard
+        // has elapsed, and a late ACK for a finished message must not land on the
+        // open message that now holds the same number.
+        return TransitionAsync("outbox.apply-outcome", id, (record, now) =>
         {
-            List<OutboxMessageRecord> matches = await context.OutboxMessages
-                .Where(message => message.MessageNumber == messageNumber
-                    && message.AddresseeBase == addresseeBase
-                    && message.AddresseeSsid == addresseeSsid)
-                .ToListAsync(token).ConfigureAwait(false);
-
-            if (matches.Count == 0)
+            if (!MessageDelivery.IsOpen(record.Status))
             {
-                return new OutboxTransitionResult(OutboxTransitionOutcome.UnknownMessage, null);
+                return false;
             }
 
-            OutboxMessageRecord? open = matches.FirstOrDefault(message => MessageDelivery.IsOpen(message.Status));
-            if (open is null)
-            {
-                return new OutboxTransitionResult(
-                    OutboxTransitionOutcome.AlreadyTerminal,
-                    ToSnapshot(matches[0]));
-            }
-
-            Complete(open, trigger, timeProvider.GetUtcNow());
-            await context.SaveChangesAsync(token).ConfigureAwait(false);
-            NotifyCommitted(ToSnapshot(open));
-            return new OutboxTransitionResult(OutboxTransitionOutcome.Applied, ToSnapshot(open));
+            Complete(record, trigger, now);
+            return true;
         }, cancellationToken);
     }
 
@@ -219,20 +203,29 @@ internal sealed class OutboxMessageStore(
         return snapshots;
     }
 
-    public Task<int> CleanupAsync(CancellationToken cancellationToken = default)
+    public async Task<OutboxRetentionResult> SweepAsync(
+        DateTimeOffset asOf,
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken = default)
     {
-        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
-        return writer.EnqueueAsync("outbox.cleanup", (context, token) =>
-            context.OutboxMessages
-                .Where(message => message.Status != MessageDeliveryStatus.Pending
-                    && message.Status != MessageDeliveryStatus.Queued
-                    && message.NumberReleaseAt != null
-                    && message.NumberReleaseAt <= nowUtc)
-                .ExecuteDeleteAsync(token), cancellationToken);
+        IReadOnlyList<OutboxMessageSnapshot> expired = await ExpireAsync(asOf, cancellationToken).ConfigureAwait(false);
+        int removed = await DeleteTerminalBeforeAsync(cutoff, cancellationToken).ConfigureAwait(false);
+        if (removed > 0)
+        {
+            logger.LogDebug(
+                "Deleted {Removed} terminal outbound messages updated before {Cutoff}.",
+                removed,
+                cutoff);
+        }
+
+        return new OutboxRetentionResult(expired.Count, removed);
     }
 
-    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(
+        int limit = 500,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         return reader.QueryAsync(async (context, token) =>
         {
@@ -241,23 +234,7 @@ internal sealed class OutboxMessageStore(
                         || message.Status == MessageDeliveryStatus.Queued)
                     && message.ExpiresAt > nowUtc)
                 .OrderByDescending(message => message.CreatedAt)
-                .ToListAsync(token).ConfigureAwait(false);
-            return (IReadOnlyList<OutboxMessageSnapshot>)records.Select(ToSnapshot).ToList();
-        }, cancellationToken);
-    }
-
-    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetDueAsync(CancellationToken cancellationToken = default)
-    {
-        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
-        return reader.QueryAsync(async (context, token) =>
-        {
-            List<OutboxMessageRecord> records = await context.OutboxMessages
-                .Where(message => (message.Status == MessageDeliveryStatus.Pending
-                        || message.Status == MessageDeliveryStatus.Queued)
-                    && message.ExpiresAt > nowUtc
-                    && message.NextAttemptAt != null
-                    && message.NextAttemptAt <= nowUtc)
-                .OrderBy(message => message.CreatedAt)
+                .Take(limit)
                 .ToListAsync(token).ConfigureAwait(false);
             return (IReadOnlyList<OutboxMessageSnapshot>)records.Select(ToSnapshot).ToList();
         }, cancellationToken);
@@ -352,9 +329,19 @@ internal sealed class OutboxMessageStore(
         record.UpdatedAt = now.UtcDateTime;
     }
 
-    /// <summary>Maps a recorded outcome onto the trigger that produces it.</summary>
-    private static DeliveryTrigger TriggerFor(MessageDeliveryStatus outcome) =>
-        MessageDelivery.TriggerForOutcome(outcome);
+    /// <summary>Deletes terminal rows that are past the window the caller decided.</summary>
+    /// <param name="cutoff">Terminal rows updated before this instant are removed.</param>
+    /// <param name="cancellationToken">Abandons the write.</param>
+    private Task<int> DeleteTerminalBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        DateTime cutoffUtc = cutoff.UtcDateTime;
+        return writer.EnqueueAsync("outbox.cleanup", (context, token) =>
+            context.OutboxMessages
+                .Where(message => message.Status != MessageDeliveryStatus.Pending
+                    && message.Status != MessageDeliveryStatus.Queued
+                    && message.UpdatedAt < cutoffUtc)
+                .ExecuteDeleteAsync(token), cancellationToken);
+    }
 
     private static AprsSsid ToStoredSsid(AprsAddress address) => (AprsSsid)(address.Ssid ?? 0);
 

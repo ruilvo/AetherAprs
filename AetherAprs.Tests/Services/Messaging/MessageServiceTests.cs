@@ -27,6 +27,7 @@ using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 using AetherAprs.Tests.Helpers;
 using AetherAprs.ViewModels;
 
@@ -96,13 +97,11 @@ public sealed class MessageServiceTests
         Assert.True(stored.IsOutbound);
         Assert.Equal("Hello", stored.Text);
 
-        // Verify packet was stored to database
-        await packetStorageService.Received(1).EnsureOutboundMessageAsync(
+        // Verify the history row was recorded once, before the first attempt left
+        await packetStorageService.Received(1).RecordOutboundMessageAsync(
             Arg.Any<MessagePacket>(),
             port.Id,
-            0,
-            Arg.Any<DateTimeOffset?>(),
-            Arg.Any<Guid?>(),
+            Arg.Any<Guid>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -113,11 +112,11 @@ public sealed class MessageServiceTests
         PortConfig secondPort = CreateTxPort();
         FakePortService ports = new(firstPort, secondPort);
         IPacketStorageService storage = Substitute.For<IPacketStorageService>();
-        storage.EnsureOutboundMessageAsync(Arg.Any<MessagePacket>(), firstPort.Id, 0,
-            Arg.Any<DateTimeOffset?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        storage.RecordOutboundMessageAsync(Arg.Any<MessagePacket>(), firstPort.Id,
+            Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("simulated write failure")));
-        storage.EnsureOutboundMessageAsync(Arg.Any<MessagePacket>(), secondPort.Id, 0,
-            Arg.Any<DateTimeOffset?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+        storage.RecordOutboundMessageAsync(Arg.Any<MessagePacket>(), secondPort.Id,
+            Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 Assert.Empty(ports.SentPackets);
@@ -128,8 +127,8 @@ public sealed class MessageServiceTests
         await service.SendAsync(new AprsAddress("K0OTH"), "Hello", TestContext.Current.CancellationToken);
 
         Assert.Single(ports.SentPackets);
-        await storage.Received(1).EnsureOutboundMessageAsync(Arg.Any<MessagePacket>(), secondPort.Id, 0,
-            Arg.Any<DateTimeOffset?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        await storage.Received(1).RecordOutboundMessageAsync(Arg.Any<MessagePacket>(), secondPort.Id,
+            Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -160,7 +159,7 @@ public sealed class MessageServiceTests
         FakePortService failedPortService = new(port) { FailSends = true };
         MessageService firstProcess = new(
             failedPortService,
-            storage,
+            new OutboundBroadcast(failedPortService, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -180,8 +179,7 @@ public sealed class MessageServiceTests
         {
             PacketRecord queued = Assert.Single(context.Packets);
             Assert.True(queued.IsOutbound);
-            Assert.Equal(MessageDeliveryStatus.Pending, queued.Message!.DeliveryStatus);
-            Assert.NotNull(queued.Message.NextRetryTime);
+            Assert.NotNull(queued.Message!.LogicalId);
 
             OutboxMessageRecord durable = Assert.Single(context.OutboxMessages);
             Assert.Equal(MessageDeliveryStatus.Pending, durable.Status);
@@ -192,7 +190,7 @@ public sealed class MessageServiceTests
         FakePortService recoveredPortService = new(port);
         MessageService recoveredProcess = new(
             recoveredPortService,
-            storage,
+            new OutboundBroadcast(recoveredPortService, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -216,7 +214,6 @@ public sealed class MessageServiceTests
             OutboxMessageRecord durable = Assert.Single(context.OutboxMessages);
             Assert.Equal(2, durable.AttemptCount);
             Assert.Equal(MessageDeliveryStatus.Pending, durable.Status);
-            Assert.Equal(1, Assert.Single(context.Packets).Message!.RetryCount);
         }
 
         recoveredProcess.Dispose();
@@ -1044,8 +1041,7 @@ public sealed class MessageServiceTests
             .SingleAsync(
                 p => p.IsOutbound && p.Message != null && p.Message.Number == stored.MessageNumber,
                 TestContext.Current.CancellationToken);
-        Assert.Equal(MessageDeliveryStatus.Timeout, record.Message!.DeliveryStatus);
-        Assert.Equal(MaxRetries, record.Message.RetryCount);
+        Assert.Equal(stored.LogicalId, record.Message!.LogicalId);
     }
 
     [Fact]
@@ -1110,7 +1106,7 @@ public sealed class MessageServiceTests
         FakePortService failingPorts = new(port) { FailSends = true };
         MessageService firstProcess = new(
             failingPorts,
-            storage,
+            new OutboundBroadcast(failingPorts, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1131,7 +1127,7 @@ public sealed class MessageServiceTests
         FakePortService recoveredPorts = new(port);
         MessageService recovered = new(
             recoveredPorts,
-            storage,
+            new OutboundBroadcast(recoveredPorts, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1200,7 +1196,7 @@ public sealed class MessageServiceTests
         FakePortService firstPorts = new(port) { FailSends = true };
         MessageService firstProcess = new(
             firstPorts,
-            storage,
+            new OutboundBroadcast(firstPorts, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1220,7 +1216,7 @@ public sealed class MessageServiceTests
         FakePortService recoveredPorts = new(port);
         MessageService recovered = new(
             recoveredPorts,
-            storage,
+            new OutboundBroadcast(recoveredPorts, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1298,7 +1294,7 @@ public sealed class MessageServiceTests
         FakePortService disarmed = new();
         MessageService firstProcess = new(
             disarmed,
-            storage,
+            new OutboundBroadcast(disarmed, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1320,7 +1316,7 @@ public sealed class MessageServiceTests
         FakePortService armed = new(port);
         MessageService recovered = new(
             armed,
-            storage,
+            new OutboundBroadcast(armed, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1367,7 +1363,7 @@ public sealed class MessageServiceTests
         FakePortService failingPorts = new(port) { FailSends = true };
         using MessageService service = new(
             failingPorts,
-            storage,
+            new OutboundBroadcast(failingPorts, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1388,7 +1384,7 @@ public sealed class MessageServiceTests
     }
 
     [Fact]
-    public async Task LegacyPendingHistoryRow_IsExpiredOnLoad_AndNeverReplayed()
+    public async Task LegacyOutboundHistoryRow_WithoutADurableRecord_ShowsNoStatusAndIsNeverReplayed()
     {
         using TempAppDatabase database = TempAppDatabase.CreateEmpty();
         using (AppDbContext setup = database.CreateContext())
@@ -1425,7 +1421,7 @@ public sealed class MessageServiceTests
         FakePortService ports = new(port);
         MessageService service = new(
             ports,
-            storage,
+            new OutboundBroadcast(ports, storage, NullLogger<OutboundBroadcast>.Instance),
             configuration,
             resolver,
             new TestPacketFactory(),
@@ -1438,14 +1434,14 @@ public sealed class MessageServiceTests
         await service.InitializeAsync(TestContext.Current.CancellationToken);
 
         StoredMessage legacy = Assert.Single(Assert.Single(service.Conversations).Messages);
-        Assert.Equal(MessageDeliveryStatus.Expired, legacy.DeliveryStatus);
+        Assert.Null(legacy.DeliveryStatus);
         Assert.Equal(0, service.PendingOutboundCount);
 
         await service.FlushAsync(TestContext.Current.CancellationToken);
         using (AppDbContext context = database.CreateContext())
         {
             PacketRecord row = Assert.Single(context.Packets);
-            Assert.Equal(MessageDeliveryStatus.Expired, row.Message!.DeliveryStatus);
+            Assert.Null(row.Message!.LogicalId);
             Assert.Empty(context.OutboxMessages);
         }
 

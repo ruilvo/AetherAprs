@@ -117,7 +117,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task StorePacketAsync_MessagePacket_SavesWithDeliveryStatus()
+    public async Task StorePacketAsync_MessagePacket_SavesTheTransportRowOnly()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -149,15 +149,16 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         Assert.Equal(AprsSsid.AdditionalStation1, stored.Message.AddresseeSsid);
         Assert.Equal("Hello world", stored.Message.Text);
         Assert.Equal(1, stored.Message.Number);
-        Assert.Equal(MessageDeliveryStatus.Pending, stored.Message.DeliveryStatus);
-        Assert.Equal(0, stored.Message.RetryCount);
-        Assert.Null(stored.Message.NextRetryTime);
+
+        // Delivery state belongs to the outbox; the history row carries none of it.
+        Assert.Null(stored.Message.LogicalId);
     }
 
     [Fact]
-    public async Task EnsureOutboundMessageAsync_ConcurrentWritersStoreOneLogicalMessage()
+    public async Task RecordOutboundMessageAsync_ConcurrentWritersStoreOneLogicalMessage()
     {
         MessagePacket packet = CreateOutboundMessage();
+        Guid logicalId = Guid.NewGuid();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         await using SqliteRuntimeWriter secondWriter = new(_db.Factory);
         PacketStorageService secondStore = new(secondWriter, _configurationService, _logger);
@@ -165,12 +166,12 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         Task[] first = [.. Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
         {
             await start.Task;
-            await _service.EnsureOutboundMessageAsync(packet, Guid.NewGuid(), cancellationToken: cancellationToken);
+            await _service.RecordOutboundMessageAsync(packet, Guid.NewGuid(), logicalId, cancellationToken);
         }, cancellationToken))];
         Task second = Task.Run(async () =>
         {
             await start.Task;
-            await secondStore.StorePacketAsync(packet, Guid.NewGuid(), isOutbound: true, cancellationToken);
+            await secondStore.RecordOutboundMessageAsync(packet, Guid.NewGuid(), logicalId, cancellationToken);
         }, cancellationToken);
         start.SetResult();
         await Task.WhenAll(first.Append(second));
@@ -178,13 +179,14 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await using AppDbContext context = _db.CreateContext();
         PacketRecord row = Assert.Single(await context.Packets.ToListAsync(cancellationToken));
         Assert.Equal(packet.MessageNumber, row.Message!.Number);
-        Assert.Equal(MessageDeliveryStatus.Pending, row.Message.DeliveryStatus);
+        Assert.Equal(logicalId, row.Message.LogicalId);
     }
 
     [Fact]
-    public async Task EnsureOutboundMessageAsync_FailedInsertCanBeRetriedWithDurableRetryState()
+    public async Task RecordOutboundMessageAsync_FailedInsertCanBeRetried()
     {
         MessagePacket packet = CreateOutboundMessage();
+        Guid logicalId = Guid.NewGuid();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         await using AppDbContext context = _db.CreateContext();
         await context.Database.ExecuteSqlRawAsync("""
@@ -195,38 +197,33 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         _service.PacketStored += (_, _) => notifications++;
 
         await Assert.ThrowsAsync<DbUpdateException>(
-            () => _service.EnsureOutboundMessageAsync(packet, null, cancellationToken: cancellationToken));
+            () => _service.RecordOutboundMessageAsync(packet, null, logicalId, cancellationToken));
         Assert.Empty(await context.Packets.ToListAsync(cancellationToken));
         Assert.Equal(0, notifications);
 
         await context.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectPacketInsert;", cancellationToken);
-        DateTimeOffset nextRetry = DateTimeOffset.UtcNow.AddMinutes(1);
-        await _service.EnsureOutboundMessageAsync(packet, null, 1, nextRetry, cancellationToken: cancellationToken);
-        await _service.EnsureOutboundMessageAsync(packet, null, cancellationToken: cancellationToken);
+        await _service.RecordOutboundMessageAsync(packet, null, logicalId, cancellationToken);
+        await _service.RecordOutboundMessageAsync(packet, null, logicalId, cancellationToken);
 
         PacketRecord row = Assert.Single(await context.Packets.ToListAsync(cancellationToken));
-        Assert.Equal(1, row.Message!.RetryCount);
-        Assert.Equal(nextRetry.UtcDateTime, row.Message.NextRetryTime);
+        Assert.Equal(logicalId, row.Message!.LogicalId);
         Assert.Equal(1, notifications);
     }
 
     [Fact]
-    public async Task MessageQueries_RecoverOldPendingRowsAndHighestOutboundNumberBeyondHistoryLimit()
+    public async Task MessageQueries_ReturnTheNewestMessageRows_RegardlessOfOutboxState()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        MessagePacket pending = CreateOutboundMessage();
-        MessagePacket terminal = CreateOutboundMessage(100);
-        await _service.EnsureOutboundMessageAsync(pending, null, cancellationToken: cancellationToken);
-        await _service.EnsureOutboundMessageAsync(terminal, null, cancellationToken: cancellationToken);
-        await _service.UpdateOutboundMessageStatusAsync(terminal.Addressee, 100,
-            MessageDeliveryStatus.Acknowledged, 0, null, cancellationToken);
-        await _service.StorePacketAsync(CreateOutboundMessage(1), null, cancellationToken: cancellationToken);
+        await _service.RecordOutboundMessageAsync(CreateOutboundMessage(10), null, Guid.NewGuid(), cancellationToken);
+        await _service.RecordOutboundMessageAsync(CreateOutboundMessage(20), null, Guid.NewGuid(), cancellationToken);
+        await _service.StorePacketAsync(CreateOutboundMessage(30), null, cancellationToken: cancellationToken);
         using PacketQueryService query = new(new SqliteRuntimeReader(_db.Factory), NullLogger<PacketQueryService>.Instance);
 
-        IReadOnlyList<PacketRecord> messages = await query.GetMessagePacketsAsync(1, cancellationToken);
+        IReadOnlyList<PacketRecord> newest = await query.GetMessagePacketsAsync(2, cancellationToken);
+        IReadOnlyList<PacketRecord> all = await query.GetMessagePacketsAsync(3, cancellationToken);
 
-        Assert.Equal([1, 42], messages.Select(packet => packet.Message!.Number));
-        Assert.Equal(100, await query.GetHighestOutboundMessageNumberAsync(cancellationToken));
+        Assert.Equal([20, 30], newest.Select(packet => packet.Message!.Number).Order());
+        Assert.Equal([10, 20, 30], all.Select(packet => packet.Message!.Number).Order());
     }
 
     private static MessagePacket CreateOutboundMessage(int number = 42) => new()
@@ -239,7 +236,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
     };
 
     [Fact]
-    public async Task StorePacketAsync_MessagePacketInbound_NoDeliveryStatus()
+    public async Task StorePacketAsync_MessagePacketInbound_SavesTheTransportRowOnly()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -265,9 +262,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         Assert.NotNull(stored);
         Assert.False(stored.IsOutbound);
         Assert.NotNull(stored.Message);
-        Assert.Null(stored.Message.DeliveryStatus);
-        Assert.Equal(0, stored.Message.RetryCount);
-        Assert.Null(stored.Message.NextRetryTime);
+        Assert.Null(stored.Message.LogicalId);
     }
 
     [Fact]
@@ -566,6 +561,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         {
             Aprs = _appSettings.Aprs with { PacketRetentionMaxRows = 2 },
         };
+        Guid openMessageId = Guid.NewGuid();
         await using (AppDbContext db = await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken))
         {
             db.Packets.AddRange(
@@ -585,9 +581,22 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
                         AddresseeBase = "N0CALL",
                         Text = "queued",
                         Number = 1,
-                        DeliveryStatus = MessageDeliveryStatus.Pending
+                        LogicalId = openMessageId
                     }
                 });
+            db.OutboxMessages.Add(new OutboxMessageRecord
+            {
+                Id = openMessageId,
+                AddresseeBase = "N0CALL",
+                AddresseeSsid = AprsSsid.PrimaryStation,
+                Text = "queued",
+                MessageNumber = 1,
+                Status = MessageDeliveryStatus.Pending,
+                AttemptCount = 1,
+                CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+                ExpiresAt = DateTime.UtcNow.AddHours(1),
+                UpdatedAt = DateTime.UtcNow.AddMinutes(-1)
+            });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -600,7 +609,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
                 .ToListAsync(TestContext.Current.CancellationToken);
             Assert.Equal(2, remaining.Count);
             PacketRecord pending = Assert.Single(remaining, packet => packet.SourceBase == "PENDING");
-            Assert.Equal(MessageDeliveryStatus.Pending, pending.Message!.DeliveryStatus);
+            Assert.Equal(openMessageId, pending.Message!.LogicalId);
         }
     }
 

@@ -21,6 +21,7 @@ using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 using AetherAprs.Services.UI;
 
 using Microsoft.Extensions.Logging;
@@ -42,7 +43,7 @@ public sealed class MessageService : IMessageService, IDisposable
     private static readonly TimeSpan DedupRetention = TimeSpan.FromSeconds(30);
 
     private readonly IPortService _portService;
-    private readonly IPacketStorageService _packetStorageService;
+    private readonly IOutboundBroadcast _outboundBroadcast;
     private readonly IMessageCommands _messageCommands;
     private readonly IMessageQueries _messageQueries;
     private readonly IConfigurationService _configurationService;
@@ -106,7 +107,7 @@ public sealed class MessageService : IMessageService, IDisposable
 
     public MessageService(
         IPortService portService,
-        IPacketStorageService packetStorageService,
+        IOutboundBroadcast outboundBroadcast,
         IConfigurationService configurationService,
         IAprsPortSettingsResolver portSettingsResolver,
         IPacketFactory packetFactory,
@@ -120,7 +121,7 @@ public sealed class MessageService : IMessageService, IDisposable
         IActiveConversationTracker? activeConversationTracker = null)
     {
         _portService = portService;
-        _packetStorageService = packetStorageService;
+        _outboundBroadcast = outboundBroadcast;
         _messageCommands = messageCommands;
         _messageQueries = messageQueries;
         _configurationService = configurationService;
@@ -253,7 +254,9 @@ public sealed class MessageService : IMessageService, IDisposable
     }
 
     /// <summary>
-    /// Transmits one attempt of a logical message.
+    /// Transmits one attempt of a logical message through the shared outbound path,
+    /// which writes the single history row before the first attempt and leaves the
+    /// delivery state to the outbox.
     /// </summary>
     /// <param name="message">The message being transmitted.</param>
     /// <param name="retryCount">
@@ -269,7 +272,7 @@ public sealed class MessageService : IMessageService, IDisposable
         DateTimeOffset nextAttemptAt,
         CancellationToken cancellationToken = default)
     {
-        List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
+        IReadOnlyList<PortConfig> txPorts = _outboundBroadcast.EnabledTransmitPorts();
         if (txPorts.Count == 0)
         {
             // No route is not a terminal failure: the durable record stays pending
@@ -294,79 +297,61 @@ public sealed class MessageService : IMessageService, IDisposable
         }
 
         string baseCallsign = _configurationService.Current.Aprs.Callsign;
-        Exception? lastError = null;
-        int sent = 0;
-        bool persisted = false;
+        string callsignString = _portSettingsResolver.GetCallsign(baseCallsign);
 
+        MessagePacket packet = _packetFactory.CreateMessagePacket(
+            callsignString,
+            message.Peer,
+            message.Text,
+            message.MessageNumber);
+
+        OutboundBroadcastResult result;
         MarkTransmitting(message);
         try
         {
-            foreach (PortConfig port in txPorts)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    string callsignString = _portSettingsResolver.GetCallsign(baseCallsign);
-
-                    MessagePacket packet = _packetFactory.CreateMessagePacket(
-                        callsignString,
-                        message.Peer,
-                        message.Text,
-                        message.MessageNumber);
-
-                    // One history row per logical message: persist on the first
-                    // attempt, then only update it from the retry/status path.
-                    if (!persisted)
-                    {
-                        await _packetStorageService
-                            .EnsureOutboundMessageAsync(
-                                packet,
-                                port.Id,
-                                retryCount,
-                                nextAttemptAt,
-                                message.LogicalId,
-                                cancellationToken)
-                            .ConfigureAwait(false);
-                        persisted = true;
-                    }
-
-                    await _portService.SendPacketAsync(port.Id, packet).ConfigureAwait(false);
-
-                    sent++;
-                    lock (_gate)
-                    {
-                        message.RouteName = port.Name;
-                        message.NoRoute = false;
-                    }
-
-                    _logger.LogInformation(
-                        "Sent APRS message to {Addressee} on port {PortName} (msg#{MessageNumber}, attempt {Attempt})",
-                        message.Peer,
-                        port.Name,
-                        message.MessageNumber,
-                        retryCount + 1);
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                {
-                    lastError = ex;
-                    _logger.LogError(ex, "Failed to send APRS message on port {PortName}", port.Name);
-                }
-            }
+            result = message.LogicalId is { } logicalId
+                ? await _outboundBroadcast
+                    .SendMessageAsync(packet, logicalId, txPorts, cancellationToken)
+                    .ConfigureAwait(false)
+                : await _outboundBroadcast
+                    .SendAsync(packet, txPorts, cancellationToken)
+                    .ConfigureAwait(false);
         }
         finally
         {
             ClearTransmitting(message);
         }
 
-        if (!persisted && lastError is not null)
+        if (!result.AnySent)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(lastError);
+            Exception? error = result.Failures.Count > 0 ? result.Failures[0].Error : null;
+            if (error is null)
+            {
+                _logger.LogWarning(
+                    "Message #{MessageNumber} to {Peer} reached no route",
+                    message.MessageNumber,
+                    message.Peer);
+            }
+            else
+            {
+                _logger.LogError(error, "Failed to send APRS message to {Addressee}", message.Peer);
+            }
+
+            return;
         }
 
-        if (sent == 0 && lastError != null)
+        lock (_gate)
         {
-            _logger.LogError(lastError, "Failed to send APRS message to {Addressee}", message.Peer);
+            message.RouteName = result.SentPortNames[0];
+            message.NoRoute = false;
         }
+
+        _logger.LogInformation(
+            "Sent APRS message to {Addressee} on {PortNames} (msg#{MessageNumber}, attempt {Attempt})",
+            message.Peer,
+            string.Join(", ", result.SentPortNames),
+            message.MessageNumber,
+            retryCount + 1);
     }
 
     /// <summary>
@@ -470,28 +455,36 @@ public sealed class MessageService : IMessageService, IDisposable
 
         MessageAckPacket packet = _packetFactory.CreateAckPacket(callsignString, addressee, messageNumber);
 
-        try
+        IReadOnlyList<PortConfig> ports;
+        if (portId is { } receivingPortId)
         {
-            if (portId.HasValue)
-            {
-                await _portService.SendPacketAsync(portId.Value, packet).ConfigureAwait(false);
-                await _packetStorageService.StorePacketAsync(packet, portId.Value, isOutbound: true).ConfigureAwait(false);
-                _logger.LogInformation("Sent ACK to {Addressee} for message #{MessageNumber}", addressee, messageNumber);
-            }
-            else
-            {
-                List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
-                foreach (PortConfig port in txPorts)
-                {
-                    await _portService.SendPacketAsync(port.Id, packet).ConfigureAwait(false);
-                    await _packetStorageService.StorePacketAsync(packet, port.Id, isOutbound: true).ConfigureAwait(false);
-                }
-                _logger.LogInformation("Sent ACK to {Addressee} for message #{MessageNumber} on all TX ports", addressee, messageNumber);
-            }
+            // The reply goes back the way the message arrived, even when that port
+            // is not one of the enabled transmit routes.
+            PortConfig? receivingPort = _portService.Ports.FirstOrDefault(port => port.Id == receivingPortId);
+            ports = receivingPort is null ? [] : [receivingPort];
         }
-        catch (Exception ex)
+        else
         {
-            _logger.LogError(ex, "Failed to send ACK to {Addressee} for message #{MessageNumber}", addressee, messageNumber);
+            ports = _outboundBroadcast.EnabledTransmitPorts();
+        }
+
+        OutboundBroadcastResult result = await _outboundBroadcast
+            .SendAsync(packet, ports)
+            .ConfigureAwait(false);
+        if (result.AnySent)
+        {
+            _logger.LogInformation(
+                "Sent ACK to {Addressee} for message #{MessageNumber} on {PortNames}",
+                addressee,
+                messageNumber,
+                string.Join(", ", result.SentPortNames));
+        }
+        else
+        {
+            _logger.LogWarning(
+                "ACK to {Addressee} for message #{MessageNumber} reached no route",
+                addressee,
+                messageNumber);
         }
     }
 
@@ -633,8 +626,20 @@ public sealed class MessageService : IMessageService, IDisposable
     {
         try
         {
+            Guid? logicalId = cached?.LogicalId
+                ?? await FindOpenMessageIdAsync(peer, messageNumber).ConfigureAwait(false);
+            if (logicalId is not { } id)
+            {
+                _logger.LogInformation(
+                    "Ignoring {Outcome} for message #{MessageNumber} to {Peer}: no open message matches it",
+                    outcome,
+                    messageNumber,
+                    peer);
+                return;
+            }
+
             OutboxTransitionResult result = await _messageCommands
-                .ApplyDeliveryOutcomeAsync(peer, messageNumber, outcome)
+                .ApplyDeliveryOutcomeAsync(id, outcome)
                 .ConfigureAwait(false);
             if (result.Outcome != OutboxTransitionOutcome.Applied)
             {
@@ -664,7 +669,7 @@ public sealed class MessageService : IMessageService, IDisposable
                 // accepts the transition is refreshed from the record instead of
                 // being allowed to keep a stale status.
                 message.DeliveryStatus = AdoptOutcome(message.DeliveryStatus, outcome);
-                PersistMessageStatusInBackground(message);
+                message.NextRetryTime = null;
             }
 
             NotifyConversationUpdated(peer);
@@ -673,6 +678,30 @@ public sealed class MessageService : IMessageService, IDisposable
         {
             _logger.LogError(ex, "Failed to apply {Outcome} for message #{MessageNumber}", outcome, messageNumber);
         }
+    }
+
+    /// <summary>
+    /// Finds the open message an outcome belongs to when the in-memory index has no
+    /// entry for it (for example an ACK that overtook the send that registered it).
+    /// </summary>
+    /// <remarks>
+    /// Only open messages are searched, so a wire number that was released and
+    /// reused can never resolve to the message that held it before.
+    /// </remarks>
+    private async Task<Guid?> FindOpenMessageIdAsync(AprsAddress peer, int messageNumber)
+    {
+        IReadOnlyList<OutboxMessageSnapshot> open = await _messageQueries
+            .GetOpenAsync()
+            .ConfigureAwait(false);
+        foreach (OutboxMessageSnapshot snapshot in open)
+        {
+            if (snapshot.MessageNumber == messageNumber && snapshot.Addressee.Equals(peer))
+            {
+                return snapshot.Id;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -829,7 +858,6 @@ public sealed class MessageService : IMessageService, IDisposable
                 // follows it.
                 message.DeliveryStatus = AdoptOutcome(message.DeliveryStatus, MessageDeliveryStatus.Expired);
                 message.NextRetryTime = null;
-                PersistMessageStatusInBackground(message);
                 NotifyConversationUpdated(message.Peer);
             }
         }
@@ -895,10 +923,10 @@ public sealed class MessageService : IMessageService, IDisposable
     /// <summary>Persists the terminal path: ACK/REJ/timeout/expiry share one transition.</summary>
     private async Task CompleteAsync(StoredMessage message)
     {
-        if (message.LogicalId is { } logicalId && message.MessageNumber is { } number)
+        if (message.LogicalId is { } logicalId)
         {
             OutboxTransitionResult result = await _messageCommands
-                .ApplyDeliveryOutcomeAsync(message.Peer, number, message.DeliveryStatus ?? MessageDeliveryStatus.Failed)
+                .ApplyDeliveryOutcomeAsync(logicalId, message.DeliveryStatus ?? MessageDeliveryStatus.Failed)
                 .ConfigureAwait(false);
             if (result.Outcome == OutboxTransitionOutcome.AlreadyTerminal)
             {
@@ -906,44 +934,7 @@ public sealed class MessageService : IMessageService, IDisposable
             }
         }
 
-        PersistMessageStatusInBackground(message);
         NotifyConversationUpdated(message.Peer);
-    }
-
-    /// <summary>
-    /// Queues a status write behind the same serialized queue as every other
-    /// background action, so a status change can never race the transmission that
-    /// produced it. The status is read when the write runs, which is safe because a
-    /// status only moves forward after the message leaves
-    /// <see cref="_pendingMessages"/>.
-    /// </summary>
-    private void PersistMessageStatusInBackground(StoredMessage message) =>
-        _outboundQueue.Enqueue(async cancellationToken =>
-        {
-            try
-            {
-                await UpdateMessageStatusAsync(message, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Failed to persist message status for {Peer}", message.Peer);
-            }
-        });
-
-    private async Task UpdateMessageStatusAsync(StoredMessage message, CancellationToken cancellationToken)
-    {
-        if (message.MessageNumber is not { } messageNumber || message.DeliveryStatus is not { } deliveryStatus)
-        {
-            return;
-        }
-
-        await _packetStorageService.UpdateOutboundMessageStatusAsync(
-            message.Peer,
-            messageNumber,
-            deliveryStatus,
-            message.RetryCount,
-            message.NextRetryTime,
-            cancellationToken).ConfigureAwait(false);
     }
 
     private ConversationThread GetOrCreateConversationUnlocked(AprsAddress peer)
@@ -1086,12 +1077,22 @@ public sealed class MessageService : IMessageService, IDisposable
         }
     }
 
+    /// <summary>
+    /// Restores the conversation list from history and from the durable outbox.
+    /// </summary>
+    /// <remarks>
+    /// The outbox is the only owner of delivery state, so a history row contributes
+    /// what was said and which route carried it, and nothing else. A row whose
+    /// durable record is gone (retention) or was never written (it predates the
+    /// outbox) simply has no outcome to show. Nothing is repaired on load, because
+    /// there is no longer a second copy that could disagree.
+    /// </remarks>
     private async Task LoadMessagesAsync(CancellationToken cancellationToken = default)
     {
         // Expire first: durable work past its deadline must never be replayed.
         await _messageCommands.ExpireAsync(_timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<OutboxMessageSnapshot> open = await _messageQueries
-            .GetOpenAsync(cancellationToken)
+            .GetOpenAsync(cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         IReadOnlyList<PacketRecord> records = _packetQueryService is null
             ? []
@@ -1105,24 +1106,24 @@ public sealed class MessageService : IMessageService, IDisposable
             openById[snapshot.Id] = snapshot;
         }
 
-        // Terminal durable rows are authoritative for history rows that are no
-        // longer open (an ACK or expiry may have committed just before a crash).
-        HashSet<Guid> terminalIds = [];
+        // Outcomes of history rows that are no longer open. They are read by
+        // identity, never by wire number: numbers are reusable.
+        HashSet<Guid> resolvedIds = [];
         foreach (PacketRecord record in records)
         {
             if (record.Message?.LogicalId is { } logicalId && !openById.ContainsKey(logicalId))
             {
-                terminalIds.Add(logicalId);
+                resolvedIds.Add(logicalId);
             }
         }
 
-        Dictionary<Guid, OutboxMessageSnapshot> terminalById = [];
-        if (terminalIds.Count > 0)
+        Dictionary<Guid, OutboxMessageSnapshot> outcomeById = [];
+        if (resolvedIds.Count > 0)
         {
             foreach (OutboxMessageSnapshot snapshot in await _messageQueries
-                .GetByIdsAsync(terminalIds, cancellationToken).ConfigureAwait(false))
+                .GetByIdsAsync(resolvedIds, cancellationToken).ConfigureAwait(false))
             {
-                terminalById[snapshot.Id] = snapshot;
+                outcomeById[snapshot.Id] = snapshot;
             }
         }
 
@@ -1130,11 +1131,9 @@ public sealed class MessageService : IMessageService, IDisposable
         HashSet<Guid> restored = [];
         List<StoredMessage> pending = [];
         List<StoredMessage> queued = [];
-        List<StoredMessage> legacyExpired = [];
-        List<StoredMessage> staleHistory = [];
 
         AprsSettings settings = _configurationService.Current.Aprs;
-        bool hasTxRoute = _portService.Ports.Any(p => p.IsEnabled && p.IsTx);
+        bool hasTxRoute = _outboundBroadcast.EnabledTransmitPorts().Count > 0;
 
         foreach (PacketRecord? record in records.OrderBy(p => p.Timestamp).ThenBy(p => p.Id))
         {
@@ -1149,34 +1148,18 @@ public sealed class MessageService : IMessageService, IDisposable
             // Determine peer (who we're talking to)
             AprsAddress peer = record.IsOutbound ? addressee : source;
 
-            MessageDeliveryStatus? status = record.Message.DeliveryStatus;
-            int retryCount = record.Message.RetryCount;
-            DateTimeOffset? nextRetryTime = record.Message.NextRetryTime.HasValue
-                ? new DateTimeOffset(record.Message.NextRetryTime.Value, TimeSpan.Zero)
-                : null;
-
+            OutboxMessageSnapshot? durable = null;
             if (record.IsOutbound && record.Message.LogicalId is { } logicalId)
             {
-                if (openById.TryGetValue(logicalId, out OutboxMessageSnapshot? snapshot))
+                if (openById.TryGetValue(logicalId, out OutboxMessageSnapshot? openSnapshot))
                 {
-                    status = snapshot.Status;
-                    retryCount = Math.Max(0, snapshot.AttemptCount - 1);
-                    nextRetryTime = snapshot.NextAttemptAt;
+                    durable = openSnapshot;
                     restored.Add(logicalId);
                 }
-                else if (terminalById.TryGetValue(logicalId, out OutboxMessageSnapshot? terminal))
+                else
                 {
-                    status = terminal.Status;
-                    retryCount = Math.Max(0, terminal.AttemptCount - 1);
-                    nextRetryTime = terminal.NextAttemptAt;
+                    outcomeById.TryGetValue(logicalId, out durable);
                 }
-            }
-            else if (record.IsOutbound && status == MessageDeliveryStatus.Pending)
-            {
-                // A pending row without a logical identity predates the outbox. Its
-                // ownership is unknown, so it is shown as expired and never replayed.
-                status = MessageDeliveryStatus.Expired;
-                nextRetryTime = null;
             }
 
             StoredMessage stored = new()
@@ -1191,21 +1174,14 @@ public sealed class MessageService : IMessageService, IDisposable
                 RouteName = record.IsOutbound && record.PortId is { } routeId
                     ? _portService.Ports.FirstOrDefault(p => p.Id == routeId)?.Name
                     : null,
-                DeliveryStatus = status,
-                RetryCount = retryCount,
+                DeliveryStatus = durable?.Status,
+                RetryCount = durable is null ? 0 : Math.Max(0, durable.AttemptCount - 1),
                 MaxRetries = settings.MessageMaxRetries,
                 NoRoute = record.IsOutbound && !hasTxRoute,
-                NextRetryTime = nextRetryTime
+                NextRetryTime = durable?.NextAttemptAt
             };
 
             AddToThread(threadsByPeer, peer, stored);
-
-            if (record.IsOutbound
-                && record.Message.DeliveryStatus == MessageDeliveryStatus.Pending
-                && stored.DeliveryStatus != MessageDeliveryStatus.Pending)
-            {
-                staleHistory.Add(stored);
-            }
 
             if (stored.IsOutbound
                 && stored.LogicalId is { } id
@@ -1219,11 +1195,6 @@ public sealed class MessageService : IMessageService, IDisposable
                 && stored.DeliveryStatus == MessageDeliveryStatus.Queued)
             {
                 queued.Add(stored);
-            }
-            else if (record.IsOutbound && stored.DeliveryStatus == MessageDeliveryStatus.Expired
-                && record.Message.LogicalId is null)
-            {
-                legacyExpired.Add(stored);
             }
         }
 
@@ -1289,27 +1260,6 @@ public sealed class MessageService : IMessageService, IDisposable
                     _queuedMessages[id] = message;
                 }
             }
-        }
-
-        // Deterministic legacy merge: one expiry per (peer, number) pair, so a
-        // duplicated historical row cannot resurrect the send.
-        foreach (StoredMessage message in legacyExpired)
-        {
-            PersistMessageStatusInBackground(message);
-        }
-
-        // History rows whose durable row already reached a terminal state are
-        // repaired on load instead of being displayed as pending.
-        foreach (StoredMessage message in staleHistory)
-        {
-            PersistMessageStatusInBackground(message);
-        }
-
-        if (legacyExpired.Count > 0)
-        {
-            _logger.LogWarning(
-                "Marked {Count} legacy pending outbound messages expired instead of replaying them",
-                legacyExpired.Count);
         }
 
         NotifyConversationsChanged();

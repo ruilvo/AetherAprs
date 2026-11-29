@@ -21,6 +21,7 @@ using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 
 using Geo;
 
@@ -164,8 +165,7 @@ public sealed class BulletinServiceTests
         resolver.GetCallsign("N0CALL").Returns("N0CALL-1");
 
         return new BulletinService(
-            portService,
-            storage,
+            new OutboundBroadcast(portService, storage, NullLogger<OutboundBroadcast>.Instance),
             query ?? Substitute.For<IPacketQueryService>(),
             configuration,
             resolver,

@@ -127,32 +127,27 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
     }
 
     public Task<OutboxTransitionResult> ApplyDeliveryOutcomeAsync(
-        AprsAddress addressee,
-        int messageNumber,
+        Guid id,
         MessageDeliveryStatus outcome,
         CancellationToken cancellationToken = default)
     {
         lock (_sync)
         {
-            List<Entry> matches = [.. _messages.Values.Where(message =>
-                message.MessageNumber == messageNumber
-                && message.Addressee.Equals(addressee))];
-            if (matches.Count == 0)
+            if (!_messages.TryGetValue(id, out Entry? entry))
             {
                 return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.UnknownMessage, null));
             }
 
-            Entry? open = matches.FirstOrDefault(message => IsOpen(message.Status));
-            if (open is null)
+            if (!IsOpen(entry.Status))
             {
                 return Task.FromResult(new OutboxTransitionResult(
                     OutboxTransitionOutcome.AlreadyTerminal,
-                    ToSnapshot(matches[0])));
+                    ToSnapshot(entry)));
             }
 
-            Complete(open, outcome);
-            Raise(ToSnapshot(open));
-            return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.Applied, ToSnapshot(open)));
+            Complete(entry, outcome);
+            Raise(ToSnapshot(entry));
+            return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.Applied, ToSnapshot(entry)));
         }
     }
 
@@ -181,26 +176,9 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
         return Task.FromResult<IReadOnlyList<OutboxMessageSnapshot>>(expired);
     }
 
-    public Task<int> CleanupAsync(CancellationToken cancellationToken = default)
-    {
-        lock (_sync)
-        {
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-            List<Guid> removable = [.. _messages.Values
-                .Where(entry => !IsOpen(entry.Status)
-                    && entry.NumberReleaseAt.HasValue
-                    && entry.NumberReleaseAt.Value <= now)
-                .Select(entry => entry.Id)];
-            foreach (Guid id in removable)
-            {
-                _messages.Remove(id);
-            }
-
-            return Task.FromResult(removable.Count);
-        }
-    }
-
-    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(
+        int limit = 500,
+        CancellationToken cancellationToken = default)
     {
         lock (_sync)
         {
@@ -209,22 +187,7 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
                 _messages.Values
                     .Where(entry => IsOpen(entry.Status) && entry.ExpiresAt > now)
                     .OrderByDescending(entry => entry.CreatedAt)
-                    .Select(ToSnapshot)]);
-        }
-    }
-
-    public Task<IReadOnlyList<OutboxMessageSnapshot>> GetDueAsync(CancellationToken cancellationToken = default)
-    {
-        lock (_sync)
-        {
-            DateTimeOffset now = _timeProvider.GetUtcNow();
-            return Task.FromResult<IReadOnlyList<OutboxMessageSnapshot>>([..
-                _messages.Values
-                    .Where(entry => IsOpen(entry.Status)
-                        && entry.ExpiresAt > now
-                        && entry.NextAttemptAt.HasValue
-                        && entry.NextAttemptAt.Value <= now)
-                    .OrderBy(entry => entry.CreatedAt)
+                    .Take(limit)
                     .Select(ToSnapshot)]);
         }
     }

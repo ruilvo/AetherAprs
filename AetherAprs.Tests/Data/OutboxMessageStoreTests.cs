@@ -12,6 +12,7 @@ using AetherAprs.Data.Entities;
 using AetherAprs.Data.Messaging;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Messaging;
+using AetherAprs.Services.Messaging;
 using AetherAprs.Tests.Helpers;
 
 using Microsoft.EntityFrameworkCore;
@@ -95,10 +96,10 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
         OutboxEnqueueResult enqueued = await _store.EnqueueAsync(draft, TestContext.Current.CancellationToken);
 
         OutboxTransitionResult acknowledged = await _store.ApplyDeliveryOutcomeAsync(
-            Peer, enqueued.MessageNumber!.Value, MessageDeliveryStatus.Acknowledged,
+            enqueued.Id, MessageDeliveryStatus.Acknowledged,
             TestContext.Current.CancellationToken);
         OutboxTransitionResult lateRejection = await _store.ApplyDeliveryOutcomeAsync(
-            Peer, enqueued.MessageNumber!.Value, MessageDeliveryStatus.Rejected,
+            enqueued.Id, MessageDeliveryStatus.Rejected,
             TestContext.Current.CancellationToken);
 
         Assert.Equal(OutboxTransitionOutcome.Applied, acknowledged.Outcome);
@@ -107,19 +108,18 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ApplyDeliveryOutcomeAsync_FromAnotherStation_DoesNotMatchTheMessage()
+    public async Task ApplyDeliveryOutcomeAsync_ForAnUnknownIdentity_IsIgnored()
     {
-        OutboxMessageDraft draft = CreateDraft(Guid.CreateVersion7());
-        OutboxEnqueueResult enqueued = await _store.EnqueueAsync(draft, TestContext.Current.CancellationToken);
+        await _store.EnqueueAsync(CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
 
         OutboxTransitionResult result = await _store.ApplyDeliveryOutcomeAsync(
-            AprsAddress.FromCallsign(new Callsign("K1IMP", 7)),
-            enqueued.MessageNumber!.Value,
+            Guid.CreateVersion7(),
             MessageDeliveryStatus.Acknowledged,
             TestContext.Current.CancellationToken);
 
         Assert.Equal(OutboxTransitionOutcome.UnknownMessage, result.Outcome);
-        Assert.Single(await _store.GetOpenAsync(TestContext.Current.CancellationToken));
+        Assert.Single(await _store.GetOpenAsync(
+            cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
         OutboxEnqueueResult first = await _store.EnqueueAsync(
             CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
         await _store.ApplyDeliveryOutcomeAsync(
-            Peer, first.MessageNumber!.Value, MessageDeliveryStatus.Acknowledged,
+            first.Id, MessageDeliveryStatus.Acknowledged,
             TestContext.Current.CancellationToken);
 
         OutboxEnqueueResult guarded = await _store.EnqueueAsync(
@@ -136,17 +136,20 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
         Assert.Equal(2, guarded.MessageNumber);
 
         _clock.Advance(OutboxMessageStore.NumberReuseGuard + TimeSpan.FromSeconds(1));
-        await _store.CleanupAsync(TestContext.Current.CancellationToken);
 
         OutboxEnqueueResult reused = await _store.EnqueueAsync(
             CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
         Assert.Equal(1, reused.MessageNumber);
 
         await using AppDbContext context = _database.CreateContext();
-        Assert.Empty(await context.OutboxMessages
-            .Where(m => m.Id == first.Id)
-            .ToListAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(2, await context.OutboxMessages.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(
+            MessageDeliveryStatus.Acknowledged,
+            (await context.OutboxMessages
+                .Where(message => message.Id == first.Id)
+                .ToListAsync(TestContext.Current.CancellationToken))
+            .Single()
+            .Status);
+        Assert.Equal(3, await context.OutboxMessages.CountAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -169,10 +172,9 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
         Assert.Equal(MessageDeliveryStatus.Queued, blocked.Status);
 
         await limited.ApplyDeliveryOutcomeAsync(
-            Peer, first.MessageNumber!.Value, MessageDeliveryStatus.Acknowledged,
+            first.Id, MessageDeliveryStatus.Acknowledged,
             TestContext.Current.CancellationToken);
         _clock.Advance(OutboxMessageStore.NumberReuseGuard + TimeSpan.FromSeconds(1));
-        await limited.CleanupAsync(TestContext.Current.CancellationToken);
 
         OutboxTransitionResult promoted = await limited.TryReserveNumberAsync(
             blocked.Id, _clock.GetUtcNow(), _clock.GetUtcNow(), TestContext.Current.CancellationToken);
@@ -190,36 +192,42 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
 
         IReadOnlyList<OutboxMessageSnapshot> expired = await _store.ExpireAsync(
             _clock.GetUtcNow(), TestContext.Current.CancellationToken);
-        IReadOnlyList<OutboxMessageSnapshot> open = await _store.GetOpenAsync(TestContext.Current.CancellationToken);
-        IReadOnlyList<OutboxMessageSnapshot> due = await _store.GetDueAsync(TestContext.Current.CancellationToken);
+        IReadOnlyList<OutboxMessageSnapshot> open = await _store.GetOpenAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(MessageDeliveryStatus.Expired, Assert.Single(expired).Status);
         Assert.Empty(open);
-        Assert.Empty(due);
     }
 
     [Fact]
-    public async Task CleanupAsync_RemovesTerminalRowsAfterTheGuard_ButKeepsPendingWork()
+    public async Task SweepAsync_RemovesTerminalRowsOlderThanTheCutoff_ButKeepsOpenWork()
     {
         OutboxEnqueueResult pending = await _store.EnqueueAsync(
             CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
         OutboxEnqueueResult terminal = await _store.EnqueueAsync(
             CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
         await _store.ApplyDeliveryOutcomeAsync(
-            Peer, terminal.MessageNumber!.Value, MessageDeliveryStatus.Rejected,
+            terminal.Id, MessageDeliveryStatus.Rejected,
             TestContext.Current.CancellationToken);
         await _store.RecordAttemptAsync(
             pending.Id, _clock.GetUtcNow().AddMinutes(1), TestContext.Current.CancellationToken);
 
-        int immediately = await _store.CleanupAsync(TestContext.Current.CancellationToken);
-        _clock.Advance(OutboxMessageStore.NumberReuseGuard + TimeSpan.FromSeconds(1));
-        int afterGuard = await _store.CleanupAsync(TestContext.Current.CancellationToken);
+        DateTimeOffset now = _clock.GetUtcNow();
+        OutboxRetentionResult immediately = await _store.SweepAsync(
+            now, now, TestContext.Current.CancellationToken);
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        DateTimeOffset later = _clock.GetUtcNow();
+        OutboxRetentionResult afterCutoff = await _store.SweepAsync(
+            later, later.AddSeconds(-30), TestContext.Current.CancellationToken);
 
         await using AppDbContext context = _database.CreateContext();
         OutboxMessageRecord remaining = Assert.Single(context.OutboxMessages);
         Assert.Equal(pending.Id, remaining.Id);
-        Assert.Equal(0, immediately);
-        Assert.Equal(1, afterGuard);
+        Assert.Equal(0, immediately.ExpiredMessages);
+        Assert.Equal(0, immediately.RemovedMessages);
+        Assert.Equal(0, afterCutoff.ExpiredMessages);
+        Assert.Equal(1, afterCutoff.RemovedMessages);
     }
 
     [Fact]

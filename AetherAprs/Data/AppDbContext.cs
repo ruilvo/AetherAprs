@@ -179,15 +179,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 position.Property(p => p.Comment).HasMaxLength(43);
             });
 
-            // Message data
+            // Message data. Delivery state lives in OutboxMessages and is joined
+            // through LogicalId, so the history row stores the transport record only.
             entity.OwnsOne(packet => packet.Message, message =>
             {
                 message.Property(m => m.AddresseeBase).IsRequired().HasMaxLength(9);
                 message.Property(m => m.AddresseeSsid).IsRequired();
                 message.Property(m => m.Text).IsRequired().HasMaxLength(67);
-                message.Property(m => m.RetryCount).IsRequired();
-                message.Property(m => m.NextRetryTime)
-                    .HasConversion(new UtcDateTimeValueConverter());
                 message.HasIndex(m => m.LogicalId);
             });
 

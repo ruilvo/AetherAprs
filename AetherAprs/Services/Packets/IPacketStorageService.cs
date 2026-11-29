@@ -6,9 +6,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
-using AetherAprs.Models.Messaging;
 
 namespace AetherAprs.Services.Packets;
 
@@ -27,22 +25,30 @@ public sealed class StoragePressureEventArgs(string operation, Exception excepti
     public Exception Exception { get; } = exception;
 }
 
-/// <summary>Persists APRS packets and their delivery state.</summary>
+/// <summary>
+/// Persists the APRS packet history. Delivery state for an outbound message
+/// belongs to the durable outbox, not to the history row.
+/// </summary>
 public interface IPacketStorageService
 {
     /// <summary>Stores a received or transmitted packet.</summary>
     Task StorePacketAsync(AprsPacket packet, Guid? portId, bool isOutbound = false, CancellationToken cancellationToken = default);
 
-    /// <summary>Stores an outbound logical message once in a SQLite write transaction.</summary>
-    Task EnsureOutboundMessageAsync(
-        MessagePacket packet, Guid? portId, int retryCount = 0,
-        DateTimeOffset? nextRetryTime = null, Guid? logicalId = null,
+    /// <summary>
+    /// Records the single history row of a logical outbound message the first time
+    /// it is transmitted. Later attempts find the row by
+    /// <paramref name="logicalId"/> and leave it alone: the outbox owns what
+    /// happens to the message after the first attempt.
+    /// </summary>
+    /// <param name="packet">The message being transmitted.</param>
+    /// <param name="portId">The port the first attempt used.</param>
+    /// <param name="logicalId">The durable identity the row joins on.</param>
+    /// <param name="cancellationToken">Abandons the write.</param>
+    Task RecordOutboundMessageAsync(
+        MessagePacket packet,
+        Guid? portId,
+        Guid logicalId,
         CancellationToken cancellationToken = default);
-
-    /// <summary>Updates delivery state for an outbound logical message.</summary>
-    Task UpdateOutboundMessageStatusAsync(
-        AprsAddress addressee, int messageNumber, MessageDeliveryStatus deliveryStatus, int retryCount,
-        DateTimeOffset? nextRetryTime, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes packets beyond the configured retention limits. Failures are returned

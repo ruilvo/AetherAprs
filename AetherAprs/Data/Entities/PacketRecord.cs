@@ -5,7 +5,6 @@
 using System;
 
 using AetherAprs.Models.Aprs;
-using AetherAprs.Models.Messaging;
 
 using Geo;
 
@@ -128,6 +127,13 @@ public sealed class PositionDataRecord
 /// <summary>
 /// Message packet data.
 /// </summary>
+/// <remarks>
+/// This is the transport record of a message: who it was addressed to, what it
+/// said and which wire number carried it. Delivery state, attempt counts and
+/// retry scheduling belong to <see cref="OutboxMessageRecord"/>, which is joined
+/// through <see cref="LogicalId"/>; keeping a second copy here is how a history
+/// row and its durable record came to disagree.
+/// </remarks>
 public sealed class MessageDataRecord
 {
     /// <summary>
@@ -155,21 +161,6 @@ public sealed class MessageDataRecord
     /// inbound messages and for rows written before the outbox existed.
     /// </summary>
     public Guid? LogicalId { get; set; }
-
-    /// <summary>
-    /// Delivery status (for outbound messages).
-    /// </summary>
-    public MessageDeliveryStatus? DeliveryStatus { get; set; }
-
-    /// <summary>
-    /// Number of transmission retries (for outbound messages).
-    /// </summary>
-    public int RetryCount { get; set; }
-
-    /// <summary>
-    /// Next scheduled retry time (for outbound messages).
-    /// </summary>
-    public DateTime? NextRetryTime { get; set; }
 }
 
 /// <summary>

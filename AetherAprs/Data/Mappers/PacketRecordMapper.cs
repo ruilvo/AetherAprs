@@ -8,7 +8,6 @@ using System.Collections.Generic;
 using AetherAprs.Data.Entities;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
-using AetherAprs.Models.Messaging;
 
 using Microsoft.Extensions.Logging;
 
@@ -64,18 +63,12 @@ internal static class PacketRecordMapper
     /// <param name="portId">The port that received or will send the packet.</param>
     /// <param name="timestamp">The timestamp when the packet was received or sent.</param>
     /// <param name="isOutbound">True if this is a sent packet, false if received.</param>
-    /// <param name="deliveryStatus">
-    /// Delivery status for an outbound message packet. Defaults to
-    /// <see cref="MessageDeliveryStatus.Pending"/> when omitted so retry
-    /// bookkeeping can supply the real status instead of the mapper guessing it.
-    /// </param>
     /// <param name="logicalId">Logical outbound message identity, when known.</param>
     public static PacketRecord ToRecord(
         AprsPacket packet,
         Guid? portId,
         DateTimeOffset timestamp,
         bool isOutbound,
-        MessageDeliveryStatus? deliveryStatus = null,
         Guid? logicalId = null)
     {
         PacketRecord record = new()
@@ -125,12 +118,6 @@ internal static class PacketRecordMapper
                         : AprsSsid.PrimaryStation,
                     Text = msg.Text,
                     Number = msg.MessageNumber,
-                    // Delivery tracking fields are null for received messages.
-                    DeliveryStatus = isOutbound
-                        ? deliveryStatus ?? MessageDeliveryStatus.Pending
-                        : null,
-                    RetryCount = 0,
-                    NextRetryTime = null,
                     LogicalId = logicalId
                 };
                 break;

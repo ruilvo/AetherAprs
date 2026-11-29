@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,18 +16,19 @@ using AetherAprs.Models.Objects;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
+using AetherAprs.Services.Transmission;
 
 using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.Services.Messaging;
 
 /// <summary>
-/// Sends and lists APRS bulletins. Transmits via <see cref="IPortService"/> and
-/// persists via <see cref="IPacketStorageService"/>; reads via <see cref="IPacketQueryService"/>.
+/// Sends and lists APRS bulletins. Transmits through
+/// <see cref="IOutboundBroadcast"/>, which also records the history row; reads
+/// via <see cref="IPacketQueryService"/>.
 /// </summary>
 public sealed class BulletinService(
-    IPortService portService,
-    IPacketStorageService packetStorageService,
+    IOutboundBroadcast outboundBroadcast,
     IPacketQueryService packetQueryService,
     IConfigurationService configurationService,
     IAprsPortSettingsResolver portSettingsResolver,
@@ -38,8 +38,7 @@ public sealed class BulletinService(
     /// <summary>APRS bulletin text limit (67 characters) per the APRS specification.</summary>
     private const int AprsBulletinTextMaxLength = 67;
 
-    private readonly IPortService _portService = portService;
-    private readonly IPacketStorageService _packetStorageService = packetStorageService;
+    private readonly IOutboundBroadcast _outboundBroadcast = outboundBroadcast;
     private readonly IPacketQueryService _packetQueryService = packetQueryService;
     private readonly IConfigurationService _configurationService = configurationService;
     private readonly IAprsPortSettingsResolver _portSettingsResolver = portSettingsResolver;
@@ -71,7 +70,7 @@ public sealed class BulletinService(
         }
 
         BulletinPacket packet = BuildPacket(name, text);
-        await TransmitAndStoreAsync(packet, cancellationToken).ConfigureAwait(false);
+        await TransmitAsync(packet, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<BulletinPacket>> GetBulletinsAsync(CancellationToken cancellationToken = default)
@@ -99,21 +98,25 @@ public sealed class BulletinService(
         return _packetFactory.CreateBulletinPacket(callsignString, name, text);
     }
 
-    private async Task TransmitAndStoreAsync(BulletinPacket packet, CancellationToken cancellationToken = default)
+    private async Task TransmitAsync(BulletinPacket packet, CancellationToken cancellationToken = default)
     {
-        List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
-        if (txPorts.Count == 0)
+        IReadOnlyList<PortConfig> ports = _outboundBroadcast.EnabledTransmitPorts();
+        if (ports.Count == 0)
         {
             throw new BroadcastFailedException(BroadcastFailure.NoTransmitRoute);
         }
 
-        foreach (PortConfig port in txPorts)
+        OutboundBroadcastResult result = await _outboundBroadcast
+            .SendAsync(packet, ports, cancellationToken)
+            .ConfigureAwait(false);
+        if (!result.AnySent)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await _portService.SendPacketAsync(port.Id, packet).ConfigureAwait(false);
-            await _packetStorageService.StorePacketAsync(packet, port.Id, isOutbound: true, cancellationToken)
-                .ConfigureAwait(false);
-            _logger.LogInformation("Sent bulletin {Name} on port {PortName}", packet.Name, port.Name);
+            throw new BroadcastFailedException(BroadcastFailure.TransmissionRejected);
         }
+
+        _logger.LogInformation(
+            "Sent bulletin {Name} on {PortNames}",
+            packet.Name,
+            string.Join(", ", result.SentPortNames));
     }
 }

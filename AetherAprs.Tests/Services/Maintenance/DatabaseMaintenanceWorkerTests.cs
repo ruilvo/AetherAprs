@@ -6,7 +6,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Configuration.Settings;
+using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Maintenance;
+using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Packets;
 using AetherAprs.Tests.Helpers;
 
@@ -20,6 +23,8 @@ namespace AetherAprs.Tests.Services.Maintenance;
 
 public sealed class DatabaseMaintenanceWorkerTests
 {
+    private const int RetentionDays = 30;
+
     [Fact]
     public async Task StartAsync_RunsTheFirstSweepWhenTheDelayIsZero()
     {
@@ -29,7 +34,7 @@ public sealed class DatabaseMaintenanceWorkerTests
             .Returns(_ =>
             {
                 swept.TrySetResult();
-                return Task.CompletedTask;
+                return Task.FromResult(PacketRetentionResult.NothingRemoved);
             });
 
         TestClock clock = new();
@@ -59,7 +64,7 @@ public sealed class DatabaseMaintenanceWorkerTests
             .Returns(_ =>
             {
                 swept.TrySetResult();
-                return Task.CompletedTask;
+                return Task.FromResult(PacketRetentionResult.NothingRemoved);
             });
 
         TestClock clock = new();
@@ -116,11 +121,12 @@ public sealed class DatabaseMaintenanceWorkerTests
             {
                 if (Interlocked.Increment(ref sweeps) == 1)
                 {
-                    return Task.FromException(new InvalidOperationException("database is locked"));
+                    return Task.FromException<PacketRetentionResult>(
+                        new InvalidOperationException("database is locked"));
                 }
 
                 secondSweep.TrySetResult();
-                return Task.CompletedTask;
+                return Task.FromResult(PacketRetentionResult.NothingRemoved);
             });
 
         TestClock clock = new();
@@ -139,6 +145,99 @@ public sealed class DatabaseMaintenanceWorkerTests
 
         Assert.True(worker.IsRunning);
         Assert.Equal(2, sweeps);
+    }
+
+    [Fact]
+    public async Task RunOnceAsync_SweepsTheOutboxOverTheSameRetentionWindow()
+    {
+        IPacketStorageService storage = Substitute.For<IPacketStorageService>();
+        storage.CleanupOldPacketsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(PacketRetentionResult.NothingRemoved));
+        IOutboxRetention outboxRetention = Substitute.For<IOutboxRetention>();
+        outboxRetention.SweepAsync(
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new OutboxRetentionResult(0, 0)));
+
+        TestClock clock = new();
+        await using DatabaseMaintenanceWorker worker = CreateWorker(
+            storage,
+            clock,
+            interval: TimeSpan.FromHours(1),
+            initialDelay: TimeSpan.FromHours(1),
+            outboxRetention: outboxRetention);
+
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        await outboxRetention.Received(1).SweepAsync(
+            clock.GetUtcNow(),
+            clock.GetUtcNow().AddDays(-RetentionDays),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunOnceAsync_WhenTheOutboxSweepThrows_StillSweepsPacketHistory()
+    {
+        IPacketStorageService storage = Substitute.For<IPacketStorageService>();
+        TaskCompletionSource packetSwept = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        storage.CleanupOldPacketsAsync(Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                packetSwept.TrySetResult();
+                return Task.FromResult(PacketRetentionResult.NothingRemoved);
+            });
+        IOutboxRetention outboxRetention = Substitute.For<IOutboxRetention>();
+        outboxRetention.SweepAsync(
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<OutboxRetentionResult>(
+                new InvalidOperationException("outbox is locked")));
+
+        TestClock clock = new();
+        await using DatabaseMaintenanceWorker worker = CreateWorker(
+            storage,
+            clock,
+            interval: TimeSpan.FromHours(1),
+            initialDelay: TimeSpan.FromHours(1),
+            outboxRetention: outboxRetention);
+
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        await packetSwept.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task RunOnceAsync_WhenPacketHistorySweepThrows_StillSweepsTheOutbox()
+    {
+        IPacketStorageService storage = Substitute.For<IPacketStorageService>();
+        storage.CleanupOldPacketsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PacketRetentionResult>(
+                new InvalidOperationException("packets are locked")));
+        IOutboxRetention outboxRetention = Substitute.For<IOutboxRetention>();
+        TaskCompletionSource outboxSwept = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        outboxRetention.SweepAsync(
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                outboxSwept.TrySetResult();
+                return Task.FromResult(new OutboxRetentionResult(0, 0));
+            });
+
+        TestClock clock = new();
+        await using DatabaseMaintenanceWorker worker = CreateWorker(
+            storage,
+            clock,
+            interval: TimeSpan.FromHours(1),
+            initialDelay: TimeSpan.FromHours(1),
+            outboxRetention: outboxRetention);
+
+        await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        await outboxSwept.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -182,22 +281,53 @@ public sealed class DatabaseMaintenanceWorkerTests
     public void Constructor_RejectsAnInvalidSchedule()
     {
         IPacketStorageService storage = Substitute.For<IPacketStorageService>();
+        IOutboxRetention outboxRetention = Substitute.For<IOutboxRetention>();
+        IConfigurationService configuration = CreateConfiguration();
         NullLogger<DatabaseMaintenanceWorker> logger = NullLogger<DatabaseMaintenanceWorker>.Instance;
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new DatabaseMaintenanceWorker(storage, logger, interval: TimeSpan.Zero));
+            new DatabaseMaintenanceWorker(storage, outboxRetention, configuration, logger, interval: TimeSpan.Zero));
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new DatabaseMaintenanceWorker(storage, logger, initialDelay: TimeSpan.FromSeconds(-1)));
+            new DatabaseMaintenanceWorker(
+                storage,
+                outboxRetention,
+                configuration,
+                logger,
+                initialDelay: TimeSpan.FromSeconds(-1)));
+    }
+
+    private static IOutboxRetention CreateOutboxRetention()
+    {
+        IOutboxRetention retention = Substitute.For<IOutboxRetention>();
+        retention.SweepAsync(
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new OutboxRetentionResult(0, 0)));
+        return retention;
+    }
+
+    private static IConfigurationService CreateConfiguration()
+    {
+        IConfigurationService configuration = Substitute.For<IConfigurationService>();
+        configuration.Current.Returns(new AppSettings
+        {
+            Aprs = new AprsSettings { PacketRetentionDays = RetentionDays }
+        });
+        return configuration;
     }
 
     private static DatabaseMaintenanceWorker CreateWorker(
         IPacketStorageService storage,
         TimeProvider timeProvider,
         TimeSpan interval,
-        TimeSpan initialDelay) =>
+        TimeSpan initialDelay,
+        IOutboxRetention? outboxRetention = null) =>
         new(
             storage,
+            outboxRetention ?? CreateOutboxRetention(),
+            CreateConfiguration(),
             NullLogger<DatabaseMaintenanceWorker>.Instance,
             timeProvider,
             interval: interval,

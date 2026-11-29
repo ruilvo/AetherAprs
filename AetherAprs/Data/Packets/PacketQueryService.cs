@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using AetherAprs.Data.Entities;
 using AetherAprs.Data.Mappers;
 using AetherAprs.Models.Aprs;
-using AetherAprs.Models.Messaging;
 using AetherAprs.Services.Packets;
 
 using Microsoft.EntityFrameworkCore;
@@ -214,21 +213,18 @@ internal sealed class PacketQueryService(
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMessagePacketsAsync), async (context, ct) =>
         {
-            IQueryable<PacketRecord> messages = context.Packets
-                .Where(packet => packet.PacketType == PacketTypes.Message && packet.Message != null);
-            IQueryable<long> recentIds = messages.OrderByDescending(packet => packet.Id).Take(limit).Select(packet => packet.Id);
-            return await messages
-                .Where(packet => recentIds.Contains(packet.Id) ||
-                    (packet.IsOutbound && packet.Message!.DeliveryStatus == MessageDeliveryStatus.Pending))
+            // The window is the newest messages, not "newest plus still pending":
+            // delivery state is not part of this row, so open work is restored from
+            // the outbox by identity and never needs to be fished out of history.
+            List<long> recentIds = await context.Packets
+                .Where(packet => packet.PacketType == PacketTypes.Message && packet.Message != null)
                 .OrderByDescending(packet => packet.Id)
+                .Take(limit)
+                .Select(packet => packet.Id)
                 .ToListAsync(ct).ConfigureAwait(false);
-        }, cancellationToken);
 
-    public Task<int?> GetHighestOutboundMessageNumberAsync(CancellationToken cancellationToken = default) =>
-        ReadAsync(nameof(GetHighestOutboundMessageNumberAsync), (context, ct) =>
-            context.Packets
-                .Where(packet => packet.IsOutbound && packet.PacketType == PacketTypes.Message && packet.Message != null)
-                .MaxAsync(packet => packet.Message!.Number, ct), cancellationToken);
+            return await GetLatestByIdsAsync(context, recentIds, limit, ct).ConfigureAwait(false);
+        }, cancellationToken);
 
     public async Task<IReadOnlyList<StationSearchHit>> SearchStationsAsync(
         string query,

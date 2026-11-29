@@ -65,7 +65,7 @@ public interface IBeaconTransmissionService : IDisposable
 public sealed class BeaconTransmissionService : IBeaconTransmissionService
 {
     private readonly IBeaconService _beaconService;
-    private readonly IPortService _portService;
+    private readonly IOutboundBroadcast _outboundBroadcast;
     private readonly IConfigurationService _configurationService;
     private readonly IAprsPortSettingsResolver _portSettingsResolver;
     private readonly IPacketFactory _packetFactory;
@@ -99,7 +99,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
 
     public BeaconTransmissionService(
         IBeaconService beaconService,
-        IPortService portService,
+        IOutboundBroadcast outboundBroadcast,
         IConfigurationService configurationService,
         IAprsPortSettingsResolver portSettingsResolver,
         IPacketFactory packetFactory,
@@ -108,7 +108,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
         TimeProvider? timeProvider = null)
     {
         _beaconService = beaconService;
-        _portService = portService;
+        _outboundBroadcast = outboundBroadcast;
         _configurationService = configurationService;
         _portSettingsResolver = portSettingsResolver;
         _packetFactory = packetFactory;
@@ -195,7 +195,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             return;
         }
 
-        List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
+        IReadOnlyList<PortConfig> txPorts = _outboundBroadcast.EnabledTransmitPorts();
         if (txPorts.Count == 0)
         {
             await QueueWithoutRouteAsync(location, now).ConfigureAwait(false);
@@ -237,11 +237,11 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
                     await _queue!.MarkSendingAsync(queued.Id).ConfigureAwait(false);
                 }
 
-                await _portService.SendPacketAsync(port.Id, packet);
-                if (queued is not null)
+                if (!await TryTransmitAsync(packet, port, queued?.Id, now).ConfigureAwait(false))
                 {
-                    await _queue!.MarkSentAsync(queued.Id).ConfigureAwait(false);
+                    continue;
                 }
+
                 sentPortCount++;
                 _logger.LogInformation(
                     "Beacon transmitted on port {PortName}: {Lat}, {Lon} (Speed: {Speed:F1}km/h, Course: {Course:F0}°)",
@@ -253,12 +253,8 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             }
             catch (Exception ex)
             {
-                if (queued is not null)
-                {
-                    await _queue!
-                        .MarkAttemptFailedAsync(queued.Id, ex.Message, _timeProvider.GetUtcNow())
-                        .ConfigureAwait(false);
-                }
+                await MarkAttemptFailedAsync(queued?.Id, ex.Message, _timeProvider.GetUtcNow())
+                    .ConfigureAwait(false);
                 _logger.LogError(ex, "Error transmitting beacon on port {PortName}", port.Name);
             }
         }
@@ -299,7 +295,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
                 return;
             }
 
-            List<PortConfig> txPorts = [.. _portService.Ports.Where(p => p.IsEnabled && p.IsTx)];
+            IReadOnlyList<PortConfig> txPorts = _outboundBroadcast.EnabledTransmitPorts();
             if (txPorts.Count == 0)
             {
                 await QueueWithoutRouteAsync(userLocation, now).ConfigureAwait(false);
@@ -330,22 +326,18 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
                         await _queue!.MarkSendingAsync(queued.Id).ConfigureAwait(false);
                     }
 
-                    await _portService.SendPacketAsync(port.Id, packet);
-                    if (queued is not null)
+                    if (!await TryTransmitAsync(packet, port, queued?.Id, now).ConfigureAwait(false))
                     {
-                        await _queue!.MarkSentAsync(queued.Id).ConfigureAwait(false);
+                        continue;
                     }
+
                     sentPortCount++;
                     _logger.LogInformation("Manual beacon sent on port {PortName}", port.Name);
                 }
                 catch (Exception ex)
                 {
-                    if (queued is not null)
-                    {
-                        await _queue!
-                            .MarkAttemptFailedAsync(queued.Id, ex.Message, _timeProvider.GetUtcNow())
-                            .ConfigureAwait(false);
-                    }
+                    await MarkAttemptFailedAsync(queued?.Id, ex.Message, _timeProvider.GetUtcNow())
+                        .ConfigureAwait(false);
                     _logger.LogError(ex, "Error sending manual beacon on port {PortName}", port.Name);
                 }
             }
@@ -387,7 +379,14 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
         {
             try
             {
-                await _portService.SendPacketAsync(port.Id, packet);
+                // The activation beacon is not tracked by the outbox: it is a
+                // courtesy report for a newly enabled route, so only the history row
+                // matters.
+                if (!await TryTransmitAsync(packet, port, queuedId: null, _timeProvider.GetUtcNow()).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 sentPortNames.Add(port.Name);
                 _logger.LogInformation("Initial beacon sent due to port activation: {Port}", port.Name);
             }
@@ -428,9 +427,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             return;
         }
 
-        HashSet<Guid> activePorts = [.. _portService.Ports
-            .Where(port => port.IsEnabled && port.IsTx)
-            .Select(port => port.Id)];
+        IReadOnlyList<PortConfig> activePorts = _outboundBroadcast.EnabledTransmitPorts();
 
         foreach (BeaconQueueItem item in await _queue.ReconcileAsync(now).ConfigureAwait(false))
         {
@@ -446,10 +443,16 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
                 continue;
             }
 
-            Guid portId = item.PortId == Guid.Empty
-                ? activePorts.FirstOrDefault()
-                : item.PortId;
-            if (portId == Guid.Empty)
+            PortConfig? port;
+            if (item.PortId == Guid.Empty)
+            {
+                port = activePorts.Count > 0 ? activePorts[0] : null;
+            }
+            else
+            {
+                port = activePorts.FirstOrDefault(candidate => candidate.Id == item.PortId);
+            }
+            if (port is null)
             {
                 continue;
             }
@@ -464,19 +467,76 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             await _queue.MarkSendingAsync(item.Id).ConfigureAwait(false);
             try
             {
-                await _portService.SendPacketAsync(portId, packet).ConfigureAwait(false);
-                await _queue.MarkSentAsync(item.Id).ConfigureAwait(false);
-                _logger.LogInformation("Recovered queued beacon {BeaconId} on port {PortId}.", item.Id, portId);
+                if (!await TryTransmitAsync(packet, port, item.Id, now).ConfigureAwait(false))
+                {
+                    _logger.LogWarning("Queued beacon {BeaconId} remains pending.", item.Id);
+                    continue;
+                }
+
+                _logger.LogInformation("Recovered queued beacon {BeaconId} on port {PortId}.", item.Id, port.Id);
             }
             catch (Exception exception)
             {
-                await _queue
-                    .MarkAttemptFailedAsync(item.Id, exception.Message, now)
-                    .ConfigureAwait(false);
+                await MarkAttemptFailedAsync(item.Id, exception.Message, now).ConfigureAwait(false);
                 _logger.LogWarning(exception, "Queued beacon {BeaconId} remains pending.", item.Id);
             }
         }
     }
+
+    /// <summary>
+    /// Transmits the beacon on one route and keeps the beacon outbox in step with
+    /// what the transmission did.
+    /// </summary>
+    /// <param name="packet">The beacon to transmit.</param>
+    /// <param name="port">The route to use.</param>
+    /// <param name="queuedId">The outbox row tracking this beacon, when there is one.</param>
+    /// <param name="now">The instant the attempt is decided for.</param>
+    /// <returns>True when the packet left the radio on that route.</returns>
+    private async Task<bool> TryTransmitAsync(
+        PositionPacket packet,
+        PortConfig port,
+        Guid? queuedId,
+        DateTimeOffset now)
+    {
+        OutboundBroadcastResult broadcast = await _outboundBroadcast
+            .SendAsync(packet, [port])
+            .ConfigureAwait(false);
+        if (!broadcast.AnySent)
+        {
+            await MarkAttemptFailedAsync(queuedId, DescribeFailure(broadcast), now).ConfigureAwait(false);
+            return false;
+        }
+
+        if (queuedId is { } id && _queue is not null)
+        {
+            await _queue.MarkSentAsync(id).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>Records a failed attempt without letting the record keep the beacon down.</summary>
+    private async Task MarkAttemptFailedAsync(Guid? queuedId, string reason, DateTimeOffset now)
+    {
+        if (queuedId is not { } id || _queue is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _queue.MarkAttemptFailedAsync(id, reason, now).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Failed to record a beacon delivery failure for {BeaconId}.", id);
+        }
+    }
+
+    private static string DescribeFailure(OutboundBroadcastResult result) =>
+        result.Failures.Count > 0
+            ? result.Failures[0].Error.Message
+            : "No route accepted the beacon.";
 
     private async Task QueueWithoutRouteAsync(LocationData location, DateTimeOffset now)
     {

@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Messaging;
 
 namespace AetherAprs.Services.Messaging;
@@ -51,12 +50,13 @@ public interface IMessageCommands
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Applies an ACK, REJ or terminal status to the open message that matches the
-    /// normalized peer identity and wire number. Terminal state never regresses.
+    /// Applies an ACK, REJ or terminal status to the open message with the given
+    /// logical identity. Terminal state never regresses, and a late outcome for a
+    /// message that is no longer open is reported as such instead of being applied
+    /// to whatever row now holds the same wire number.
     /// </summary>
     Task<OutboxTransitionResult> ApplyDeliveryOutcomeAsync(
-        AprsAddress addressee,
-        int messageNumber,
+        Guid id,
         MessageDeliveryStatus outcome,
         CancellationToken cancellationToken = default);
 
@@ -68,19 +68,20 @@ public interface IMessageCommands
     Task<IReadOnlyList<OutboxMessageSnapshot>> ExpireAsync(
         DateTimeOffset asOf,
         CancellationToken cancellationToken = default);
-
-    /// <summary>Deletes terminal messages whose number reuse guard has elapsed.</summary>
-    Task<int> CleanupAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Read-side access to the durable outbound message records.</summary>
 public interface IMessageQueries
 {
-    /// <summary>Open messages that have not expired, newest first.</summary>
-    Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>Open messages whose next attempt is due.</summary>
-    Task<IReadOnlyList<OutboxMessageSnapshot>> GetDueAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Open messages that have not expired, newest first. The limit keeps a
+    /// pathological backlog from being materialized in one read; the oldest open
+    /// work is the work that expires first, so it is the part that must not be lost,
+    /// and callers pass a limit large enough for the retry window.
+    /// </summary>
+    Task<IReadOnlyList<OutboxMessageSnapshot>> GetOpenAsync(
+        int limit = 500,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Looks up one message by its logical identity.</summary>
     Task<OutboxMessageSnapshot?> GetAsync(Guid id, CancellationToken cancellationToken = default);

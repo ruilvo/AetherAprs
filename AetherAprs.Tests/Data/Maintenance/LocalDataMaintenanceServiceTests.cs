@@ -110,19 +110,19 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
 
         Guid pendingId = Guid.CreateVersion7();
         long pendingHistory = await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Pending, pendingId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, pendingId));
         await AddOutboxAsync([CreateOutbox(pendingId, MessageDeliveryStatus.Pending)]);
 
         // The outbox is authoritative: this history row claims a terminal state
         // but its durable work is still queued, so it must survive the clear.
         Guid queuedId = Guid.CreateVersion7();
         long queuedHistory = await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Acknowledged, queuedId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, queuedId));
         await AddOutboxAsync([CreateOutbox(queuedId, MessageDeliveryStatus.Queued)]);
 
         Guid acknowledgedId = Guid.CreateVersion7();
         long acknowledgedHistory = await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Acknowledged, acknowledgedId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, acknowledgedId));
         await AddOutboxAsync([CreateOutbox(acknowledgedId, MessageDeliveryStatus.Acknowledged)]);
 
         long position = await SeedPacketAsync(CreatePacket(PacketTypes.Position));
@@ -145,23 +145,23 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
     {
         Guid pendingId = Guid.CreateVersion7();
         await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Pending, pendingId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, pendingId));
         await AddOutboxAsync([CreateOutbox(pendingId, MessageDeliveryStatus.Pending)]);
 
         Guid queuedId = Guid.CreateVersion7();
         await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Queued, queuedId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, queuedId));
         await AddOutboxAsync([CreateOutbox(queuedId, MessageDeliveryStatus.Queued)]);
 
         // A history row that already looks terminal still belongs to open work.
         Guid staleId = Guid.CreateVersion7();
         await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Acknowledged, staleId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, staleId));
         await AddOutboxAsync([CreateOutbox(staleId, MessageDeliveryStatus.Queued)]);
 
         Guid acknowledgedId = Guid.CreateVersion7();
         long acknowledgedHistory = await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Acknowledged, acknowledgedId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, acknowledgedId));
         await AddOutboxAsync([CreateOutbox(acknowledgedId, MessageDeliveryStatus.Acknowledged)]);
 
         long inbound = await SeedPacketAsync(CreatePacket(PacketTypes.Message));
@@ -275,11 +275,11 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
                 CreatePacket(PacketTypes.Position),
                 CreatePacket(PacketTypes.Status),
                 CreatePacket(PacketTypes.Message),
-                CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Acknowledged)
+                CreatePacket(PacketTypes.Message, isOutbound: true)
             ]);
         Guid openId = Guid.CreateVersion7();
         await SeedPacketAsync(
-            CreatePacket(PacketTypes.Message, isOutbound: true, MessageDeliveryStatus.Pending, openId));
+            CreatePacket(PacketTypes.Message, isOutbound: true, openId));
         await AddOutboxAsync(
             [
                 CreateOutbox(openId, MessageDeliveryStatus.Pending),
@@ -368,7 +368,6 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
     private static PacketRecord CreatePacket(
         string packetType,
         bool isOutbound = false,
-        MessageDeliveryStatus? status = null,
         Guid? logicalId = null)
     {
         PacketRecord packet = new()
@@ -392,8 +391,7 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
                 AddresseeBase = "K0OTH",
                 AddresseeSsid = AprsSsid.HumanPortable,
                 Text = "Hello",
-                LogicalId = logicalId,
-                DeliveryStatus = status
+                LogicalId = logicalId
             };
         }
 

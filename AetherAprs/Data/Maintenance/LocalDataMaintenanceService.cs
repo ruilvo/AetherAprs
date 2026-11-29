@@ -73,10 +73,8 @@ internal sealed class LocalDataMaintenanceService(
                     context,
                     context.Packets.Where(packet => packet.IsOutbound
                         && packet.Message != null
-                        && (packet.Message.DeliveryStatus == MessageDeliveryStatus.Pending
-                            || packet.Message.DeliveryStatus == MessageDeliveryStatus.Queued
-                            || (packet.Message.LogicalId != null
-                                && openOutboxIds.Contains(packet.Message.LogicalId.Value)))),
+                        && packet.Message.LogicalId != null
+                        && openOutboxIds.Contains(packet.Message.LogicalId.Value)),
                     token).ConfigureAwait(false);
                 int outbox = await DeleteOutboxBatchesAsync(context, token).ConfigureAwait(false);
                 return packets + outbox;
@@ -132,10 +130,8 @@ internal sealed class LocalDataMaintenanceService(
                     || packet.PacketType == PacketTypes.MessageRej)
                 .Where(packet => !packet.IsOutbound
                     || packet.Message == null
-                    || (packet.Message.DeliveryStatus != MessageDeliveryStatus.Pending
-                        && packet.Message.DeliveryStatus != MessageDeliveryStatus.Queued
-                        && (packet.Message.LogicalId == null
-                            || !openOutboxIds.Contains(packet.Message.LogicalId.Value)))),
+                    || packet.Message.LogicalId == null
+                    || !openOutboxIds.Contains(packet.Message.LogicalId.Value)),
             cancellationToken).ConfigureAwait(false);
     }
 

@@ -7,6 +7,7 @@ using System;
 using AetherAprs.Data;
 using AetherAprs.Data.Entities;
 using AetherAprs.Models.Aprs;
+using AetherAprs.Models.Messaging;
 using AetherAprs.Tests.Helpers;
 
 using Xunit;
@@ -21,7 +22,8 @@ public sealed class AppDbContextTests
         using TempAppDatabase database = TempAppDatabase.CreateEmpty();
         DateTime timestamp = new(2026, 11, 24, 12, 34, 56, DateTimeKind.Utc);
         DateTime packetTimestamp = timestamp.AddMinutes(-1);
-        DateTime nextRetryTime = timestamp.AddMinutes(1);
+        DateTime nextAttemptAt = timestamp.AddMinutes(1);
+        Guid messageId = Guid.NewGuid();
 
         using (AppDbContext context = database.CreateContext())
         {
@@ -42,9 +44,20 @@ public sealed class AppDbContextTests
                 {
                     AddresseeBase = "N0CALL",
                     AddresseeSsid = AprsSsid.PrimaryStation,
-                    Text = "hello",
-                    NextRetryTime = nextRetryTime
+                    Text = "hello"
                 }
+            });
+            context.OutboxMessages.Add(new OutboxMessageRecord
+            {
+                Id = messageId,
+                AddresseeBase = "N0CALL",
+                AddresseeSsid = AprsSsid.PrimaryStation,
+                Text = "hello",
+                Status = MessageDeliveryStatus.Pending,
+                CreatedAt = timestamp,
+                ExpiresAt = timestamp.AddHours(1),
+                NextAttemptAt = nextAttemptAt,
+                UpdatedAt = timestamp
             });
             context.SaveChanges();
         }
@@ -56,7 +69,10 @@ public sealed class AppDbContextTests
         Assert.Equal(DateTimeKind.Utc, reloaded.Timestamp.Kind);
         Assert.Equal(packetTimestamp, reloaded.PacketTimestamp);
         Assert.Equal(DateTimeKind.Utc, reloaded.PacketTimestamp!.Value.Kind);
-        Assert.Equal(nextRetryTime, reloaded.Message!.NextRetryTime);
-        Assert.Equal(DateTimeKind.Utc, reloaded.Message.NextRetryTime!.Value.Kind);
+        OutboxMessageRecord outbox = Assert.Single(reloadedContext.OutboxMessages);
+        Assert.Equal(nextAttemptAt, outbox.NextAttemptAt);
+        Assert.Equal(DateTimeKind.Utc, outbox.NextAttemptAt!.Value.Kind);
+        Assert.Equal(timestamp, outbox.CreatedAt);
+        Assert.Equal(DateTimeKind.Utc, outbox.CreatedAt.Kind);
     }
 }

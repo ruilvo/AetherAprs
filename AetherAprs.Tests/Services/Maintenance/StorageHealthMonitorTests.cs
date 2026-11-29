@@ -18,9 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Xunit;
 
-using AprsAddress = AetherAprs.Models.Aprs.AprsAddress;
 using AprsPacket = AetherAprs.Models.Aprs.Packets.AprsPacket;
-using MessageDeliveryStatus = AetherAprs.Models.Messaging.MessageDeliveryStatus;
 using MessagePacket = AetherAprs.Models.Aprs.Packets.MessagePacket;
 
 namespace AetherAprs.Tests.Services.Maintenance;
@@ -249,16 +247,9 @@ public sealed class StorageHealthMonitorTests
             AprsPacket packet, Guid? portId, bool isOutbound = false,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task EnsureOutboundMessageAsync(
-            MessagePacket packet, Guid? portId, int retryCount = 0,
-            DateTimeOffset? nextRetryTime = null, Guid? logicalId = null,
+        public Task RecordOutboundMessageAsync(
+            MessagePacket packet, Guid? portId, Guid logicalId,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public Task UpdateOutboundMessageStatusAsync(
-            AprsAddress addressee, int messageNumber,
-            MessageDeliveryStatus deliveryStatus, int retryCount,
-            DateTimeOffset? nextRetryTime, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
 
         public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(PacketRetentionResult.NothingRemoved);

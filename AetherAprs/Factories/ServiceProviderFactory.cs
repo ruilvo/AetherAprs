@@ -146,6 +146,7 @@ public static class ServiceProviderFactory
         services.AddSingleton<OutboxMessageStore>();
         services.AddSingleton<IMessageCommands>(provider => provider.GetRequiredService<OutboxMessageStore>());
         services.AddSingleton<IMessageQueries>(provider => provider.GetRequiredService<OutboxMessageStore>());
+        services.AddSingleton<IOutboxRetention>(provider => provider.GetRequiredService<OutboxMessageStore>());
 
         // Register configuration service
         services.AddSingleton<IConfigurationService, ConfigurationService>();
@@ -261,6 +262,10 @@ public static class ServiceProviderFactory
         services.AddSingleton<IObjectService, ObjectService>();
         services.AddSingleton<IPacketStorageService, PacketStorageService>();
         services.AddSingleton<IPacketQueryService, PacketQueryService>();
+
+        // One outbound transmission path for every producer: record-then-send
+        // ordering is decided there instead of in each feature.
+        services.AddSingleton<IOutboundBroadcast, OutboundBroadcast>();
         services.AddSingleton<IAprsSymbolBitmapProvider, AprsSymbolBitmapProvider>();
         services.AddSingleton<AprsSymbolMapConverter>();
 

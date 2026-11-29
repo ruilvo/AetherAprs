@@ -421,12 +421,8 @@ public sealed class PortServiceTests
 
         public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.FromResult(PacketRetentionResult.NothingRemoved);
 
-        public Task EnsureOutboundMessageAsync(MessagePacket packet, Guid? portId, int retryCount,
-            DateTimeOffset? nextRetryTime, Guid? logicalId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task UpdateOutboundMessageStatusAsync(AprsAddress addressee, int messageNumber,
-            AetherAprs.Models.Messaging.MessageDeliveryStatus deliveryStatus, int retryCount,
-            DateTimeOffset? nextRetryTime, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task RecordOutboundMessageAsync(MessagePacket packet, Guid? portId, Guid logicalId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class MockDigipeaterService : IDigipeaterService

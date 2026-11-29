@@ -45,7 +45,7 @@ not the documentation.
 | 2 | W4 remainder | Port/session lifecycle hardening - **done** |
 | 3 | W5 | Settings and port-configuration ownership - **done** |
 | 4 | W6 | Data layer: query shape, indexes, retention - **done** |
-| 5 | W7 | Outbound message and beacon persistence |
+| 5 | W7 | Outbound message and beacon persistence - **done** |
 | 6 | W3 | Stateless for the port and application state machines |
 | 7 | W8 | Location, map, render pipelines |
 | 9 | W9 | Bluetooth and platform transports |
@@ -79,86 +79,6 @@ bearing, no-heading case, no-location case.
 declaration; `AprsSettings`, `AprsSettingsDocument` and `SettingsViewModel` read it.
 `SettingsValidation.PositionFormat` rejects an undefined value so an out-of-range
 number cannot reach the serializer's default branch.
-
----
-
-## W7 — Outbound message and beacon persistence
-
-**Status:** open (Job 5)
-
-### 7.1 — `OutboxMessages` and `Packets.Message` both own delivery state (High)
-
-`OutboxMessageStore` is documented as "the single owner of durable outbound message
-state" (`OutboxMessageStore.cs:21-25`) and drives
-`Pending/Queued/Acknowledged/…` via `MessageDelivery`;
-`PacketStorageService.UpdateOutboundMessageStatusAsync` independently rewrites
-`MessageDataRecord.DeliveryStatus`, `RetryCount`, `NextRetryTime` on history rows
-(`PacketStorageService.cs:165-197`), fed from
-`MessageService.UpdateMessageStatusAsync` (`MessageService.cs:930-944`).
-
-The divergence is already load-bearing: `LoadMessagesAsync` contains three repair
-passes for rows whose status disagrees (`MessageService.cs:1171-1177` "legacy pending
-→ expired", `:1200-1205` `staleHistory`, `:1298-1303` "repaired on load").
-
-**Fix:** make `Packets.Message` display-only (`LogicalId` + number, not
-`DeliveryStatus`/`RetryCount`/`NextRetryTime`), and have every reader join through
-`IMessageQueries` by `LogicalId`. That removes all three repair paths.
-
-### 7.2 — Status writes keyed by `(addressee, number)` while the owner keys by `LogicalId` (High)
-
-`FindOutboundMessage` matches `AddresseeBase/AddresseeSsid/Number` only
-(`PacketStorageService.cs:290-298`), used by both
-`UpdateOutboundMessageStatusAsync` (`:174`) and `EnsureOutboundMessageAsync` when
-`logicalId` is null (`:92-95`). Message numbers are explicitly reusable after the
-10-minute guard (`OutboxMessageStore.cs:40`, `:318-341`). After reuse, a late status
-write for message *N* can land on the *new* pending row for that same peer and number,
-and `EnsureOutboundMessageAsync` will silently merge a distinct logical message into
-the old row (`:96-101`).
-
-**Fix:** require `logicalId` on both paths; never resolve history rows by number.
-
-### 7.3 — Three services hand-roll "transmit then store" with inconsistent ordering (Medium)
-
-- `MessageService` persists before send (`:319-333`).
-- `ObjectService` sends then stores (`:136-147`).
-- `BulletinService` sends then stores (`:110-117`).
-
-In the latter two a store failure after `SendPacketAsync` both loses the history row
-and aborts the remaining ports' transmissions (`ObjectService.cs:139-141`,
-`BulletinService.cs:113-115`). `SendAckAsync` stores after sending inside a
-swallow-all catch (`MessageService.cs:477-495`), so an ACK can be on the air and
-absent from history.
-
-**Fix:** one `TransmitAndRecordAsync` helper (persist → send → mark), or have
-`PortService.SendPacketAsync` own outbound persistence.
-
-### 7.4 — Outbound beacons are never persisted (Medium)
-
-`BeaconTransmissionService` transmits on four paths (`:240`, `:333`, `:390`, `:467`)
-and never calls `IPacketStorageService`; `PortService.SendPacketAsync` persists nothing
-(`PortService.cs:300-323`). Beacons therefore never appear in `Packets`, while their
-`BeaconOutbox` rows do — history is incomplete and there is no record of what was
-actually transmitted.
-
-**Fix:** route beacons through the shared record-then-send helper.
-
-### 7.5 — `OutboxMessages` has no retention (Medium)
-
-`OutboxMessageStore.CleanupAsync` (`:222-232`) has no production caller — only tests
-(`OutboxMessageStoreTests.cs:139`, `:175`, `:214`). Terminal rows keep `message.Text`
-(67 chars) forever, even though `Packets` is pruned at 30 days / 100 k rows
-(`PacketStorageService.cs:199-263`) and the maintenance worker runs daily
-(`DatabaseMaintenanceWorker.cs:119`).
-
-**Fix:** call `CleanupAsync` from the maintenance sweep after `ExpireAsync`.
-
-### 7.6 — Unbounded pending/due queries (Low)
-
-`GetMessagePacketsAsync` returns an unbounded pending set plus a 500-row window
-(`PacketQueryService.cs:173-186`); `GetOpenAsync`/`GetDueAsync` are unbounded
-(`OutboxMessageStore.cs:234-264`). Bounded in practice by the 15-minute expiry, but
-message-number exhaustion (`ReserveNumberAsync` returns null at 9999 held numbers,
-`:332-340`) makes `Queued` rows accumulate with no cap.
 
 ---
 
