@@ -140,7 +140,7 @@ public sealed class SettingsViewModelTests
             configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
 
         // Defaults to the configured value
-        Assert.Equal(PositionFormat.Compressed, viewModel.PositionFormat);
+        Assert.Equal(AetherAprs.Configuration.Settings.AprsSettings.DefaultPositionFormat, viewModel.PositionFormat);
 
         viewModel.PositionFormat = PositionFormat.MicE;
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);

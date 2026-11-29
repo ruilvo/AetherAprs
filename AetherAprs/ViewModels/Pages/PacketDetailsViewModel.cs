@@ -118,8 +118,25 @@ public partial class PacketDetailsViewModel(
     [ObservableProperty]
     public partial string BearingText { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Rotation, in degrees, of the whole compass rose so that its <c>N</c> marker
+    /// indicates true north relative to the screen.
+    /// </summary>
+    /// <remarks>
+    /// The needle is fixed and points up: it is the direction the phone is facing.
+    /// Rotating the rose by the negative heading is what makes "up" mean "where the
+    /// operator is looking", so turning until the station marker sits under the
+    /// needle actually points the phone at the station.
+    /// </remarks>
     [ObservableProperty]
-    public partial double RelativeBearingDegrees { get; set; }
+    public partial double CompassRoseAngleDegrees { get; set; }
+
+    /// <summary>
+    /// Absolute bearing of the station, in degrees clockwise from north, used to
+    /// place the station marker on the (already rotated) compass rose.
+    /// </summary>
+    [ObservableProperty]
+    public partial double StationBearingDegrees { get; set; }
 
     /// <summary>
     /// True while older packets remain, so the page can request the next page when the
@@ -308,7 +325,8 @@ public partial class PacketDetailsViewModel(
             HasDistance = false;
             DistanceText = string.Empty;
             BearingText = string.Empty;
-            RelativeBearingDegrees = 0;
+            CompassRoseAngleDegrees = RoseAngleFor(null);
+            StationBearingDegrees = 0;
             return;
         }
 
@@ -323,7 +341,7 @@ public partial class PacketDetailsViewModel(
             HasDistance = true;
             DistanceText = Strings.Format("DistanceMetersFormat", 0);
             BearingText = Strings.Format("BearingDegreesFormat", 0);
-            UpdateRelativeBearing();
+            UpdateCompassAngles();
             return;
         }
 
@@ -337,20 +355,29 @@ public partial class PacketDetailsViewModel(
             : Strings.Format("DistanceKilometersFormat", distanceMeters / 1000.0);
 
         BearingText = Strings.Format("BearingDegreesFormat", bearingDegrees);
-        UpdateRelativeBearing();
+        UpdateCompassAngles();
     }
 
-    private void UpdateRelativeBearing()
+    private void UpdateCompassAngles()
     {
-        if (_bearingDegrees is not double bearing)
-        {
-            RelativeBearingDegrees = 0;
-            return;
-        }
-
         double? heading = compassService.HeadingDegrees;
-        RelativeBearingDegrees = NormalizeDegrees(heading.HasValue ? bearing - heading.Value : bearing);
+        CompassRoseAngleDegrees = RoseAngleFor(heading);
+
+        StationBearingDegrees = _bearingDegrees is double bearing
+            ? NormalizeDegrees(bearing)
+            : 0;
     }
+
+    /// <summary>
+    /// The rotation that keeps the rose's north marker pointing at true north.
+    /// </summary>
+    /// <param name="heading">The device heading, or <see langword="null"/> when unknown.</param>
+    /// <returns>
+    /// The rose rotation in degrees. Without a heading the rose stays north-up, which
+    /// is the only honest thing an unknown orientation can claim.
+    /// </returns>
+    private static double RoseAngleFor(double? heading) =>
+        heading.HasValue ? NormalizeDegrees(-heading.Value) : 0;
 
     private static double NormalizeDegrees(double value)
     {

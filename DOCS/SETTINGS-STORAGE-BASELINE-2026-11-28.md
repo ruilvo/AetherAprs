@@ -89,7 +89,7 @@ describes the code as it is today.
 | `Aprs.AprsIsToRfAllowlist` | JSON | Free-text list; parsed at use time | Medium (transmit) |
 | `Aprs.EnableRfToAprsIsGate` | JSON | Boolean | Medium (transmit) |
 | `Aprs.BeaconComment` | JSON | 43-char limit enforced **only** in the ViewModel; **overridden for scheduled beacons** (B1) | Low |
-| `Aprs.PositionFormat` | JSON | Enum compressed / Mic-E; not validated | Low |
+| `Aprs.PositionFormat` | JSON | Enum uncompressed / compressed / Mic-E; not validated | Low |
 | `Aprs.DigipeaterPath` | JSON | Free text; format validated only in the ViewModel | Low |
 | `Map.TileSource` | JSON | Enum online OSM / offline MBTiles | Low |
 | `Map.MbTilesFilePath` | JSON | Free text; not validated | Low |

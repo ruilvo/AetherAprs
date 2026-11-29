@@ -135,6 +135,17 @@ internal static class SettingsValidation
     public static SymbolCode? SymbolOverlay(SymbolCode? value) =>
         value is null ? null : EnsureDefined(value.Value, "Symbol overlay must be printable ASCII (33-126).");
 
+    /// <summary>
+    /// Validates the wire encoding used for transmitted position reports.
+    /// </summary>
+    /// <remarks>
+    /// An out-of-range enum value must not reach the serializer: its default
+    /// branch would silently emit an uncompressed report that the operator never
+    /// selected, and the packet would carry the wrong precision.
+    /// </remarks>
+    public static PositionFormat PositionFormat(PositionFormat value) =>
+        EnsureDefined(value, "Position format must be uncompressed, compressed, or Mic-E.");
+
     private static T EnsureDefined<T>(T value, string message)
         where T : struct, Enum
     {

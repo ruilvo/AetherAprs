@@ -93,7 +93,11 @@ internal sealed class AprsSettingsDocument
 
     public string? BeaconComment { get; set; } = "Using AetherAPRS!";
 
-    public PositionFormat PositionFormat { get; set; } = PositionFormat.Compressed;
+    public PositionFormat PositionFormat
+    {
+        get;
+        set => field = SettingsValidation.PositionFormat(value);
+    } = AprsSettings.DefaultPositionFormat;
 
     public string? DigipeaterPath { get; set; } = "WIDE1-1,WIDE2-1";
 

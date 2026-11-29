@@ -29,6 +29,14 @@ public sealed record AprsSettings
     public const int DefaultPacketRetentionMaxRows = 100_000;
 
     /// <summary>
+    /// The wire encoding a station uses before the operator chooses one.
+    /// Uncompressed plain-text positions stay readable to every client and
+    /// every human reading a raw frame, which is the safer default for a new
+    /// install; compressed and Mic-E remain explicit opt-ins.
+    /// </summary>
+    public const PositionFormat DefaultPositionFormat = PositionFormat.Uncompressed;
+
+    /// <summary>
     /// Gets the APRS callsign (without SSID).
     /// Must be 1-6 alphanumeric characters.
     /// </summary>
@@ -213,10 +221,13 @@ public sealed record AprsSettings
 
     /// <summary>
     /// Gets the wire encoding used when transmitting position beacons.
-    /// Compressed (base-91) is the default for mobile use; Mic-E additionally
-    /// encodes latitude into the AX.25 destination address.
+    /// Mic-E additionally encodes latitude into the AX.25 destination address.
     /// </summary>
-    public PositionFormat PositionFormat { get; init; } = PositionFormat.Compressed;
+    public PositionFormat PositionFormat
+    {
+        get;
+        init => field = SettingsValidation.PositionFormat(value);
+    } = DefaultPositionFormat;
 
     /// <summary>
     /// Gets the digipeater path for transmitted packets.

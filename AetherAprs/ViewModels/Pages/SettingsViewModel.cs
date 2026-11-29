@@ -125,7 +125,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public partial bool DigipeaterRespondToTrace { get; set; } = false;
 
     [ObservableProperty]
-    public partial PositionFormat PositionFormat { get; set; } = PositionFormat.Compressed;
+    public partial PositionFormat PositionFormat { get; set; } = AprsSettings.DefaultPositionFormat;
 
     public Configuration.PacketDisplayTimeRange[] AvailableTimeRanges { get; } =
         Enum.GetValues<Configuration.PacketDisplayTimeRange>();

@@ -175,12 +175,14 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         Assert.True(vm.HasDistance);
         Assert.NotEmpty(vm.DistanceText);
         Assert.NotEmpty(vm.BearingText);
-        // Due west: bearing of ~270 degrees (clockwise from north).
-        Assert.Equal(270.0, vm.RelativeBearingDegrees, 1.0);
+        // Due west: bearing of ~270 degrees (clockwise from north). With no heading
+        // the rose stays north-up because an unknown orientation cannot claim one.
+        Assert.Equal(0.0, vm.CompassRoseAngleDegrees);
+        Assert.Equal(270.0, vm.StationBearingDegrees, 1.0);
     }
 
     [Fact]
-    public async Task RelativeBearing_WithHeading_SubtractsCompassHeading()
+    public async Task CompassRose_RotatesByTheNegatedHeading_AndTheStationKeepsItsAbsoluteBearing()
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
         query.GetPacketsByCallsignPageAsync("N0CALL-1", null, 50, Arg.Any<CancellationToken>())
@@ -196,8 +198,11 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         vm.Initialize("N0CALL-1");
         await WaitUntilAsync(() => !vm.IsLoading);
 
-        // Station is due west (270ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â°), phone heading is 45ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â° ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ needle at 225ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â°.
-        Assert.Equal(225.0, vm.RelativeBearingDegrees, 1.0);
+        // The station keeps its absolute bearing on the rose, and the rose itself is
+        // rotated by the negated heading: on screen the marker therefore lands at
+        // bearing - heading, which is what puts it under the needle when facing it.
+        Assert.Equal(270.0, vm.StationBearingDegrees, 1.0);
+        Assert.Equal(315.0, vm.CompassRoseAngleDegrees, 1.0);
     }
 
     [Fact]
@@ -219,7 +224,8 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         Assert.False(vm.HasDistance);
         Assert.Empty(vm.DistanceText);
         Assert.Empty(vm.BearingText);
-        Assert.Equal(0.0, vm.RelativeBearingDegrees);
+        Assert.Equal(0.0, vm.CompassRoseAngleDegrees);
+        Assert.Equal(0.0, vm.StationBearingDegrees);
     }
 
     [Fact]
