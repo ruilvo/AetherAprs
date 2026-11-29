@@ -90,11 +90,36 @@ public sealed class ReleaseWorkflowTests
         Assert.Contains("-name \"*-Signed.apk\"", verification, StringComparison.Ordinal);
         Assert.DoesNotContain("tail -n 1", verification, StringComparison.Ordinal);
 
-        // Zero artifacts and more than one artifact are both hard failures.
-        Assert.Contains("\"${#CANDIDATES[@]}\" -eq 0", verification, StringComparison.Ordinal);
-        Assert.Contains("\"${#CANDIDATES[@]}\" -ne 1", verification, StringComparison.Ordinal);
+        // Zero artifacts and more than one distinct package are both hard failures.
+        Assert.Contains("SIGNED_APKS", verification, StringComparison.Ordinal);
+        Assert.Contains("\"${#SIGNED_APKS[@]}\" -eq 0", verification, StringComparison.Ordinal);
         Assert.Contains("::error::", verification, StringComparison.Ordinal);
         Assert.Contains("apk_path=$APK_PATH", verification, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThePublishCopyIsDeduplicatedByContentNotPicked()
+    {
+        string verification = GetStepBlock(ReadWorkflow(), "Find and Verify APK");
+
+        // Publishing for a runtime identifier signs into the RID directory and copies
+        // that file into publish/, so a valid build always leaves the one release
+        // package in the tree twice. Counting paths would reject every good build, so
+        // the candidates are deduplicated by digest instead.
+        Assert.Contains("declare -A DISTINCT_PACKAGES", verification, StringComparison.Ordinal);
+        Assert.Contains(
+            "DISTINCT_PACKAGES[\"$(sha256sum \"$candidate\"",
+            verification,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "\"${#DISTINCT_PACKAGES[@]}\" -ne 1",
+            verification,
+            StringComparison.Ordinal);
+
+        // Deduplicating is only safe while the copies are provably one package: two
+        // different digests mean two builds, and the release must not choose between
+        // them on the strength of directory order.
+        Assert.Contains("different packages", verification, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -378,15 +378,6 @@ dotnet_diagnostic.CA2000.severity = none
 [AetherAprs.Android/**/*.cs]
 dotnet_diagnostic.CA2000.severity = none
 
-# The instrumentation project marshals its result Bundle across the same Binder
-# boundary, so the identical lifetime rule applies to it.
-
-[AetherAprs.Android.Tests/*.cs]
-dotnet_diagnostic.CA2000.severity = none
-
-[AetherAprs.Android.Tests/**/*.cs]
-dotnet_diagnostic.CA2000.severity = none
-
 # ======================================================================
 # Test project conventions
 # ======================================================================

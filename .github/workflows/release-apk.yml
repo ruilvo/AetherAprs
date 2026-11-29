@@ -154,21 +154,39 @@ jobs:
             exit 1
           fi
 
-          # The publish step names its signed package, so require exactly that one
-          # artifact instead of guessing the newest APK in the tree.
-          mapfile -t CANDIDATES < <(find AetherAprs.Android/bin/Release/net11.0-android -type f -name "*-Signed.apk" | sort)
-          if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+          # Publishing for a runtime identifier signs the package in the RID output
+          # directory and then copies that same file into publish/, so a valid build
+          # always leaves the one release package in the tree twice. Candidates are
+          # therefore deduplicated by content rather than by path: identical digests are
+          # one package, and two different digests are two builds the release must not
+          # choose between.
+          OUTPUT_ROOT="AetherAprs.Android/bin/Release/net11.0-android"
+          mapfile -t SIGNED_APKS < <(find "$OUTPUT_ROOT" -type f -name "*-Signed.apk" | sort)
+          if [ "${#SIGNED_APKS[@]}" -eq 0 ]; then
             echo "::error::No signed APK was produced; the release has nothing to publish."
             find AetherAprs.Android/bin/Release -type f -name "*.apk" -print || true
             exit 1
           fi
-          if [ "${#CANDIDATES[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one signed APK but found ${#CANDIDATES[@]}; refusing to pick one."
-            printf '  %s\n' "${CANDIDATES[@]}"
+
+          declare -A DISTINCT_PACKAGES=()
+          for candidate in "${SIGNED_APKS[@]}"; do
+            DISTINCT_PACKAGES["$(sha256sum "$candidate" | cut -d' ' -f1)"]=1
+          done
+          if [ "${#DISTINCT_PACKAGES[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one signed APK but found ${#DISTINCT_PACKAGES[@]} different packages; refusing to pick one."
+            printf '  %s\n' "${SIGNED_APKS[@]}"
             exit 1
           fi
 
-          APK_PATH="${CANDIDATES[0]}"
+          # The copies carry identical content, so prefer the build output over the copy
+          # that publish/ received from it.
+          APK_PATH="${SIGNED_APKS[0]}"
+          for candidate in "${SIGNED_APKS[@]}"; do
+            case "$candidate" in
+              */publish/*) ;;
+              *) APK_PATH="$candidate"; break ;;
+            esac
+          done
           echo "Using signed APK: $APK_PATH"
 
           "$BUILD_TOOLS_DIR/zipalign" -c -P 4 4 "$APK_PATH"
@@ -225,6 +243,34 @@ jobs:
           echo "sbom_name=$SBOM_NAME" >> "$GITHUB_OUTPUT"
           echo "sbom_checksum_name=${SBOM_NAME}.sha256" >> "$GITHUB_OUTPUT"
 
+      - name: Generate release notes
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          NOTES_NAME="release-notes.md"
+
+          # The APK name and digest are known by now, so the notes can state the exact
+          # artifact this release ships instead of describing it generically.
+          chmod +x .github/scripts/generate-release-notes.sh
+          bash .github/scripts/generate-release-notes.sh \
+            --tag "$TAG" \
+            --apk-name "${{ steps.find_apk.outputs.apk_name }}" \
+            --apk-sha256 "$(cut -d' ' -f1 "${{ steps.find_apk.outputs.checksum_name }}")" \
+            --repository "$REPOSITORY" \
+            --output "$NOTES_NAME"
+
+          if [ ! -s "$NOTES_NAME" ]; then
+            echo "::error::The release notes are empty; refusing to publish a release that documents nothing."
+            exit 1
+          fi
+          wc -l "$NOTES_NAME"
+
+          echo "notes_name=$NOTES_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Create Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -235,7 +281,11 @@ jobs:
             ${{ steps.sbom.outputs.sbom_checksum_name }}
           draft: false
           prerelease: ${{ contains(steps.version.outputs.version_name, '-') }}
-          generate_release_notes: true
+          # GitHub's generated notes are built from merged pull requests; this repository
+          # commits to main directly, so that generator emitted nothing but a comparison
+          # link. The body is rendered from the commit history instead.
+          generate_release_notes: false
+          body_path: ${{ steps.notes.outputs.notes_name }}
           name: Release ${{ steps.version.outputs.version_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

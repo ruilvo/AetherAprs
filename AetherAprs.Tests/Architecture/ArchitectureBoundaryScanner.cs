@@ -439,6 +439,47 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
         return violations;
     }
 
+    /// <summary>
+    /// Permissions the foreground service and its notification depend on at runtime.
+    /// </summary>
+    /// <remarks>
+    /// A missing declaration is not a compile error: the service still builds and
+    /// only fails on a device, when the platform refuses to promote the process or
+    /// the notification is never shown. Reading the manifest catches it in CI, where
+    /// no device is attached to catch it at runtime.
+    /// </remarks>
+    private static readonly string[] RequiredServicePermissions =
+    [
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.POST_NOTIFICATIONS",
+    ];
+
+    /// <summary>
+    /// Scans the Android manifest for the permissions the foreground service depends on.
+    /// </summary>
+    /// <param name="manifestText">The manifest document to inspect.</param>
+    /// <param name="relativePath">The manifest path reported in a violation.</param>
+    /// <returns>One violation per permission that is not declared.</returns>
+    public static IReadOnlyList<ArchitectureViolation> ScanAndroidManifestPermissions(
+        string manifestText,
+        string relativePath = "AetherAprs.Android/Properties/AndroidManifest.xml")
+    {
+        ArgumentNullException.ThrowIfNull(manifestText);
+        List<ArchitectureViolation> violations = [];
+
+        foreach (string permission in RequiredServicePermissions)
+        {
+            string declaration = $"android:name=\"{permission}\"";
+            if (!manifestText.Contains(declaration, StringComparison.Ordinal))
+            {
+                violations.Add(new ArchitectureViolation(
+                    "A019", relativePath, "AndroidManifest", permission));
+            }
+        }
+
+        return violations;
+    }
+
     private static int FindClosingParenthesis(string text, int openIndex)
     {
         int depth = 0;

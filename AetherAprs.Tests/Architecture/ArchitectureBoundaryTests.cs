@@ -455,6 +455,53 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Fact]
+    public void ScanAndroidManifestPermissions_DeclaresTheForegroundServicePermissions()
+    {
+        string path = Path.Combine(
+            SourceScanner.FindRepositoryRoot(),
+            "AetherAprs.Android",
+            "Properties",
+            "AndroidManifest.xml");
+
+        IReadOnlyList<ArchitectureViolation> violations =
+            ArchitectureBoundaryScanner.ScanAndroidManifestPermissions(File.ReadAllText(path));
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void ScanAndroidManifestPermissions_WhenTheNotificationPermissionIsMissing_IsRejected()
+    {
+        // The service compiles without the permission and only fails on a device, where
+        // the notification that keeps the process alive is never shown.
+        const string manifest = """
+                                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                                	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+                                </manifest>
+                                """;
+
+        ArchitectureViolation violation = Assert.Single(
+            ArchitectureBoundaryScanner.ScanAndroidManifestPermissions(manifest));
+        Assert.Equal("A019", violation.RuleId);
+        Assert.Equal("android.permission.POST_NOTIFICATIONS", violation.Symbol);
+    }
+
+    [Fact]
+    public void ScanAndroidManifestPermissions_WhenTheServicePermissionIsMissing_IsRejected()
+    {
+        const string manifest = """
+                                <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                                	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+                                </manifest>
+                                """;
+
+        ArchitectureViolation violation = Assert.Single(
+            ArchitectureBoundaryScanner.ScanAndroidManifestPermissions(manifest));
+        Assert.Equal("A019", violation.RuleId);
+        Assert.Equal("android.permission.FOREGROUND_SERVICE", violation.Symbol);
+    }
+
+    [Fact]
     public void Scan_ApprovedOwnerFile_IsNotReported()
     {
         IReadOnlyList<ArchitectureViolation> violations = ArchitectureBoundaryScanner.Scan(

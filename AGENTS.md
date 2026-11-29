@@ -50,9 +50,6 @@ bash .github/scripts/extract-version.sh v1.2.3        # tag -> version_code / ve
   `UseMicrosoftTestingPlatformRunner`), NSubstitute. Compiles selected Android
   transport/platform helpers in directly (see `<Compile Include>` in the csproj) so they
   are testable without a device.
-- `AetherAprs.Android.Tests/` — NUnitLite instrumentation APK, build-only in CI. Do not set
-  `IsTestProject`: the SDK would classify it as VSTest, which conflicts with the
-  `Microsoft.Testing.Platform` runner pinned in `global.json`.
 
 ## Architecture tests are the real spec
 
@@ -71,9 +68,10 @@ symbols anywhere in code, so check them before restructuring:
 - `A009` settings documents are bind-only; everyone else reads the immutable snapshot.
 - `A010`/`A011`/`A012` startup steps, `BuildServiceProvider` and static lookups exist only
   in `Factories/` (and `DesignData.cs`).
-- `A014`–`A018` Android: every `[Activity]`/`[Service]`/`[Receiver]` needs `Exported=`,
-  `PendingIntent.Get*` needs `Immutable`, no `.Acquire()` wake lock without timeout, and
-  `BLUETOOTH_SCAN` must keep `neverForLocation`.
+- `A014`–`A019` Android: every `[Activity]`/`[Service]`/`[Receiver]` needs `Exported=`,
+  `PendingIntent.Get*` needs `Immutable`, no `.Acquire()` wake lock without timeout,
+  `BLUETOOTH_SCAN` must keep `neverForLocation`, and the manifest must declare the
+  foreground-service and notification permissions.
 - `DependencyDirectionTests` forbids Avalonia/ViewModel/`ObservableCollection` names in
   `Configuration/`, `Data/`, `Models/`, `Services/` (except `Services/UI/`).
 
