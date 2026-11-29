@@ -68,6 +68,7 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
             locationTracking,
             compass,
             portService ?? CreatePortService(),
+            SynchronousUiDispatcher.Instance,
             NullLogger<PacketDetailsViewModel>.Instance);
 
     /// <summary>An idle port service: the details page reads names, nothing else.</summary>
@@ -488,6 +489,7 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
             locationTracking,
             Substitute.For<ICompassService>(),
             CreatePortService(),
+            SynchronousUiDispatcher.Instance,
             NullLogger<PacketDetailsViewModel>.Instance);
         vm.Initialize("N0CALL-1");
         await WaitUntilAsync(() => !vm.IsLoading);

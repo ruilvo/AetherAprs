@@ -10,6 +10,7 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
+using AetherAprs.Tests.Helpers;
 
 using NSubstitute;
 
@@ -33,7 +34,7 @@ public sealed class PacketViewFilterServiceTests
         };
         configuration.Current.Returns(settings);
 
-        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>());
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
 
         DateTimeOffset? cutoff = service.GetCutoffTime();
 
@@ -55,9 +56,35 @@ public sealed class PacketViewFilterServiceTests
         };
         configuration.Current.Returns(settings);
 
-        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>());
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
 
         Assert.Null(service.GetCutoffTime());
+    }
+
+    [Fact]
+    public void GetCutoffTime_MeasuresTheSessionFromTheInjectedClock()
+    {
+        IConfigurationService configuration = Substitute.For<IConfigurationService>();
+        configuration.Current.Returns(new AppSettings
+        {
+            Aprs = new AprsSettings
+            {
+                DisplayTimeRange = PacketDisplayTimeRange.All,
+                LoadHistoryOnStartup = false,
+            },
+        });
+        TestClock clock = new();
+        DateTimeOffset startedAt = clock.UtcNow;
+
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), clock);
+
+        Assert.Equal(startedAt, service.GetCutoffTime());
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        // The floor is the instant the session started, not "five minutes ago", so it
+        // must not drift with the clock while the application stays open.
+        Assert.Equal(startedAt, service.GetCutoffTime());
     }
 
     [Fact]
@@ -75,7 +102,7 @@ public sealed class PacketViewFilterServiceTests
         configuration.Current.Returns(settings);
 
         DateTimeOffset before = DateTimeOffset.UtcNow;
-        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>());
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
         DateTimeOffset? cutoff = service.GetCutoffTime();
 
         Assert.NotNull(cutoff);
@@ -97,7 +124,7 @@ public sealed class PacketViewFilterServiceTests
         configuration.Current.Returns(settings);
 
         DateTimeOffset before = DateTimeOffset.UtcNow;
-        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>());
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
         DateTimeOffset? cutoff = service.GetCutoffTime();
 
         Assert.NotNull(cutoff);
@@ -119,7 +146,8 @@ public sealed class PacketViewFilterServiceTests
 
         using PacketViewFilterService service = new(
             Substitute.For<IConfigurationService>(),
-            portService);
+            portService,
+            TimeProvider.System);
 
         HashSet<Guid> visible = service.GetVisiblePortIds();
 
@@ -132,7 +160,7 @@ public sealed class PacketViewFilterServiceTests
     {
         IConfigurationService configuration = Substitute.For<IConfigurationService>();
         configuration.Current.Returns(new AppSettings());
-        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>());
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
 
         int raised = 0;
         service.FiltersChanged += (_, _) => raised++;
@@ -146,7 +174,7 @@ public sealed class PacketViewFilterServiceTests
     public void PortsChanged_RaisesFiltersChanged()
     {
         IPortService portService = Substitute.For<IPortService>();
-        using PacketViewFilterService service = new(Substitute.For<IConfigurationService>(), portService);
+        using PacketViewFilterService service = new(Substitute.For<IConfigurationService>(), portService, TimeProvider.System);
 
         int raised = 0;
         service.FiltersChanged += (_, _) => raised++;
@@ -161,7 +189,7 @@ public sealed class PacketViewFilterServiceTests
     {
         IConfigurationService configuration = Substitute.For<IConfigurationService>();
         IPortService portService = Substitute.For<IPortService>();
-        PacketViewFilterService service = new(configuration, portService);
+        PacketViewFilterService service = new(configuration, portService, TimeProvider.System);
 
         int raised = 0;
         service.FiltersChanged += (_, _) => raised++;

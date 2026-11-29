@@ -106,7 +106,7 @@ public sealed class MapTileSourceServiceTests
             MapTileSourceService service = CreateService(
                 TileSourceType.MbTilesOffline,
                 path,
-                _ =>
+                () =>
                 {
                     onlineLayerCalls++;
                     return Substitute.For<ILayer>();
@@ -193,7 +193,7 @@ public sealed class MapTileSourceServiceTests
             MapTileSourceService service = CreateService(
                 TileSourceType.MbTilesOffline,
                 path,
-                _ =>
+                () =>
                 {
                     onlineLayerCalls++;
                     return Substitute.For<ILayer>();
@@ -217,7 +217,7 @@ public sealed class MapTileSourceServiceTests
     private static MapTileSourceService CreateService(
         TileSourceType tileSource,
         string mbTilesFilePath,
-        Func<string, ILayer>? onlineLayerFactory = null)
+        Func<ILayer>? onlineLayerFactory = null)
     {
         IConfigurationService configuration = Substitute.For<IConfigurationService>();
         configuration.Current.Returns(new AppSettings

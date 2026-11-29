@@ -56,7 +56,14 @@ public interface IBeaconTransmissionService : IDisposable
     /// <summary>
     /// Sends an initial beacon on newly enabled ports.
     /// </summary>
-    Task SendInitialBeaconOnPortActivationAsync(LocationData? userLocation, System.Collections.Generic.IEnumerable<AetherAprs.Configuration.PortConfig> portsJustEnabled);
+    /// <returns>
+    /// The ports the beacon actually left on. A port that was skipped or whose
+    /// transmission failed is absent, so the caller can try it again instead of
+    /// recording a beacon that never happened.
+    /// </returns>
+    Task<IReadOnlyCollection<Guid>> SendInitialBeaconOnPortActivationAsync(
+        LocationData? userLocation,
+        IEnumerable<PortConfig> portsJustEnabled);
 }
 
 /// <summary>
@@ -353,28 +360,31 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
         }
     }
 
-    public async Task SendInitialBeaconOnPortActivationAsync(LocationData? userLocation, System.Collections.Generic.IEnumerable<AetherAprs.Configuration.PortConfig> portsJustEnabled)
+    public async Task<IReadOnlyCollection<Guid>> SendInitialBeaconOnPortActivationAsync(
+        LocationData? userLocation,
+        IEnumerable<PortConfig> portsJustEnabled)
     {
         if (userLocation == null || !portsJustEnabled.Any())
         {
-            return;
+            return [];
         }
 
         if (!IsUsableFix(userLocation, _timeProvider.GetUtcNow(), out string fixReason))
         {
             _logger.LogWarning("Initial beacon suppressed: {Reason}", fixReason);
-            return;
+            return [];
         }
 
         string callsign = _configurationService.Current.Aprs.Callsign;
         if (string.IsNullOrEmpty(callsign))
         {
-            return;
+            return [];
         }
 
         PositionPacket packet = CreateBeaconPacket(userLocation, callsign);
 
         List<string> sentPortNames = [];
+        List<Guid> sentPortIds = [];
         foreach (PortConfig port in portsJustEnabled)
         {
             try
@@ -388,6 +398,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
                 }
 
                 sentPortNames.Add(port.Name);
+                sentPortIds.Add(port.Id);
                 _logger.LogInformation("Initial beacon sent due to port activation: {Port}", port.Name);
             }
             catch (Exception ex)
@@ -401,6 +412,8 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             string portNames = string.Join(", ", sentPortNames);
             BeaconStatus = Strings.Format("InitialBeaconSentOnPortActivation", portNames);
         }
+
+        return sentPortIds;
     }
 
     private PositionPacket CreateBeaconPacket(LocationData location, string callsign)

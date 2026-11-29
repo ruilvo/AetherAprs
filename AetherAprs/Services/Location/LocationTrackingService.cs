@@ -14,6 +14,24 @@ using Microsoft.Extensions.Logging;
 namespace AetherAprs.Services.Location;
 
 /// <summary>
+/// What asking the platform to deliver fixes produced.
+/// </summary>
+public enum LocationTrackingStart
+{
+    /// <summary>The worker started and fixes will arrive.</summary>
+    Started,
+
+    /// <summary>The worker was already running, so nothing changed.</summary>
+    AlreadyRunning,
+
+    /// <summary>Location services are absent or disabled on this device.</summary>
+    Unavailable,
+
+    /// <summary>The operator refused the location permission.</summary>
+    Denied
+}
+
+/// <summary>
 /// Service responsible for GPS location tracking.
 /// </summary>
 public interface ILocationTrackingService : IDisposable
@@ -42,13 +60,15 @@ public interface ILocationTrackingService : IDisposable
     /// Starts periodic location tracking.
     /// Assumes location permission has already been granted.
     /// </summary>
-    Task StartTrackingAsync();
+    /// <returns>What the attempt produced, so the caller does not have to guess.</returns>
+    Task<LocationTrackingStart> StartTrackingAsync();
 
     /// <summary>
     /// Requests location permission and starts tracking if granted.
     /// Use this method when permission status is unknown.
     /// </summary>
-    Task RequestPermissionAndStartTrackingAsync();
+    /// <returns>What the attempt produced, so the caller does not have to guess.</returns>
+    Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync();
 
     /// <summary>
     /// Stops location tracking.
@@ -85,7 +105,7 @@ public sealed class LocationTrackingService(
 
     public event EventHandler<LocationData>? LocationUpdated;
 
-    public async Task StartTrackingAsync()
+    public async Task<LocationTrackingStart> StartTrackingAsync()
     {
         Task? staleLoop;
         CancellationTokenSource? staleCancellation;
@@ -94,19 +114,21 @@ public sealed class LocationTrackingService(
         {
             if (_disposed)
             {
-                return;
+                return LocationTrackingStart.Unavailable;
             }
 
             if (IsTracking)
             {
                 _logger.LogWarning("Location tracking already started");
-                return;
+                return LocationTrackingStart.AlreadyRunning;
             }
 
             if (!_locationService.IsLocationAvailable())
             {
+                // Reporting this as a start would leave every consumer waiting for a
+                // fix that is never sampled.
                 _logger.LogWarning("Location services are not available");
-                return;
+                return LocationTrackingStart.Unavailable;
             }
 
             // Capture the previous loop and CTS so they can be retired outside
@@ -147,16 +169,23 @@ public sealed class LocationTrackingService(
         }
 
         _logger.LogInformation("Location tracking started");
+
+        return LocationTrackingStart.Started;
     }
 
-    public async Task RequestPermissionAndStartTrackingAsync()
+    public async Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
     {
         lock (_stateLock)
         {
-            if (IsTracking || _disposed)
+            if (_disposed)
+            {
+                return LocationTrackingStart.Unavailable;
+            }
+
+            if (IsTracking)
             {
                 _logger.LogWarning("Location tracking already started");
-                return;
+                return LocationTrackingStart.AlreadyRunning;
             }
         }
 
@@ -166,7 +195,7 @@ public sealed class LocationTrackingService(
             _logger.LogWarning(
                 "Location permission {Outcome}; tracking does not start",
                 locationPermission.Outcome);
-            return;
+            return LocationTrackingStart.Denied;
         }
 
         // Battery exemption belongs to this feature: tracking is the only reason the
@@ -192,7 +221,7 @@ public sealed class LocationTrackingService(
             }
         }
 
-        await StartTrackingAsync();
+        return await StartTrackingAsync().ConfigureAwait(false);
     }
 
     /// <summary>

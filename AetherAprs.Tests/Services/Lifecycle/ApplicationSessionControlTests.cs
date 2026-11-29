@@ -310,8 +310,11 @@ public sealed class ApplicationSessionControlTests
             remove { }
         }
 
-        public Task StartTrackingAsync() => Task.CompletedTask;
-        public Task RequestPermissionAndStartTrackingAsync() => Task.CompletedTask;
+        public Task<LocationTrackingStart> StartTrackingAsync() =>
+            Task.FromResult(LocationTrackingStart.Unavailable);
+
+        public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync() =>
+            Task.FromResult(LocationTrackingStart.Unavailable);
 
         public void StopTracking() => StopCalled = true;
 

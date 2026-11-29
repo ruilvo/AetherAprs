@@ -12,6 +12,7 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Factories.Packets;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Imaging;
+using AetherAprs.Localization;
 using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
@@ -391,6 +392,38 @@ public sealed class HomeViewModelTests : TestFixtureBase
         Assert.Equal(0, tracking.StopCount);
     }
 
+    [Fact]
+    public void MapSourceWarning_WhenTheConfiguredSourceIsInUse_IsHidden()
+    {
+        using HomeViewModel viewModel = CreateViewModel(
+            new TestPortService(CreatePort(isEnabled: true, isTx: true)),
+            new TestBeaconService());
+
+        Assert.False(viewModel.HasMapSourceWarning);
+        Assert.Empty(viewModel.MapSourceWarningText);
+    }
+
+    [Fact]
+    public void MapSourceWarning_WhenAnOfflinePackageWasRejected_ExplainsTheFallback()
+    {
+        IMapTileSourceService mapTileSource = Substitute.For<IMapTileSourceService>();
+        mapTileSource.CreateBaseMapLayer().Returns(Substitute.For<ILayer>());
+        mapTileSource.Status.Returns(new MapTileSourceStatus(
+            TileSourceType.OsmOnline,
+            MapTileSourceFallbackReason.FileMissing,
+            "/maps/iberia.mbtiles"));
+
+        using HomeViewModel viewModel = CreateViewModel(
+            new TestPortService(CreatePort(isEnabled: true, isTx: true)),
+            new TestBeaconService(),
+            mapTileSource: mapTileSource);
+
+        Assert.True(viewModel.HasMapSourceWarning);
+        Assert.Equal(
+            Strings.Format("MapSourceFallbackMissing", "/maps/iberia.mbtiles"),
+            viewModel.MapSourceWarningText);
+    }
+
     private static HomeViewModel CreateViewModel(
         TestPortService portService,
         TestBeaconService beaconService,
@@ -399,7 +432,8 @@ public sealed class HomeViewModelTests : TestFixtureBase
         IReceivedBeaconsMapLayerService? receivedBeaconsLayer = null,
         IPermissionAttentionReporter? permissionAttention = null,
         IPermissionService? permissionService = null,
-        ILocationCoordinator? locationCoordinator = null)
+        ILocationCoordinator? locationCoordinator = null,
+        IMapTileSourceService? mapTileSource = null)
     {
         bool isConfigurationProvided = configuration != null;
         configuration ??= new TestConfigurationService();
@@ -432,7 +466,7 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
         UserLocationLayerService userLocationLayer = new(NullLogger<UserLocationLayerService>.Instance);
         receivedBeaconsLayer ??= Substitute.For<IReceivedBeaconsMapLayerService>();
-        IMapTileSourceService mapTileSource = Substitute.For<IMapTileSourceService>();
+        mapTileSource ??= Substitute.For<IMapTileSourceService>();
         mapTileSource.CreateBaseMapLayer().Returns(Substitute.For<ILayer>());
 
         MapViewModel mapViewModel = new(userLocationLayer);
@@ -498,8 +532,10 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
     private sealed class TestLocationTrackingService : ILocationTrackingService
     {
+        private bool _tracking;
+
         public LocationData? CurrentLocation { get; private set; }
-        public bool IsTracking => false;
+        public bool IsTracking => _tracking;
         public bool IsLocationAvailable => true;
         public int StartCount { get; private set; }
         public int PermissionRequestCount { get; private set; }
@@ -515,20 +551,26 @@ public sealed class HomeViewModelTests : TestFixtureBase
             LocationUpdated?.Invoke(this, location);
         }
 
-        public Task StartTrackingAsync()
+        public Task<LocationTrackingStart> StartTrackingAsync()
         {
             StartCount++;
-            return Task.CompletedTask;
+            _tracking = true;
+            return Task.FromResult(LocationTrackingStart.Started);
         }
 
-        public Task RequestPermissionAndStartTrackingAsync()
+        public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
         {
             PermissionRequestCount++;
             StartCount++;
-            return Task.CompletedTask;
+            _tracking = true;
+            return Task.FromResult(LocationTrackingStart.Started);
         }
 
-        public void StopTracking() => StopCount++;
+        public void StopTracking()
+        {
+            StopCount++;
+            _tracking = false;
+        }
         public void Dispose() { }
     }
 

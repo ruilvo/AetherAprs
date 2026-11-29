@@ -132,7 +132,16 @@ public sealed class CompassService : Java.Lang.Object, ICompassService, ISensorE
             HeadingDegrees = heading;
         }
 
-        HeadingUpdated?.Invoke(this, heading);
+        try
+        {
+            HeadingUpdated?.Invoke(this, heading);
+        }
+        catch (Exception exception)
+        {
+            // The callback runs on the sensor thread. A subscriber that throws would
+            // otherwise take down the platform's sensor dispatch for the whole process.
+            _logger?.LogError(exception, "A compass heading subscriber failed.");
+        }
     }
 
     /// <inheritdoc/>

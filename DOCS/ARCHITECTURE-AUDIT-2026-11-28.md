@@ -47,7 +47,7 @@ not the documentation.
 | 4 | W6 | Data layer: query shape, indexes, retention - **done** |
 | 5 | W7 | Outbound message and beacon persistence - **done** |
 | 6 | W3 | Stateless for the port and application state machines - **done** |
-| 7 | W8 | Location, map, render pipelines |
+| 7 | W8 | Location, map, render pipelines - **done** |
 | 9 | W9 | Bluetooth and platform transports |
 | 10 | W10 | ViewModels, Views, disposal, UI-driven persistence |
 
@@ -79,12 +79,6 @@ bearing, no-heading case, no-location case.
 declaration; `AprsSettings`, `AprsSettingsDocument` and `SettingsViewModel` read it.
 `SettingsValidation.PositionFormat` rejects an undefined value so an out-of-range
 number cannot reach the serializer's default branch.
-
----
-
-## W8 — Location, map, and render pipelines
-
-**Status:** pending audit (Job 7)
 
 ---
 

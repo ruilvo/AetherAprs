@@ -192,6 +192,56 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
     }
 
     [Fact]
+    public async Task AcquireAsync_WhenThePlatformRefuses_ReleasesThePurposeAndReturnsFalse()
+    {
+        FakeTrackingService tracking = new() { Outcome = LocationTrackingStart.Unavailable };
+        using LocationCoordinator coordinator = CreateCoordinator(tracking);
+
+        bool acquired = await coordinator.AcquireAsync(
+            LocationPurpose.Map,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(acquired);
+        Assert.Empty(coordinator.ActivePurposes);
+    }
+
+    [Fact]
+    public async Task AcquireAsync_WhenTheWorkerAlreadyRuns_KeepsThePurpose()
+    {
+        FakeTrackingService tracking = new() { Outcome = LocationTrackingStart.AlreadyRunning };
+        using LocationCoordinator coordinator = CreateCoordinator(tracking);
+
+        bool acquired = await coordinator.AcquireAsync(
+            LocationPurpose.Map,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(acquired);
+        Assert.Equal(new[] { LocationPurpose.Map }, coordinator.ActivePurposes);
+    }
+
+    [Fact]
+    public async Task Release_WhenAPurposeIsAcquiredWhileStopping_KeepsAWorkerRunning()
+    {
+        FakeTrackingService tracking = new();
+        using LocationCoordinator coordinator = CreateCoordinator(tracking);
+        await coordinator.AcquireAsync(LocationPurpose.Map, cancellationToken: TestContext.Current.CancellationToken);
+
+        // The race the coordinator repairs: the last purpose is released, the platform
+        // stop runs, and a consumer acquires a new purpose while it is in flight.
+        tracking.AfterStop = () => coordinator
+            .AcquireAsync(LocationPurpose.Beacon, cancellationToken: TestContext.Current.CancellationToken)
+            .GetAwaiter()
+            .GetResult();
+
+        coordinator.Release(LocationPurpose.Map);
+
+        Assert.Equal(new[] { LocationPurpose.Beacon }, coordinator.ActivePurposes);
+        Assert.True(tracking.IsTracking);
+        Assert.Equal(2, tracking.StartCount);
+        Assert.Equal(1, tracking.StopCount);
+    }
+
+    [Fact]
     public void Dispose_StopsTheWorker()
     {
         FakeTrackingService tracking = new();
@@ -205,13 +255,18 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
 
     private sealed class FakeTrackingService : ILocationTrackingService
     {
+        private bool _tracking;
+
         public LocationData? CurrentLocation { get; private set; }
-        public bool IsTracking => StartCount > 0;
+        public bool IsTracking => _tracking;
         public bool IsLocationAvailable => true;
         public int StartCount { get; private set; }
         public int PermissionRequestCount { get; private set; }
         public int StopCount { get; private set; }
         public Exception? StartFailure { get; set; }
+
+        /// <summary>Runs at the end of <see cref="StopTracking"/>, after the worker is down.</summary>
+        public Action? AfterStop { get; set; }
 
         public event EventHandler<LocationData>? LocationUpdated;
 
@@ -221,7 +276,9 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
             LocationUpdated?.Invoke(this, location);
         }
 
-        public Task StartTrackingAsync()
+        public LocationTrackingStart Outcome { get; set; } = LocationTrackingStart.Started;
+
+        public Task<LocationTrackingStart> StartTrackingAsync()
         {
             if (StartFailure is not null)
             {
@@ -229,17 +286,24 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
             }
 
             StartCount++;
-            return Task.CompletedTask;
+            _tracking = true;
+            return Task.FromResult(Outcome);
         }
 
-        public Task RequestPermissionAndStartTrackingAsync()
+        public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
         {
             PermissionRequestCount++;
             StartCount++;
-            return Task.CompletedTask;
+            _tracking = true;
+            return Task.FromResult(Outcome);
         }
 
-        public void StopTracking() => StopCount++;
+        public void StopTracking()
+        {
+            StopCount++;
+            _tracking = false;
+            AfterStop?.Invoke();
+        }
 
         public void Dispose()
         {

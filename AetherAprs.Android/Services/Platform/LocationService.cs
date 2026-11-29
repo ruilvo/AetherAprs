@@ -221,16 +221,15 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
             {
                 fusedClient.RequestLocationUpdates(locationRequest, callback, Looper.MainLooper);
 
-                Task completedTask = await Task.WhenAny(tcs.Task, Task.Delay(FusedRequestTimeout, CancellationToken.None));
-
-                if (completedTask != tcs.Task)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    _logger?.LogWarning("Fused location provider did not deliver a fix within {TimeoutSeconds}s; falling back to LocationManager.", FusedRequestTimeout.TotalSeconds);
-                    return null;
-                }
-
-                return ConvertToLocationData(await tcs.Task);
+                // A bounded wait that is cancelled as soon as the fix arrives: a
+                // Task.Delay that loses the race keeps its timer alive, so polling
+                // every five seconds left one orphaned timer per poll.
+                return ConvertToLocationData(await tcs.Task.WaitAsync(FusedRequestTimeout, cancellationToken));
+            }
+            catch (TimeoutException)
+            {
+                _logger?.LogWarning("Fused location provider did not deliver a fix within {TimeoutSeconds}s; falling back to LocationManager.", FusedRequestTimeout.TotalSeconds);
+                return null;
             }
             finally
             {
@@ -293,15 +292,14 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
                     Looper.MainLooper);
             }
 
-            Task completedTask = await Task.WhenAny(tcs.Task, Task.Delay(LocationManagerRequestTimeout, CancellationToken.None));
-
-            if (completedTask != tcs.Task)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                return await tcs.Task.WaitAsync(LocationManagerRequestTimeout, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
                 throw new TimeoutException($"Location request timed out after {LocationManagerRequestTimeout.TotalSeconds} seconds across {providers.Count} provider(s).");
             }
-
-            return await tcs.Task;
         }
         finally
         {

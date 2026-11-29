@@ -17,7 +17,6 @@ using Mapsui.Layers;
 using Mapsui.Nts;
 using Mapsui.Projections;
 using Mapsui.Styles;
-using Mapsui.Tiling;
 
 using NetTopologySuite.Geometries;
 
@@ -25,10 +24,6 @@ namespace AetherAprs.Views.Pages;
 
 public partial class DownloadOfflineMapPage : UserControl, IDisposable
 {
-    // OSM requires an identifiable User-Agent; generic defaults get blocked.
-    private const string OsmUserAgent =
-        "AetherAprs/1.0 (+https://github.com/ruilvo/AetherAprs)";
-
     private WritableLayer? _selectionLayer;
     private ILayer? _tileLayer;
     private bool _mapLayersInitialized;
@@ -71,7 +66,7 @@ public partial class DownloadOfflineMapPage : UserControl, IDisposable
         _mapLayersInitialized = true;
 
         WritableLayer selectionLayer = new() { Name = "Download selection", Style = null };
-        ILayer tileLayer = OpenStreetMap.CreateTileLayer(OsmUserAgent);
+        ILayer tileLayer = MapTileDefaults.CreateOnlineLayer();
 
         SelectionMap.Map = new Map();
         SelectionMap.Map.Layers.Add(tileLayer, group: -1);
@@ -304,14 +299,10 @@ public partial class DownloadOfflineMapPage : UserControl, IDisposable
 
         _pendingCenter = null;
 
-        if (navigator.Resolutions.Count > 9)
-        {
-            navigator.CenterOnAndZoomTo(point, navigator.Resolutions[9], 350, Easing.CubicOut);
-        }
-        else
-        {
-            navigator.CenterOn(point, 350, Easing.CubicOut);
-        }
+        // The region picker zooms to the same level as "center on my location" so the
+        // operator sees the same scale on both maps.
+        Viewport target = MapCentering.CreateCenteredViewport(navigator.Viewport, point, navigator.Resolutions);
+        navigator.SetViewport(target, 350, Easing.CubicOut);
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)

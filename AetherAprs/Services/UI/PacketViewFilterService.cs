@@ -46,17 +46,24 @@ public sealed class PacketViewFilterService : IPacketViewFilterService, IDisposa
 {
     private readonly IConfigurationService _configurationService;
     private readonly IPortService _portService;
-    private readonly DateTimeOffset _sessionStartedUtc = DateTimeOffset.UtcNow;
+    private readonly TimeProvider _timeProvider;
+    private readonly DateTimeOffset _sessionStartedUtc;
     private bool _disposed;
 
     public event EventHandler? FiltersChanged;
 
     public PacketViewFilterService(
         IConfigurationService configurationService,
-        IPortService portService)
+        IPortService portService,
+        TimeProvider timeProvider)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _portService = portService ?? throw new ArgumentNullException(nameof(portService));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+
+        // The floor that "do not load history" imposes is the instant this process
+        // started showing packets, so it is taken from the clock the filters use.
+        _sessionStartedUtc = _timeProvider.GetUtcNow();
 
         // Subscribe to settings and port changes that affect filtering
         _configurationService.SettingsChanged += OnSettingsChanged;
@@ -103,16 +110,21 @@ public sealed class PacketViewFilterService : IPacketViewFilterService, IDisposa
 
     private void RaiseFiltersChanged() => FiltersChanged?.Invoke(this, EventArgs.Empty);
 
-    private static DateTimeOffset? CalculateCutoffTime(PacketDisplayTimeRange timeRange, int customHours) => timeRange switch
+    private DateTimeOffset? CalculateCutoffTime(PacketDisplayTimeRange timeRange, int customHours)
     {
-        PacketDisplayTimeRange.All => null,
-        PacketDisplayTimeRange.LastHour => DateTimeOffset.UtcNow.AddHours(-1),
-        PacketDisplayTimeRange.LastDay => DateTimeOffset.UtcNow.AddDays(-1),
-        PacketDisplayTimeRange.LastWeek => DateTimeOffset.UtcNow.AddDays(-7),
-        PacketDisplayTimeRange.LastMonth => DateTimeOffset.UtcNow.AddDays(-30),
-        PacketDisplayTimeRange.Custom => DateTimeOffset.UtcNow.AddHours(-customHours),
-        _ => DateTimeOffset.UtcNow.AddHours(-24)
-    };
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        return timeRange switch
+        {
+            PacketDisplayTimeRange.All => null,
+            PacketDisplayTimeRange.LastHour => now.AddHours(-1),
+            PacketDisplayTimeRange.LastDay => now.AddDays(-1),
+            PacketDisplayTimeRange.LastWeek => now.AddDays(-7),
+            PacketDisplayTimeRange.LastMonth => now.AddDays(-30),
+            PacketDisplayTimeRange.Custom => now.AddHours(-customHours),
+            _ => now.AddHours(-24)
+        };
+    }
 
     public void Dispose()
     {

@@ -38,6 +38,12 @@ public interface IUserLocationLayerService : IDisposable
     /// Updates the user location marker on the map.
     /// </summary>
     void UpdateLocation(LocationData? location);
+
+    /// <summary>
+    /// Records the viewport scale so the heading arrow keeps a constant size on screen.
+    /// </summary>
+    /// <param name="resolution">World units per pixel reported by the navigator.</param>
+    void SetResolution(double resolution);
 }
 
 /// <summary>
@@ -45,8 +51,22 @@ public interface IUserLocationLayerService : IDisposable
 /// </summary>
 public sealed class UserLocationLayerService : IUserLocationLayerService
 {
+    /// <summary>Length of the heading arrow from the marker centre, in screen pixels.</summary>
+    private const double ArrowLengthPixels = 16;
+
+    /// <summary>Half-width of the heading arrow at its base, in screen pixels.</summary>
+    private const double ArrowHalfWidthPixels = 7;
+
+    /// <summary>
+    /// A scale change smaller than this does not redraw the marker, so a pinch gesture
+    /// does not rebuild two features per frame.
+    /// </summary>
+    private const double ResolutionChangeThreshold = 0.05;
+
     private readonly ILogger<UserLocationLayerService> _logger;
     private readonly WritableLayer _layer;
+    private LocationData? _lastLocation;
+    private double _resolution = double.NaN;
     private bool _disposed;
 
     public ILayer Layer => _layer;
@@ -71,6 +91,39 @@ public sealed class UserLocationLayerService : IUserLocationLayerService
             return;
         }
 
+        _lastLocation = location;
+        Render(location);
+    }
+
+    /// <summary>
+    /// Re-renders the marker at the new scale. The heading arrow is a world-space
+    /// polygon, so its size has to be derived from the viewport: a fixed size in map
+    /// units is invisible when zoomed out and larger than the screen when zoomed in.
+    /// </summary>
+    /// <param name="resolution">World units per pixel reported by the navigator.</param>
+    public void SetResolution(double resolution)
+    {
+        if (_disposed || resolution <= 0 || !double.IsFinite(resolution))
+        {
+            return;
+        }
+
+        if (double.IsFinite(_resolution) &&
+            Math.Abs(resolution - _resolution) / _resolution < ResolutionChangeThreshold)
+        {
+            return;
+        }
+
+        _resolution = resolution;
+
+        if (_lastLocation is { } location)
+        {
+            Render(location);
+        }
+    }
+
+    private void Render(LocationData location)
+    {
         (double x, double y) = SphericalMercator.FromLonLat(location.Location.Longitude, location.Location.Latitude);
         MPoint mapPoint = new(x, y);
         CurrentMapPoint = mapPoint;
@@ -91,10 +144,11 @@ public sealed class UserLocationLayerService : IUserLocationLayerService
         };
         _layer.Add(locationFeature);
 
-        // Draw directional indicator if bearing is available
-        if (location.Bearing.HasValue)
+        // Draw directional indicator if bearing is available. Until the first layout
+        // reports a scale there is no honest size for it, so the marker stays a dot.
+        if (location.Bearing.HasValue && double.IsFinite(_resolution))
         {
-            GeometryFeature directionArrow = CreateDirectionArrow(mapPoint, location.Bearing.Value);
+            GeometryFeature directionArrow = CreateDirectionArrow(mapPoint, location.Bearing.Value, _resolution);
             _layer.Add(directionArrow);
         }
 
@@ -103,20 +157,19 @@ public sealed class UserLocationLayerService : IUserLocationLayerService
         _logger.LogDebug("User location updated on map.");
     }
 
-    private static GeometryFeature CreateDirectionArrow(MPoint center, double bearingDegrees)
+    private static GeometryFeature CreateDirectionArrow(MPoint center, double bearingDegrees, double unitsPerPixel)
     {
-        // Create a triangle pointing north (0 degrees), then rotate it
-        // Triangle size is in map units (meters in Web Mercator)
-        const double arrowSize = 15; // meters
-        const double arrowWidth = 8; // meters
+        // The triangle points north (0 degrees) before it is rotated, and its size is
+        // expressed in pixels so it looks the same at every zoom level.
+        double arrowLength = ArrowLengthPixels * unitsPerPixel;
+        double arrowHalfWidth = ArrowHalfWidthPixels * unitsPerPixel;
 
-        // Triangle vertices (pointing up/north before rotation)
         Coordinate[] vertices =
         [
-            new Coordinate(center.X, center.Y + arrowSize), // tip (north)
-            new Coordinate(center.X - arrowWidth, center.Y - arrowSize / 2), // left base
-            new Coordinate(center.X + arrowWidth, center.Y - arrowSize / 2), // right base
-            new Coordinate(center.X, center.Y + arrowSize) // close the ring
+            new Coordinate(center.X, center.Y + arrowLength), // tip (north)
+            new Coordinate(center.X - arrowHalfWidth, center.Y - arrowLength / 2), // left base
+            new Coordinate(center.X + arrowHalfWidth, center.Y - arrowLength / 2), // right base
+            new Coordinate(center.X, center.Y + arrowLength) // close the ring
         ];
 
         // Create polygon
@@ -154,6 +207,7 @@ public sealed class UserLocationLayerService : IUserLocationLayerService
         }
 
         _disposed = true;
+        _lastLocation = null;
         _layer.Clear();
     }
 }

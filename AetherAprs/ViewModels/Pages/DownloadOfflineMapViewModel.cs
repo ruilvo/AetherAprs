@@ -37,7 +37,6 @@ public partial class DownloadOfflineMapViewModel(
     private const string OfflineMapsDirectoryName = "maps";
     private const string OfflinePackageFileName = "offline.mbtiles";
     private const int MinSupportedZoom = 0;
-    private const int MaxSupportedZoom = 19;
 
     private readonly IOfflineTilePackageDownloader _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
     private readonly INavigationService _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
@@ -245,10 +244,10 @@ public partial class DownloadOfflineMapViewModel(
             return false;
         }
 
-        if (MinZoom < MinSupportedZoom || MaxZoom > MaxSupportedZoom || MinZoom > MaxZoom)
+        if (MinZoom < MinSupportedZoom || MaxZoom > MapTileDefaults.MaximumZoomLevel || MinZoom > MaxZoom)
         {
             HasError = true;
-            StatusMessage = Strings.Format("OfflineMapInvalidZoom", MinSupportedZoom, MaxSupportedZoom);
+            StatusMessage = Strings.Format("OfflineMapInvalidZoom", MinSupportedZoom, MapTileDefaults.MaximumZoomLevel);
             return false;
         }
 

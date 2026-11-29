@@ -66,7 +66,11 @@ public interface ILocationCoordinator : IDisposable
     /// <param name="purpose">The reason the caller needs fixes.</param>
     /// <param name="requestPermission">Ask the operator for the location permission before starting.</param>
     /// <param name="cancellationToken">Cancels the permission request or start.</param>
-    Task AcquireAsync(
+    /// <returns>
+    /// <see langword="true"/> when fixes will be delivered; <see langword="false"/>
+    /// when the platform refused, in which case the purpose is not held.
+    /// </returns>
+    Task<bool> AcquireAsync(
         LocationPurpose purpose,
         bool requestPermission = false,
         CancellationToken cancellationToken = default);
@@ -160,7 +164,7 @@ public sealed class LocationCoordinator : ILocationCoordinator
     public event EventHandler<LocationSnapshot>? LocationChanged;
 
     /// <inheritdoc />
-    public async Task AcquireAsync(
+    public async Task<bool> AcquireAsync(
         LocationPurpose purpose,
         bool requestPermission = false,
         CancellationToken cancellationToken = default)
@@ -170,10 +174,13 @@ public sealed class LocationCoordinator : ILocationCoordinator
         {
             if (_disposed)
             {
-                return;
+                return false;
             }
 
-            startWorker = _purposes.Count == 0;
+            // A purpose set that is not empty is only proof the worker runs when the
+            // worker agrees: a release that stopped it after this acquire looked at the
+            // set would otherwise leave the purpose without fixes.
+            startWorker = _purposes.Count == 0 || !_trackingService.IsTracking;
             _purposes.Add(purpose);
         }
 
@@ -182,23 +189,33 @@ public sealed class LocationCoordinator : ILocationCoordinator
             // A held purpose already keeps the worker running; the new purpose only
             // has to survive until it releases.
             SeedFromCurrentFix();
-            return;
+            return true;
         }
 
         try
         {
-            if (requestPermission)
+            LocationTrackingStart outcome = requestPermission
+                ? await _trackingService.RequestPermissionAndStartTrackingAsync().ConfigureAwait(false)
+                : await _trackingService.StartTrackingAsync().ConfigureAwait(false);
+
+            if (outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning)
             {
-                await _trackingService.RequestPermissionAndStartTrackingAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                await _trackingService.StartTrackingAsync().ConfigureAwait(false);
+                // A fix sampled before the worker was asked to start is still the newest
+                // one; publish it so the new purpose does not wait for the first poll.
+                SeedFromCurrentFix();
+                return true;
             }
 
-            // A fix sampled before the worker was asked to start is still the newest
-            // one; publish it so the new purpose does not wait for the first poll.
-            SeedFromCurrentFix();
+            lock (_gate)
+            {
+                _purposes.Remove(purpose);
+            }
+
+            _logger.LogWarning(
+                "Location tracking did not start for {Purpose}: {Outcome}.",
+                purpose,
+                outcome);
+            return false;
         }
         catch
         {
@@ -240,10 +257,13 @@ public sealed class LocationCoordinator : ILocationCoordinator
 
         // The stop runs outside the lock: the tracking service joins its loop and
         // must not call back into this coordinator while the gate is held.
-        if (stopWorker)
+        if (!stopWorker)
         {
-            _trackingService.StopTracking();
+            return;
         }
+
+        _trackingService.StopTracking();
+        RestartIfAPurposeArrivedWhileStopping();
     }
 
     /// <inheritdoc />
@@ -258,6 +278,46 @@ public sealed class LocationCoordinator : ILocationCoordinator
         // purpose set was lost, and the tracking service treats it as a no-op when
         // the worker is not running.
         _trackingService.StopTracking();
+        RestartIfAPurposeArrivedWhileStopping();
+    }
+
+    /// <summary>
+    /// A purpose acquired between the empty check and the platform stop would otherwise
+    /// be held without a worker, so the stop is followed by a second look at the set.
+    /// </summary>
+    private void RestartIfAPurposeArrivedWhileStopping()
+    {
+        lock (_gate)
+        {
+            // The acquiring caller may already have started the worker itself, in which
+            // case there is nothing left to repair.
+            if (_disposed || _purposes.Count == 0 || _trackingService.IsTracking)
+            {
+                return;
+            }
+        }
+
+        _ = RestartWorkerAsync();
+    }
+
+    /// <summary>
+    /// Starts the worker again for a purpose that arrived while the previous stop was
+    /// in flight. Failures are reported here because no caller is waiting.
+    /// </summary>
+    private async Task RestartWorkerAsync()
+    {
+        try
+        {
+            LocationTrackingStart outcome = await _trackingService.StartTrackingAsync().ConfigureAwait(false);
+            if (outcome is not (LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning))
+            {
+                _logger.LogWarning("Location tracking did not restart: {Outcome}.", outcome);
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Location tracking could not be restarted after a stop.");
+        }
     }
 
     /// <inheritdoc />

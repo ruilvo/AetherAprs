@@ -25,23 +25,36 @@ SPDX-License-Identifier: GPL-3.0-or-later
                            HorizontalAlignment="Stretch"
                            VerticalAlignment="Stretch" />
 
-        <Border Grid.Row="0"
-                Margin="12"
-                Padding="12"
-                VerticalAlignment="Top"
-                IsVisible="{Binding HasPermissionWarning}"
-                Background="{DynamicResource MaterialValidationErrorBrush}"
-                CornerRadius="8">
-            <StackPanel Spacing="8">
-                <TextBlock Text="{Binding PermissionWarningText}"
-                           TextWrapping="Wrap"
-                           Foreground="White" />
-                <Button Content="{loc:Loc PermissionOpenSettingsAction}"
-                        IsVisible="{Binding CanOpenPermissionSettings}"
-                        Command="{Binding OpenPermissionSettingsCommand}"
-                        HorizontalAlignment="Left" />
-            </StackPanel>
-        </Border>
+        <StackPanel Grid.Row="0"
+                    Margin="12"
+                    Spacing="8"
+                    VerticalAlignment="Top">
+            <Border Padding="12"
+                    IsVisible="{Binding HasPermissionWarning}"
+                    Background="{DynamicResource MaterialValidationErrorBrush}"
+                    CornerRadius="8">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding PermissionWarningText}"
+                               TextWrapping="Wrap"
+                               Foreground="White" />
+                    <Button Content="{loc:Loc PermissionOpenSettingsAction}"
+                            IsVisible="{Binding CanOpenPermissionSettings}"
+                            Command="{Binding OpenPermissionSettingsCommand}"
+                            HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <!-- A configured offline package the map could not open is reported here:
+                 otherwise the map silently uses online tiles and the operator only
+                 finds out when the connection drops. -->
+            <Border Padding="12"
+                    IsVisible="{Binding HasMapSourceWarning}"
+                    Background="{DynamicResource MaterialBackgroundBrush}"
+                    CornerRadius="8">
+                <TextBlock Text="{Binding MapSourceWarningText}"
+                           TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
 
         <!-- The beacon outcome and the manual send live together: without a visible
              status, a suppressed or failed beacon looked like nothing happened. -->

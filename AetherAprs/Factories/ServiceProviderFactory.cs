@@ -275,7 +275,10 @@ public static class ServiceProviderFactory
         // Register map layer services
         services.AddSingleton<IReceivedBeaconsMapLayerService, ReceivedBeaconsMapLayerService>();
         services.AddSingleton<IUserLocationLayerService, UserLocationLayerService>();
-        services.AddSingleton<IMapTileSourceService, MapTileSourceService>();
+        services.AddSingleton<IMapTileSourceService>(provider => new MapTileSourceService(
+            provider.GetRequiredService<IConfigurationService>(),
+            provider.GetRequiredService<ILogger<MapTileSourceService>>(),
+            provider.GetRequiredService<DatabaseTileCache>()));
         services.AddSingleton<IOfflineTilePackageDownloader, OfflineTilePackageDownloader>();
 
         // Register location and transmission services

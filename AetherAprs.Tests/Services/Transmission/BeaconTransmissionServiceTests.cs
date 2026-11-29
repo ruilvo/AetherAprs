@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
@@ -100,6 +101,28 @@ public sealed class BeaconTransmissionServiceTests
         await portService.Received(1).SendPacketAsync(goodPort.Id, Arg.Any<AprsPacket>());
         await portService.Received(1).SendPacketAsync(badPort.Id, Arg.Any<AprsPacket>());
         Assert.Equal(Strings.Get("ManualBeaconSent"), service.BeaconStatus);
+    }
+
+    [Fact]
+    public async Task SendInitialBeaconOnPortActivation_ReturnsOnlyThePortsThatAcceptedThePacket()
+    {
+        PortConfig goodPort = CreatePort("Good port");
+        PortConfig badPort = CreatePort("Bad port");
+        IPortService portService = Substitute.For<IPortService>();
+        portService.Ports.Returns([goodPort, badPort]);
+        portService.SendPacketAsync(goodPort.Id, Arg.Any<AprsPacket>()).Returns(Task.CompletedTask);
+        portService.SendPacketAsync(badPort.Id, Arg.Any<AprsPacket>())
+            .Returns(Task.FromException(new InvalidOperationException("modem offline")));
+
+        using BeaconTransmissionService service = CreateService(portService);
+
+        IReadOnlyCollection<Guid> reached = await service.SendInitialBeaconOnPortActivationAsync(
+            CreateFix(38.7223, -9.1393),
+            [goodPort, badPort]);
+
+        // The caller records only what actually left, so a port that failed is retried
+        // the next time it is enabled instead of being silently marked as beaconed.
+        Assert.Equal(new[] { goodPort.Id }, reached);
     }
 
     private static BeaconTransmissionService CreateService(IPortService portService)

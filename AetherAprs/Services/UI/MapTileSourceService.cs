@@ -9,8 +9,9 @@ using AetherAprs.Configuration;
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Services.Configuration;
 
+using BruTile.Cache;
+
 using Mapsui.Layers;
-using Mapsui.Tiling;
 using Mapsui.Tiling.Layers;
 
 using Microsoft.Extensions.Logging;
@@ -23,28 +24,49 @@ namespace AetherAprs.Services.UI;
 /// </summary>
 public sealed class MapTileSourceService : IMapTileSourceService
 {
-    // OSM requires an identifiable User-Agent; generic defaults get blocked.
-    private const string OsmUserAgent =
-        "AetherAprs/1.0 (+https://github.com/ruilvo/AetherAprs)";
-
     private readonly IConfigurationService _configurationService;
     private readonly ILogger<MapTileSourceService> _logger;
-    private readonly Func<string, ILayer> _createOnlineLayer;
+    private readonly Func<ILayer> _createOnlineLayer;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MapTileSourceService"/> class.
+    /// Initializes a new instance of the <see cref="MapTileSourceService"/> class whose
+    /// online layer keeps fetched tiles in memory only.
     /// </summary>
+    /// <param name="configurationService">The settings snapshot owner.</param>
+    /// <param name="logger">The logger for a rejected offline package.</param>
     public MapTileSourceService(
         IConfigurationService configurationService,
         ILogger<MapTileSourceService> logger)
-        : this(configurationService, logger, OpenStreetMap.CreateTileLayer)
+        : this(
+            configurationService,
+            logger,
+            static () => MapTileDefaults.CreateOnlineLayer())
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MapTileSourceService"/> class whose
+    /// online layer keeps fetched tiles in <paramref name="tileCache"/>, so a tile
+    /// fetched once is not fetched again on the next launch.
+    /// </summary>
+    /// <param name="configurationService">The settings snapshot owner.</param>
+    /// <param name="logger">The logger for a rejected offline package.</param>
+    /// <param name="tileCache">The persistent cache the online source reads and writes.</param>
+    public MapTileSourceService(
+        IConfigurationService configurationService,
+        ILogger<MapTileSourceService> logger,
+        IPersistentCache<byte[]> tileCache)
+        : this(
+            configurationService,
+            logger,
+            () => MapTileDefaults.CreateOnlineLayer(tileCache))
     {
     }
 
     internal MapTileSourceService(
         IConfigurationService configurationService,
         ILogger<MapTileSourceService> logger,
-        Func<string, ILayer> createOnlineLayer)
+        Func<ILayer> createOnlineLayer)
     {
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -114,5 +136,5 @@ public sealed class MapTileSourceService : IMapTileSourceService
         return CreateOsmLayer();
     }
 
-    private ILayer CreateOsmLayer() => _createOnlineLayer(OsmUserAgent);
+    private ILayer CreateOsmLayer() => _createOnlineLayer();
 }

@@ -310,6 +310,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="OfflineMapDrawInstructions" xml:space="preserve"><value>Toque em “Desenhar área” e arraste no mapa para selecionar a região a descarregar.</value></data>
   <data name="OfflineMapRegionSelected" xml:space="preserve"><value>Região selecionada: {0}</value></data>
   <data name="OfflineMapClearSelection" xml:space="preserve"><value>Limpar seleção</value></data>
+  <data name="MapSourceFallbackNotConfigured" xml:space="preserve"><value>O mapa offline foi selecionado mas não está configurado nenhum pacote; está a ser mostrado o mapa online.</value></data>
+  <data name="MapSourceFallbackMissing" xml:space="preserve"><value>O pacote de mapa offline não foi encontrado ({0}); está a ser mostrado o mapa online.</value></data>
+  <data name="MapSourceFallbackCorrupt" xml:space="preserve"><value>Não foi possível ler o pacote de mapa offline ({0}); está a ser mostrado o mapa online.</value></data>
   <data name="DefaultBeaconComment" xml:space="preserve"><value>Comentário Predefinido de Beacon</value></data>
   <data name="DefaultBeaconCommentPlaceholder" xml:space="preserve"><value>Introduzir comentário (opcional)</value></data>
   <data name="DigipeaterPath" xml:space="preserve"><value>Caminho de Digipeater</value></data>

@@ -29,10 +29,14 @@ public enum MapTileSourceFallbackReason
 /// Callers can inspect this to tell the operator when an offline package was rejected
 /// instead of the failure being confined to the log.
 /// </summary>
+/// <remarks>
+/// This is a value rather than a reference: "no fallback happened" is a meaningful
+/// answer, so the status must always be readable and never null.
+/// </remarks>
 /// <param name="ActiveSource">The source the returned layer actually uses.</param>
 /// <param name="FallbackReason">Why the configured source was not used, if it was not.</param>
 /// <param name="Detail">The package path or diagnostic text, when available.</param>
-public sealed record MapTileSourceStatus(
+public readonly record struct MapTileSourceStatus(
     TileSourceType ActiveSource,
     MapTileSourceFallbackReason FallbackReason,
     string? Detail)

@@ -48,6 +48,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     private readonly ILogger<HomeViewModel> _logger;
     private readonly HashSet<Guid> _initialBeaconSentPorts = [];
     private readonly SemaphoreSlim _initialBeaconLock = new(1, 1);
+    private readonly SemaphoreSlim _beaconPurposeGate = new(1, 1);
     private bool _disposed;
     private bool _hasReceivedFirstLocation;
     private bool _isTrackingRequested;
@@ -82,6 +83,20 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty]
     public partial bool CanOpenPermissionSettings { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the map is not drawing the tile source
+    /// the operator configured.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool HasMapSourceWarning { get; set; }
+
+    /// <summary>
+    /// Gets or sets the localized explanation of which tile source the map is actually
+    /// using and why the configured one was rejected.
+    /// </summary>
+    [ObservableProperty]
+    public partial string MapSourceWarningText { get; set; } = string.Empty;
 
     /// <summary>
     /// Map layers owned by the injected layer services. The Home view reads
@@ -123,6 +138,15 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         _logger = logger;
         Map = mapViewModel;
         BaseMapLayer = _mapTileSourceService.CreateBaseMapLayer();
+
+        // A configured offline package that could not be opened is worth a visible
+        // notice: otherwise the map silently shows online tiles the operator did not
+        // ask for and is told nothing when the connection drops.
+        MapTileSourceStatus baseMapStatus = _mapTileSourceService.Status;
+        HasMapSourceWarning = baseMapStatus.IsFallback;
+        MapSourceWarningText = baseMapStatus.IsFallback
+            ? DescribeMapSourceFallback(baseMapStatus)
+            : string.Empty;
 
         // Subscribe to events
         _portService.PortsChanged += OnPortsChanged;
@@ -178,6 +202,21 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
             names);
     }
 
+    /// <summary>
+    /// Explains which tile source the map fell back to and why.
+    /// </summary>
+    private static string DescribeMapSourceFallback(MapTileSourceStatus status) => status.FallbackReason switch
+    {
+        MapTileSourceFallbackReason.NotConfigured => Strings.Get("MapSourceFallbackNotConfigured"),
+        MapTileSourceFallbackReason.FileMissing => Strings.Format(
+            "MapSourceFallbackMissing",
+            status.Detail ?? string.Empty),
+        MapTileSourceFallbackReason.PackageCorrupt => Strings.Format(
+            "MapSourceFallbackCorrupt",
+            status.Detail ?? string.Empty),
+        _ => string.Empty
+    };
+
     private static string PermissionName(PermissionKind kind) => kind switch
     {
         PermissionKind.Notifications => Strings.Get("PermissionKindNotifications"),
@@ -223,7 +262,8 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
                 _userLocationLayerService.UpdateLocation(currentLocation);
 
                 // Auto-center on first location received
-                if (!_hasReceivedFirstLocation)
+                bool firstLocation = !_hasReceivedFirstLocation;
+                if (firstLocation)
                 {
                     Map.CenterOnUser();
                     _hasReceivedFirstLocation = true;
@@ -240,7 +280,13 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
                     _beaconTransmissionService.ProcessLocationUpdate(currentLocation);
                 }
 
-                _ = ReconcileInitialBeaconsAsync();
+                // The activation beacon is a one-off per route, sent once a position
+                // exists. Repeating it on every poll would retry a route that is down
+                // every five seconds; a port enabled later is covered by PortsChanged.
+                if (firstLocation)
+                {
+                    _ = ReconcileInitialBeaconsAsync();
+                }
             }
             catch (Exception ex)
             {
@@ -268,36 +314,44 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        await _initialBeaconLock.WaitAsync().ConfigureAwait(false);
+        // Everything below runs under the wait, including the wait itself: a fault in
+        // the lock or in the settings read must not escape into the posted location
+        // update, where nothing observes the task.
         try
         {
-            IReadOnlyList<PortConfig> ports = _portService.Ports;
-            _initialBeaconSentPorts.RemoveWhere(portId =>
-                !ports.Any(port => port.Id == portId && port.IsEnabled && port.IsTx));
-
-            List<PortConfig> portsToBeacon = [.. ports.Where(port => port.IsEnabled && port.IsTx && !_initialBeaconSentPorts.Contains(port.Id))];
-
-            if (portsToBeacon.Count == 0)
+            await _initialBeaconLock.WaitAsync().ConfigureAwait(false);
+            try
             {
-                return;
+                IReadOnlyList<PortConfig> ports = _portService.Ports;
+                _initialBeaconSentPorts.RemoveWhere(portId =>
+                    !ports.Any(port => port.Id == portId && port.IsEnabled && port.IsTx));
+
+                List<PortConfig> portsToBeacon = [.. ports.Where(port => port.IsEnabled && port.IsTx && !_initialBeaconSentPorts.Contains(port.Id))];
+
+                if (portsToBeacon.Count == 0)
+                {
+                    return;
+                }
+
+                IReadOnlyCollection<Guid> beaconed = await _beaconTransmissionService
+                    .SendInitialBeaconOnPortActivationAsync(location, portsToBeacon)
+                    .ConfigureAwait(false);
+
+                // Only a port the beacon actually left on counts as done; a route that
+                // refused it is tried again the next time the port set changes.
+                foreach (Guid portId in beaconed)
+                {
+                    _initialBeaconSentPorts.Add(portId);
+                }
             }
-
-            await _beaconTransmissionService.SendInitialBeaconOnPortActivationAsync(
-                location,
-                portsToBeacon).ConfigureAwait(false);
-
-            foreach (PortConfig port in portsToBeacon)
+            finally
             {
-                _initialBeaconSentPorts.Add(port.Id);
+                _initialBeaconLock.Release();
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error reconciling initial beacons after startup state change");
-        }
-        finally
-        {
-            _initialBeaconLock.Release();
         }
     }
 
@@ -307,8 +361,8 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // Permission belongs to the feature: the prompt appears when the operator
         // starts tracking, not on every launch. The coordinator keeps one worker for
         // every page that needs fixes.
-        await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true);
-        _isTrackingRequested = true;
+        bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true);
+        _isTrackingRequested = started;
         await UpdateBeaconPurposeAsync();
     }
 
@@ -328,41 +382,66 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     /// beaconing is enabled, so disabling beaconing lets the worker stop when the map
     /// no longer needs it.
     /// </summary>
+    /// <remarks>
+    /// Both the toggle and the tracking start can call this at once, so the decision
+    /// and the platform call are serialized: two runs that each read the old flag
+    /// would otherwise acquire twice or release a purpose the other still needs.
+    /// </remarks>
     private async Task UpdateBeaconPurposeAsync()
     {
-        bool shouldHold = _isTrackingRequested && IsDynamicBeaconingEnabled;
-        if (shouldHold == _beaconPurposeHeld)
+        await _beaconPurposeGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            return;
-        }
-
-        if (shouldHold)
-        {
-            try
+            bool shouldHold = _isTrackingRequested && IsDynamicBeaconingEnabled;
+            if (shouldHold == _beaconPurposeHeld)
             {
-                await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon);
-                _beaconPurposeHeld = true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Could not start location tracking for beaconing");
+                return;
             }
 
-            return;
-        }
+            if (shouldHold)
+            {
+                try
+                {
+                    // The acquire can be refused: keeping the flag false makes the next
+                    // toggle or location start try again instead of believing a worker
+                    // runs that never started.
+                    _beaconPurposeHeld = await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon);
+                    if (!_beaconPurposeHeld)
+                    {
+                        _logger.LogWarning("Location tracking did not start for beaconing");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _beaconPurposeHeld = false;
+                    _logger.LogError(ex, "Could not start location tracking for beaconing");
+                }
 
-        _beaconPurposeHeld = false;
-        _locationCoordinator.Release(LocationPurpose.Beacon);
+                return;
+            }
+
+            _beaconPurposeHeld = false;
+            _locationCoordinator.Release(LocationPurpose.Beacon);
+        }
+        finally
+        {
+            _beaconPurposeGate.Release();
+        }
     }
 
     [RelayCommand]
     public async Task SendManualBeaconAsync() => await _beaconTransmissionService.SendManualBeaconAsync(_locationCoordinator.Current?.Location);
 
     /// <summary>
-    /// Forwards viewport resolution changes to the beacons layer service so it can
-    /// re-cluster markers as the user zooms.
+    /// Forwards viewport resolution changes to the layer services that size their
+    /// drawing in screen units, so the beacons re-cluster and the heading arrow keeps
+    /// its on-screen size as the operator zooms.
     /// </summary>
-    public void UpdateMapResolution(double resolution) => _receivedBeaconsLayerService.SetResolution(resolution);
+    public void UpdateMapResolution(double resolution)
+    {
+        _userLocationLayerService.SetResolution(resolution);
+        _receivedBeaconsLayerService.SetResolution(resolution);
+    }
 
     /// <summary>
     /// Handles beacon click events from the map view.
@@ -418,5 +497,8 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         _beaconTransmissionService.BeaconStatusChanged -= OnBeaconStatusChanged;
         _permissionAttention.Changed -= OnPermissionAttentionChanged;
         _initialBeaconLock.Dispose();
+        // The beacon-purpose gate is not disposed: a toggle can still be unwinding
+        // when the page goes away, and releasing a disposed gate would fault a task
+        // nobody observes. The semaphore owns no wait handle while it is uncontended.
     }
 }

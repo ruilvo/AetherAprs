@@ -16,6 +16,7 @@ using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
+using AetherAprs.Tests.Helpers;
 using AetherAprs.ViewModels;
 using AetherAprs.ViewModels.Pages;
 
@@ -219,6 +220,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
             Substitute.For<ILocationCoordinator>(),
             Substitute.For<ICompassService>(),
             Substitute.For<IPortService>(),
+            SynchronousUiDispatcher.Instance,
             NullLogger<PacketDetailsViewModel>.Instance);
 
     [Fact]

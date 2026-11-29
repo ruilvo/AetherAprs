@@ -42,6 +42,7 @@ public partial class PacketDetailsViewModel(
     ILocationCoordinator locationCoordinator,
     ICompassService compassService,
     IPortService portService,
+    IUiDispatcher uiDispatcher,
     ILogger<PacketDetailsViewModel> logger) : ViewModelBase, IOverlayRetireable
 {
     private const int PageSize = 50;
@@ -168,7 +169,11 @@ public partial class PacketDetailsViewModel(
     {
         try
         {
-            await locationCoordinator.AcquireAsync(LocationPurpose.Map).ConfigureAwait(true);
+            bool started = await locationCoordinator.AcquireAsync(LocationPurpose.Map).ConfigureAwait(true);
+            if (!started)
+            {
+                logger.LogWarning("Location tracking did not start for the packet details page");
+            }
         }
         catch (Exception exception)
         {
@@ -186,9 +191,18 @@ public partial class PacketDetailsViewModel(
         compassService.StopListening();
     }
 
-    private void OnLocationUpdated(object? sender, LocationSnapshot snapshot) => UpdateDistanceAndBearing();
+    /// <summary>
+    /// The coordinator raises fixes on the tracking worker's thread and the compass
+    /// raises headings on the sensor thread; every published property is written on
+    /// the UI thread instead.
+    /// </summary>
+    private void OnLocationUpdated(object? sender, LocationSnapshot snapshot) => uiDispatcher.Post(UpdateDistanceAndBearing);
 
-    private void OnHeadingUpdated(object? sender, double heading) => UpdateDistanceAndBearing();
+    /// <summary>
+    /// A heading change only moves the compass rose, so it is marshalled the same way
+    /// a fix is rather than mutating observable state from the sensor callback.
+    /// </summary>
+    private void OnHeadingUpdated(object? sender, double heading) => uiDispatcher.Post(UpdateDistanceAndBearing);
 
     /// <summary>
     /// Appends the next page of packets. Invoked by the page when a list reaches its end.

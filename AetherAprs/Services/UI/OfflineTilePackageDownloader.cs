@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,14 +21,6 @@ namespace AetherAprs.Services.UI;
 /// </summary>
 public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader, IDisposable
 {
-    // OSM requires an identifiable User-Agent; generic defaults get blocked.
-    private const string OsmUserAgent =
-        "AetherAprs/1.0 (+https://github.com/ruilvo/AetherAprs)";
-    private const string TileUrlTemplate = "https://tile.openstreetmap.org/{0}/{1}/{2}.png";
-    private const int MaxZoomLevel = 19;
-
-    private static readonly CompositeFormat TileUrlFormat = CompositeFormat.Parse(TileUrlTemplate);
-
     /// <summary>A conservative per-tile estimate used for the storage-quota check.</summary>
     public const long EstimatedBytesPerTile = 16 * 1024;
 
@@ -56,7 +47,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         ArgumentNullException.ThrowIfNull(handler);
         _freeSpaceProvider = freeSpaceProvider ?? throw new ArgumentNullException(nameof(freeSpaceProvider));
         _httpClient = new HttpClient(handler);
-        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", OsmUserAgent);
+        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", MapTileDefaults.UserAgent);
     }
 
     /// <summary>
@@ -142,10 +133,10 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
             throw new ArgumentException("MinLatitude must be less than MaxLatitude.", nameof(region));
         }
 
-        if (region.MinZoom < 0 || region.MinZoom > region.MaxZoom || region.MaxZoom > MaxZoomLevel)
+        if (region.MinZoom < 0 || region.MinZoom > region.MaxZoom || region.MaxZoom > MapTileDefaults.MaximumZoomLevel)
         {
             throw new ArgumentException(
-                $"Zoom levels must satisfy 0 <= MinZoom <= MaxZoom <= {MaxZoomLevel}.",
+                $"Zoom levels must satisfy 0 <= MinZoom <= MaxZoom <= {MapTileDefaults.MaximumZoomLevel}.",
                 nameof(region));
         }
     }
@@ -163,7 +154,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
 
     private async Task<byte[]?> DownloadTileAsync(int zoom, int x, int y, CancellationToken cancellationToken)
     {
-        string url = string.Format(CultureInfo.InvariantCulture, TileUrlFormat, zoom, x, y);
+        string url = FormattableString.Invariant($"{MapTileDefaults.OsmTileHost}/{zoom}/{x}/{y}.png");
 
         using HttpResponseMessage response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -196,6 +187,13 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         await ExecuteAsync(connection, "CREATE TABLE metadata (name TEXT, value TEXT);", cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection,
             "CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB);",
+            cancellationToken).ConfigureAwait(false);
+
+        // MBTiles requires a unique index on the tile coordinates. Without it every
+        // tile the map asks for is answered by a full scan of a package that holds
+        // thousands of blobs.
+        await ExecuteAsync(connection,
+            "CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);",
             cancellationToken).ConfigureAwait(false);
 
         await InsertMetadataAsync(connection, "name", "Offline Map", cancellationToken).ConfigureAwait(false);

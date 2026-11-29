@@ -208,6 +208,60 @@ public sealed class OfflineTilePackageDownloaderTests
         }
     }
 
+    [Fact]
+    public async Task DownloadRegion_RequestsTilesFromTheSharedHostWithTheSharedUserAgent()
+    {
+        string directory = MbTilesTestFixture.CreateTemporaryDirectory();
+        try
+        {
+            string outputPath = Path.Combine(directory, "download.mbtiles");
+            List<HttpRequestMessage> requests = [];
+            StubTileHandler handler = new(request =>
+            {
+                requests.Add(request);
+                return Ok([1]);
+            });
+            OfflineTilePackageDownloader downloader = new(handler);
+
+            await downloader.DownloadRegionAsync(
+                new OfflineDownloadRegion(-180, -85, 180, 85, 0, 0), outputPath,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            HttpRequestMessage request = Assert.Single(requests);
+            Assert.Equal(
+                new Uri(MapTileDefaults.OsmTileHost).Host,
+                request.RequestUri!.Host);
+            Assert.Equal(MapTileDefaults.UserAgent, request.Headers.UserAgent.ToString());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadRegion_IndexesTheTileLookup()
+    {
+        string directory = MbTilesTestFixture.CreateTemporaryDirectory();
+        try
+        {
+            string outputPath = Path.Combine(directory, "download.mbtiles");
+            StubTileHandler handler = new(_ => Ok([1]));
+            OfflineTilePackageDownloader downloader = new(handler);
+
+            await downloader.DownloadRegionAsync(
+                new OfflineDownloadRegion(-180, 1, 180, 85, 1, 1), outputPath,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            // Without the index every offline tile read scans the whole package.
+            Assert.Contains("tile_index", ReadIndexNames(outputPath));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static HttpResponseMessage Ok(byte[] data) =>
         new(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
 
@@ -227,6 +281,24 @@ public sealed class OfflineTilePackageDownloaderTests
         }
 
         return metadata;
+    }
+
+    private static List<string> ReadIndexNames(string path)
+    {
+        using SqliteConnection connection = new($"Data Source={path};Pooling=false");
+        connection.Open();
+
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'index';";
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<string> names = [];
+        while (reader.Read())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
     }
 
     private static List<StoredTile> ReadTiles(string path)

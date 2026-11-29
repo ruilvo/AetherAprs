@@ -645,6 +645,7 @@ public class PacketsViewModelTests : TestFixtureBase
             Substitute.For<ILocationCoordinator>(),
             Substitute.For<ICompassService>(),
             Substitute.For<IPortService>(),
+            SynchronousUiDispatcher.Instance,
             Substitute.For<ILogger<PacketDetailsViewModel>>());
 
         _packetDetailsFactory.Create("N0CALL-1").Returns(detailsVm);

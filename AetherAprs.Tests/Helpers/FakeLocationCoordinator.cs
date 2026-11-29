@@ -51,14 +51,14 @@ public sealed class FakeLocationCoordinator : ILocationCoordinator, IDisposable
     public event EventHandler<LocationSnapshot>? LocationChanged;
 
     /// <inheritdoc />
-    public Task AcquireAsync(
+    public Task<bool> AcquireAsync(
         LocationPurpose purpose,
         bool requestPermission = false,
         CancellationToken cancellationToken = default)
     {
         _acquisitions[purpose] = AcquisitionCount(purpose) + 1;
         PermissionRequested |= requestPermission;
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 
     /// <inheritdoc />
