@@ -443,12 +443,15 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        // Cancel the previous scan and dispose its CTS only after any in-flight
-        // loop has unwound; disposing while the loop still awaits the token throws
-        // ObjectDisposedException instead of the expected OperationCanceledException.
-        CancellationTokenSource? staleCts = _bleScanCts;
-        _bleScanCts = new CancellationTokenSource();
-        CancellationToken token = _bleScanCts.Token;
+        // A scan that is still unwinding is cancelled before its source is replaced;
+        // the loop that owns the source disposes it in its own finally, so nothing
+        // disposes a token another loop may still be waiting on.
+        CancellationTokenSource? superseded = _bleScanCts;
+        superseded?.Cancel();
+
+        CancellationTokenSource scanCts = new();
+        _bleScanCts = scanCts;
+        CancellationToken token = scanCts.Token;
         IsBleScanning = true;
 
         try
@@ -484,26 +487,23 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         {
             IsBleScanning = false;
 
-            // Retire our CTS only if this scan is still the active one; the stale
-            // CTS is disposed unconditionally now that its loop has unwound.
-            if (_bleScanCts is null || !_bleScanCts.Token.Equals(token))
-            {
-                // This scan was superseded; it owns no live CTS.
-            }
-            else
+            if (ReferenceEquals(_bleScanCts, scanCts))
             {
                 _bleScanCts = null;
             }
 
-            staleCts?.Dispose();
+            scanCts.Dispose();
         }
     }
 
     [RelayCommand]
     private void StopBleScan()
     {
-        _bleScanCts?.Cancel();
+        // The loop disposes its own source; releasing the field here stops a later
+        // start from cancelling a source this command already let go of.
+        CancellationTokenSource? cts = _bleScanCts;
         _bleScanCts = null;
+        cts?.Cancel();
         IsBleScanning = false;
     }
 

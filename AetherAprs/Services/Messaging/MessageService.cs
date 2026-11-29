@@ -443,10 +443,11 @@ public sealed class MessageService : IMessageService, IDisposable
 
     /// <summary>
     /// Outbound messages expire after the operator's window, so queued work never
-    /// survives indefinitely and a restart only restores unexpired messages.
+    /// survives indefinitely and a restart only restores unexpired messages. The
+    /// window is validated where it is stored, so there is no floor to patch here.
     /// </summary>
     private static TimeSpan GetExpiryWindow(AprsSettings settings)
-        => TimeSpan.FromMinutes(Math.Max(1, settings.MessageExpiryMinutes));
+        => TimeSpan.FromMinutes(settings.MessageExpiryMinutes);
 
     private async Task SendAckAsync(AprsAddress addressee, int messageNumber, Guid? portId)
     {

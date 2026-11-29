@@ -20,11 +20,12 @@ using SkiaSharp;
 
 namespace AetherAprs.ViewModels.Components;
 
-public partial class SymbolSelectorViewModel : ViewModelBase
+public partial class SymbolSelectorViewModel : ViewModelBase, IDisposable
 {
     private readonly IAprsSymbolBitmapProvider? _symbolBitmapProvider;
     private readonly Func<SKBitmap, Bitmap?> _previewFactory;
     private bool _previewsLoading;
+    private bool _disposed;
 
     [ObservableProperty]
     public partial int SelectedTabIndex { get; set; }
@@ -76,7 +77,7 @@ public partial class SymbolSelectorViewModel : ViewModelBase
 
     public async Task LoadPreviewsAsync()
     {
-        if (_symbolBitmapProvider == null || _previewsLoading)
+        if (_symbolBitmapProvider == null || _previewsLoading || _disposed)
         {
             return;
         }
@@ -87,8 +88,15 @@ public partial class SymbolSelectorViewModel : ViewModelBase
             // Let the dialog render before doing the first synchronous bitmap extraction.
             await Task.Yield();
 
-            foreach (SymbolGridItem? item in PrimarySymbols.Concat(AlternateSymbols))
+            foreach (SymbolGridItem item in PrimarySymbols.Concat(AlternateSymbols))
             {
+                if (_disposed)
+                {
+                    // The dialog closed while the grid was still filling; the rest of
+                    // the previews would be decoded into bitmaps nobody can release.
+                    return;
+                }
+
                 try
                 {
                     Bitmap? preview = IsOverlayMode
@@ -108,6 +116,27 @@ public partial class SymbolSelectorViewModel : ViewModelBase
         finally
         {
             _previewsLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// Releases the preview bitmaps this selector decoded. A grid is one bitmap per
+    /// symbol, so a selector that is dropped without this leaks a few hundred images.
+    /// </summary>
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (SymbolGridItem item in PrimarySymbols.Concat(AlternateSymbols))
+        {
+            item.Preview?.Dispose();
+            item.Preview = null;
         }
     }
 

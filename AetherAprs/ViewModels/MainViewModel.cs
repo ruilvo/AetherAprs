@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Collections.Generic;
+using System.Threading.Tasks;
 
 using AetherAprs.Services.UI;
 using AetherAprs.ViewModels.Pages;
@@ -12,34 +12,23 @@ using Avalonia.Controls;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 
+using Microsoft.Extensions.Logging;
+
 namespace AetherAprs.ViewModels;
 
+/// <summary>
+/// The application shell: owns the tab selection, the overlay page and the moment a
+/// page is asked to load.
+/// </summary>
 public partial class MainViewModel : ViewModelBase
 {
     private readonly INavigationService _navigationService;
     private readonly IKeyboardInsetsService _keyboardInsetsService;
+    private readonly ILogger<MainViewModel> _logger;
     private ViewModelBase? _previousOverlay;
 
-    private static readonly Dictionary<int, Type> TabIndexToViewModelType = new()
-    {
-        [0] = typeof(HomeViewModel),
-        [1] = typeof(MessagesViewModel),
-        [2] = typeof(PacketsViewModel),
-        [3] = typeof(PortsViewModel),
-        [4] = typeof(SettingsViewModel)
-    };
-
-    private static readonly Dictionary<Type, int> ViewModelTypeToTabIndex = new()
-    {
-        [typeof(HomeViewModel)] = 0,
-        [typeof(MessagesViewModel)] = 1,
-        [typeof(PacketsViewModel)] = 2,
-        [typeof(PortsViewModel)] = 3,
-        [typeof(SettingsViewModel)] = 4
-    };
-
     [ObservableProperty]
-    public partial int SelectedTabIndex { get; set; } = 0;
+    public partial int SelectedTabIndex { get; set; }
 
     [ObservableProperty]
     public partial ViewModelBase? OverlayViewModel { get; set; }
@@ -55,6 +44,7 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(
         INavigationService navService,
         IKeyboardInsetsService keyboardInsetsService,
+        ILogger<MainViewModel> logger,
         HomeViewModel homeViewModel,
         MessagesViewModel messagesViewModel,
         PacketsViewModel packetsViewModel,
@@ -63,6 +53,7 @@ public partial class MainViewModel : ViewModelBase
     {
         _navigationService = navService;
         _keyboardInsetsService = keyboardInsetsService;
+        _logger = logger;
         HomeViewModel = homeViewModel;
         MessagesViewModel = messagesViewModel;
         PacketsViewModel = packetsViewModel;
@@ -78,6 +69,15 @@ public partial class MainViewModel : ViewModelBase
     /// MainView once its TopLevel is available; avoids service-locator use in the view.
     /// </summary>
     public void InitializeKeyboardInsets(TopLevel topLevel) => _keyboardInsetsService.Initialize(topLevel);
+
+    /// <summary>
+    /// Records a failure the shell's view could not handle itself, so an optional
+    /// platform step that fails is still visible in the log.
+    /// </summary>
+    /// <param name="operation">What the view was doing.</param>
+    /// <param name="exception">The failure.</param>
+    public void ReportFailure(string operation, Exception exception) =>
+        _logger.LogError(exception, "Failed to {Operation}", operation);
 
     partial void OnOverlayViewModelChanged(ViewModelBase? value)
     {
@@ -100,39 +100,63 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        if (TabIndexToViewModelType.TryGetValue(value, out var viewModelType))
+        if (RootTabs.FromIndex(value) is { } viewModelType)
         {
-            if (viewModelType == typeof(HomeViewModel))
-                _navigationService.NavigateTo<HomeViewModel>();
-            else if (viewModelType == typeof(MessagesViewModel))
-                _navigationService.NavigateTo<MessagesViewModel>();
-            else if (viewModelType == typeof(PacketsViewModel))
-                _navigationService.NavigateTo<PacketsViewModel>();
-            else if (viewModelType == typeof(PortsViewModel))
-                _navigationService.NavigateTo<PortsViewModel>();
-            else if (viewModelType == typeof(SettingsViewModel))
-                _navigationService.NavigateTo<SettingsViewModel>();
+            _navigationService.NavigateToType(viewModelType);
         }
     }
 
     private void OnCurrentViewModelChanged(object? sender, ViewModelBase? viewModel)
     {
-        if (viewModel != null && ViewModelTypeToTabIndex.TryGetValue(viewModel.GetType(), out int tabIndex))
+        if (viewModel is null)
         {
             OverlayViewModel = null;
-            SelectedTabIndex = tabIndex;
             return;
         }
 
-        OverlayViewModel = viewModel;
-    }
-}
+        int tabIndex = RootTabs.IndexOf(viewModel.GetType());
+        if (tabIndex < 0)
+        {
+            OverlayViewModel = viewModel;
+        }
+        else
+        {
+            OverlayViewModel = null;
+            SelectedTabIndex = tabIndex;
+        }
 
-/// <summary>
-/// Implemented by transient overlay view models that must release event
-/// subscriptions when they are removed from the overlay.
-/// </summary>
-public interface IOverlayRetireable
-{
-    void OnRetiredFromOverlay();
+        RequestPageLoad(viewModel);
+    }
+
+    /// <summary>
+    /// Asks the page that just became current to load its own data.
+    /// </summary>
+    /// <remarks>
+    /// The shell owns <em>when</em> a page loads and the page owns <em>what</em> that
+    /// means, so no view has to call a load method and the same moment applies to a
+    /// page whose view is reused and one whose view is recreated.
+    /// </remarks>
+    private void RequestPageLoad(ViewModelBase viewModel)
+    {
+        if (viewModel is IPageLoadable loadable)
+        {
+            _ = LoadPageAsync(loadable);
+        }
+    }
+
+    private async Task LoadPageAsync(IPageLoadable loadable)
+    {
+        try
+        {
+            await loadable.LoadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Navigation abandoned the load; the next visit asks again.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The {Page} page failed to load.", loadable.GetType().Name);
+        }
+    }
 }

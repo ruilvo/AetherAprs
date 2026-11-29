@@ -29,9 +29,14 @@ namespace AetherAprs.ViewModels.Pages;
 /// ViewModel for the Packets page showing the most recent packet per callsign,
 /// object, and item. Supports instant client-side search and lazy-load pagination.
 /// </summary>
-public partial class PacketsViewModel : ViewModelBase, IDisposable
+public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadable
 {
     private const int PageSize = 50;
+
+    /// <summary>
+    /// How long a burst of stored packets is collected before the list is reloaded.
+    /// </summary>
+    private const int ReloadDebounceMilliseconds = 500;
 
     private readonly IPacketQueryService _packetQueryService;
     private readonly IPacketStorageService _packetStorageService;
@@ -44,11 +49,12 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable
     private readonly ILogger<PacketsViewModel> _logger;
     private readonly ObjectsViewModel _objectsViewModel;
     private readonly SearchViewModel _searchViewModel;
-    private readonly CancellationTokenSource _throttleCts = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _reloadGate = new(1, 1);
     private readonly List<PacketSummary> _allSummaries = [];
     private readonly List<PacketSummary> _filteredSummaries = [];
-    private Task? _throttleTask;
     private bool _disposed;
+    private int _debounceScheduled;
     private int _visibleCount;
 
     [ObservableProperty]
@@ -91,10 +97,6 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     public partial bool HasMore { get; set; }
 
-    /// <summary>
-    /// Task that completes when initial load finishes. Useful for testing.
-    /// </summary>
-    public Task InitializationTask => field ?? Task.CompletedTask;
 
     public PacketsViewModel(
         IPacketQueryService packetQueryService,
@@ -124,34 +126,75 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable
         // Subscribe to filter changes (from filter service) and packet storage events
         _filterService.FiltersChanged += OnFiltersChanged;
         _packetStorageService.PacketStored += OnPacketStored;
-
-        // Load initial data from database
-        InitializationTask = LoadPacketsAsync();
     }
 
-    private void OnFiltersChanged(object? sender, EventArgs e) =>
-        // Trigger a reload when filters change
-        _uiDispatcher.Post(() => _ = LoadPacketsAsync());
+    /// <summary>
+    /// Reloads the list. The shell calls this whenever the page becomes current.
+    /// </summary>
+    public Task LoadAsync(CancellationToken cancellationToken = default) => ReloadAsync();
 
-    private void OnPacketStored(object? sender, EventArgs e)
+    private void OnFiltersChanged(object? sender, EventArgs e) => _uiDispatcher.Post(RequestReload);
+
+    private void OnPacketStored(object? sender, EventArgs e) => ScheduleDebouncedReload();
+
+    private void RequestReload() => _ = ReloadAsync();
+
+    /// <summary>
+    /// Reloads the list behind a gate, so a reload requested while one is running
+    /// queues behind it instead of interleaving with it and letting the older read
+    /// win the collection.
+    /// </summary>
+    private async Task ReloadAsync()
     {
-        // Throttle updates to avoid overwhelming the UI thread
-        // Only start a new throttle task if one isn't already running
-        if (_throttleTask == null || _throttleTask.IsCompleted)
+        if (_disposed)
         {
-            _throttleTask = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(500, _throttleCts.Token);
-                    _uiDispatcher.Post(() => _ = LoadPacketsAsync());
-                }
-                catch (OperationCanceledException)
-                {
-                    // Expected during disposal
-                }
-            }, _throttleCts.Token);
+            return;
         }
+
+        try
+        {
+            await _reloadGate.WaitAsync(_lifetime.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadPacketsAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            _reloadGate.Release();
+        }
+    }
+
+    private void ScheduleDebouncedReload()
+    {
+        // A burst of stored packets must produce one reload, not one per packet, and
+        // this arrives on the ingest thread, so the flag is exchanged rather than read.
+        if (Interlocked.Exchange(ref _debounceScheduled, 1) == 1)
+        {
+            return;
+        }
+
+        _ = DebouncedReloadAsync();
+    }
+
+    private async Task DebouncedReloadAsync()
+    {
+        try
+        {
+            await Task.Delay(ReloadDebounceMilliseconds, _lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _debounceScheduled, 0);
+        _uiDispatcher.Post(RequestReload);
     }
 
     private async Task LoadPacketsAsync()
@@ -369,11 +412,14 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        _throttleCts.Cancel();
-        _throttleCts.Dispose();
+        _disposed = true;
         _filterService.FiltersChanged -= OnFiltersChanged;
         _packetStorageService.PacketStored -= OnPacketStored;
-        _disposed = true;
+        _lifetime.Cancel();
+
+        // The gate is only ever awaited, so it owns nothing to release; disposing it
+        // while a reload unwinds would fault that reload instead.
+        _lifetime.Dispose();
     }
 }
 

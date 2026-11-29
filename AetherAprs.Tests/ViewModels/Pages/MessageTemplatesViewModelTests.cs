@@ -22,7 +22,7 @@ namespace AetherAprs.Tests.ViewModels.Pages;
 public sealed class MessageTemplatesViewModelTests
 {
     [Fact]
-    public void Refresh_CopiesTemplatesFromService()
+    public async Task LoadAsync_CopiesTemplatesFromService()
     {
         List<MessageTemplate> templates =
         [
@@ -33,7 +33,7 @@ public sealed class MessageTemplatesViewModelTests
         templateService.Templates.Returns(templates);
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService);
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, vm.Templates.Count);
         Assert.Equal("SOTA spot", vm.Templates[0].Name);
@@ -42,24 +42,24 @@ public sealed class MessageTemplatesViewModelTests
     }
 
     [Fact]
-    public void Refresh_ReplacesPreviouslyLoadedTemplates()
+    public async Task LoadAsync_ReplacesPreviouslyLoadedTemplates()
     {
         List<MessageTemplate> backing = [new() { Name = "A" }];
         IMessageTemplateService templateService = Substitute.For<IMessageTemplateService>();
         templateService.Templates.Returns(backing);
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService);
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         backing.Clear();
         backing.Add(new MessageTemplate { Name = "B" });
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         MessageTemplate item = Assert.Single(vm.Templates);
         Assert.Equal("B", item.Name);
     }
 
     [Fact]
-    public void Refresh_EmptyThenPopulated_TogglesEmptyStateFlags()
+    public async Task LoadAsync_EmptyThenPopulated_TogglesEmptyStateFlags()
     {
         List<MessageTemplate> backing = [];
         IMessageTemplateService templateService = Substitute.For<IMessageTemplateService>();
@@ -67,18 +67,18 @@ public sealed class MessageTemplatesViewModelTests
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService);
 
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.False(vm.HasTemplates);
         Assert.True(vm.IsTemplatesEmpty);
 
         backing.Add(new MessageTemplate { Name = "A" });
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.True(vm.HasTemplates);
         Assert.False(vm.IsTemplatesEmpty);
     }
 
     [Fact]
-    public void Refresh_PopulatedThenEmpty_TogglesEmptyStateFlags()
+    public async Task LoadAsync_PopulatedThenEmpty_TogglesEmptyStateFlags()
     {
         List<MessageTemplate> backing = [new() { Name = "A" }];
         IMessageTemplateService templateService = Substitute.For<IMessageTemplateService>();
@@ -86,18 +86,18 @@ public sealed class MessageTemplatesViewModelTests
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService);
 
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.True(vm.HasTemplates);
         Assert.False(vm.IsTemplatesEmpty);
 
         backing.Clear();
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.False(vm.HasTemplates);
         Assert.True(vm.IsTemplatesEmpty);
     }
 
     [Fact]
-    public void Refresh_RaisesStateFlagNotifications()
+    public async Task LoadAsync_RaisesStateFlagNotifications()
     {
         IMessageTemplateService templateService = Substitute.For<IMessageTemplateService>();
         templateService.Templates.Returns([new() { Name = "A" }]);
@@ -106,7 +106,7 @@ public sealed class MessageTemplatesViewModelTests
         List<string> raised = [];
         vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
 
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains(nameof(MessageTemplatesViewModel.HasTemplates), raised);
         Assert.Contains(nameof(MessageTemplatesViewModel.IsTemplatesEmpty), raised);
@@ -145,7 +145,7 @@ public sealed class MessageTemplatesViewModelTests
             .Do(_ => backing.Remove(template));
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService, confirmationDialogService);
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         await vm.DeleteCommand.ExecuteAsync(template);
 
@@ -222,7 +222,7 @@ public sealed class MessageTemplatesViewModelTests
     }
 
     [Fact]
-    public void CreateEditViewModel_PassesOriginalAndNamesExcludingOriginalToFactory()
+    public async Task CreateEditViewModel_PassesOriginalAndNamesExcludingOriginalToFactory()
     {
         List<MessageTemplate> backing =
         [
@@ -244,7 +244,7 @@ public sealed class MessageTemplatesViewModelTests
             });
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService, editViewModelFactory: factory);
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         MessageTemplate original = backing[0];
 
         vm.CreateEditViewModel(original);
@@ -256,7 +256,7 @@ public sealed class MessageTemplatesViewModelTests
     }
 
     [Fact]
-    public void CreateEditViewModel_AddMode_PassesAllNamesAndNullOriginal()
+    public async Task CreateEditViewModel_AddMode_PassesAllNamesAndNullOriginal()
     {
         List<MessageTemplate> backing =
         [
@@ -277,7 +277,7 @@ public sealed class MessageTemplatesViewModelTests
             });
 
         MessageTemplatesViewModel vm = CreateViewModel(templateService, editViewModelFactory: factory);
-        vm.Refresh();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         vm.CreateEditViewModel(null);
 

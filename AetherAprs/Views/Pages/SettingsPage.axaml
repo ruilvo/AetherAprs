@@ -101,7 +101,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
             <!-- Custom Hours - only visible when Custom is selected -->
             <TextBox Text="{Binding CustomDisplayTimeRangeHours}"
-                     PlaceholderText="12"
+                     PlaceholderText="{Binding Hints.CustomDisplayTimeRangeHours}"
                      wpf:TextFieldAssist.Label="{loc:Loc CustomTimeRangeHoursLabel}"
                      UseFloatingPlaceholder="True"
                      IsVisible="{Binding DisplayTimeRange, Converter={x:Static converters:EnumToBoolConverter.Instance}, ConverterParameter={x:Static config:PacketDisplayTimeRange.Custom}}" />
@@ -182,7 +182,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
           <StackPanel Spacing="12">
             <TextBox Text="{Binding PacketRetentionDays}"
-                     PlaceholderText="30"
+                     PlaceholderText="{Binding Hints.PacketRetentionDays}"
                      wpf:TextFieldAssist.Label="{loc:Loc PacketRetentionDaysLabel}"
                      UseFloatingPlaceholder="True"
                      x:Name="RetentionDaysBox" />
@@ -194,7 +194,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                        Margin="0,-8,0,0" />
 
             <TextBox Text="{Binding PacketRetentionMaxRows}"
-                     PlaceholderText="100000"
+                     PlaceholderText="{Binding Hints.PacketRetentionMaxRows}"
                      wpf:TextFieldAssist.Label="{loc:Loc PacketRetentionMaxRowsLabel}"
                      UseFloatingPlaceholder="True"
                      x:Name="RetentionRowsBox" />
@@ -370,17 +370,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
                       VerticalContentAlignment="Center" />
 
             <TextBox Text="{Binding MessageMaxRetries}"
-                     PlaceholderText="5"
+                     PlaceholderText="{Binding Hints.MessageMaxRetries}"
                      wpf:TextFieldAssist.Label="{loc:Loc MaximumRetryAttempts}"
                      UseFloatingPlaceholder="True" />
 
             <TextBox Text="{Binding MessageRetryTimeoutSeconds}"
-                     PlaceholderText="30"
+                     PlaceholderText="{Binding Hints.MessageRetryTimeoutSeconds}"
                      wpf:TextFieldAssist.Label="{loc:Loc InitialRetryTimeoutSeconds}"
                      UseFloatingPlaceholder="True" />
 
             <TextBox Text="{Binding MessageExpiryMinutes}"
-                     PlaceholderText="15"
+                     PlaceholderText="{Binding Hints.MessageExpiryMinutes}"
                      wpf:TextFieldAssist.Label="{loc:Loc MessageExpiryMinutes}"
                      UseFloatingPlaceholder="True" />
 

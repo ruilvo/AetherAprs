@@ -43,12 +43,7 @@ public partial class MessageTemplatesPage : UserControl
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        // Unsubscribe from old ViewModel to prevent memory leak
-        if (_currentViewModel != null)
-        {
-            _currentViewModel.AddRequested -= OnAddRequested;
-            _currentViewModel.EditRequested -= OnEditRequested;
-        }
+        DetachViewModel();
 
         _currentViewModel = DataContext as MessageTemplatesViewModel;
 
@@ -56,85 +51,90 @@ public partial class MessageTemplatesPage : UserControl
         {
             _currentViewModel.AddRequested += OnAddRequested;
             _currentViewModel.EditRequested += OnEditRequested;
-            _currentViewModel.Refresh();
         }
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
-        // Unsubscribe when the page is torn down to prevent memory leak
-        if (_currentViewModel != null)
+        DetachViewModel();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>
+    /// Releases the handlers this page took. The page model is shared, so leaving them
+    /// attached would keep every page instance it reported to alive.
+    /// </summary>
+    private void DetachViewModel()
+    {
+        if (_currentViewModel is null)
         {
-            _currentViewModel.AddRequested -= OnAddRequested;
-            _currentViewModel.EditRequested -= OnEditRequested;
-            _currentViewModel = null;
+            return;
         }
 
-        base.OnDetachedFromVisualTree(e);
+        _currentViewModel.AddRequested -= OnAddRequested;
+        _currentViewModel.EditRequested -= OnEditRequested;
+        _currentViewModel = null;
     }
 
     private async void OnAddRequested(object? sender, MessageTemplate? template)
     {
+        if (_currentViewModel is not { } viewModel)
+        {
+            return;
+        }
+
         try
         {
-            if (_currentViewModel == null)
-            {
-                return;
-            }
-
-            MessageTemplateEditViewModel editViewModel = _currentViewModel.CreateEditViewModel(null);
-            await ShowEditDialogAsync(editViewModel, originalName: null);
+            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(null), originalName: null);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Swallow dialog failures: there is no logger in code-behind and an
-            // unhandled exception in an async void handler would crash the app.
+            // An unhandled exception in an async void handler would crash the app, and
+            // the view has no logger of its own: the page model owns the report.
+            viewModel.ReportFailure("add", ex);
         }
     }
 
     private async void OnEditRequested(object? sender, MessageTemplate template)
     {
-        try
-        {
-            if (_currentViewModel == null)
-            {
-                return;
-            }
-
-            // Capture the original name before the edit view model mutates the template
-            string originalName = template.Name;
-            MessageTemplateEditViewModel editViewModel = _currentViewModel.CreateEditViewModel(template);
-            await ShowEditDialogAsync(editViewModel, originalName);
-        }
-        catch (Exception)
-        {
-            // Swallow dialog failures: there is no logger in code-behind and an
-            // unhandled exception in an async void handler would crash the app.
-        }
-    }
-
-    private async Task ShowEditDialogAsync(MessageTemplateEditViewModel editViewModel, string? originalName)
-    {
-        object? result = await DialogHost.Show(
-            new MessageTemplateEditDialogComponent { DataContext = editViewModel }, "MainDialogHost");
-
-        if (_currentViewModel == null)
+        if (_currentViewModel is not { } viewModel)
         {
             return;
         }
 
-        if (result is not MessageTemplate templateResult)
+        // Capture the original name before the edit view model mutates the template.
+        string originalName = template.Name;
+
+        try
+        {
+            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(template), originalName);
+        }
+        catch (Exception ex)
+        {
+            viewModel.ReportFailure("edit", ex);
+        }
+    }
+
+    private static async Task ShowEditorAsync(
+        MessageTemplatesViewModel viewModel,
+        MessageTemplateEditViewModel editViewModel,
+        string? originalName)
+    {
+        object? result = await DialogHost.Show(
+            new MessageTemplateEditDialogComponent { DataContext = editViewModel }, "MainDialogHost");
+
+        if (result is not MessageTemplate template)
         {
             return;
         }
 
         if (originalName is null)
         {
-            await _currentViewModel.AddTemplateAsync(templateResult);
+            await viewModel.AddTemplateAsync(template);
         }
         else
         {
-            await _currentViewModel.UpdateTemplateAsync(originalName, templateResult);
+            await viewModel.UpdateTemplateAsync(originalName, template);
         }
     }
 }

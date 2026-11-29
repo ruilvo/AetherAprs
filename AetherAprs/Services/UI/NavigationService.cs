@@ -14,14 +14,6 @@ namespace AetherAprs.Services.UI;
 
 public class NavigationService(IServiceProvider serviceProvider) : INavigationService
 {
-    private static readonly HashSet<Type> RootTabTypes =
-    [
-        typeof(HomeViewModel),
-        typeof(PortsViewModel),
-        typeof(MessagesViewModel),
-        typeof(PacketsViewModel),
-        typeof(SettingsViewModel)
-    ];
     private readonly Stack<ViewModelBase> _navigationStack = new();
 
     public ViewModelBase? CurrentViewModel
@@ -42,6 +34,12 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
 
     public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => NavigateTo(serviceProvider.GetRequiredService<TViewModel>());
 
+    public void NavigateToType(Type viewModelType)
+    {
+        ArgumentNullException.ThrowIfNull(viewModelType);
+        NavigateTo((ViewModelBase)serviceProvider.GetRequiredService(viewModelType));
+    }
+
     public void NavigateTo(ViewModelBase viewModel)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
@@ -61,22 +59,18 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
         CurrentViewModel = viewModel;
     }
 
+    /// <remarks>
+    /// Back from a tab that is not Home returns to Home, so the gesture never does
+    /// nothing on a root page; only Home's back exits the application.
+    /// </remarks>
     public bool CanGoBack =>
-        _navigationStack.Count > 0
-        || (CurrentViewModel != null && !IsRootTab(CurrentViewModel))
-        || (CurrentViewModel != null && CurrentViewModel.GetType() != typeof(HomeViewModel));
+        _navigationStack.Count > 0 || CurrentViewModel?.GetType() != typeof(HomeViewModel);
 
     public void GoBack()
     {
         if (_navigationStack.Count > 0)
         {
             CurrentViewModel = _navigationStack.Pop();
-            return;
-        }
-
-        if (CurrentViewModel != null && !IsRootTab(CurrentViewModel))
-        {
-            CurrentViewModel = serviceProvider.GetRequiredService<HomeViewModel>();
             return;
         }
 
@@ -90,5 +84,5 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
     }
 
     private static bool IsRootTab(ViewModelBase viewModel) =>
-        RootTabTypes.Contains(viewModel.GetType());
+        RootTabs.Contains(viewModel.GetType());
 }

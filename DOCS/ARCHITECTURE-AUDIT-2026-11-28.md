@@ -49,7 +49,7 @@ not the documentation.
 | 6 | W3 | Stateless for the port and application state machines - **done** |
 | 7 | W8 | Location, map, render pipelines - **done** |
 | 9 | W9 | Bluetooth and platform transports - **done** |
-| 10 | W10 | ViewModels, Views, disposal, UI-driven persistence |
+| 10 | W10 | ViewModels, Views, disposal, UI-driven persistence - **done** |
 
 ---
 
@@ -79,18 +79,6 @@ bearing, no-heading case, no-location case.
 declaration; `AprsSettings`, `AprsSettingsDocument` and `SettingsViewModel` read it.
 `SettingsValidation.PositionFormat` rejects an undefined value so an out-of-range
 number cannot reach the serializer's default branch.
-
----
-
-## W10 — ViewModels, Views, disposal
-
-**Status:** pending audit (Job 10)
-
-Known at the time of writing:
-
-- `PortItemViewModel` toggle handling — see 4.13.
-- `HomePage` map viewport save/restore — done as part of commit `3863260`; verify it
-  still holds after the map work in W8.
 
 ---
 

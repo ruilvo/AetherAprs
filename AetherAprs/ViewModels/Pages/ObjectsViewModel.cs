@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Factories.ViewModels;
@@ -30,7 +31,7 @@ public sealed partial class ObjectsViewModel(
     INavigationService navigationService,
     IObjectEditorViewModelFactory editorFactory,
     IConfirmationDialogService confirmationDialogService,
-    ILogger<ObjectsViewModel>? logger = null) : ViewModelBase
+    ILogger<ObjectsViewModel>? logger = null) : ViewModelBase, IPageLoadable
 {
     private readonly IObjectService _objectService = objectService ?? throw new ArgumentNullException(nameof(objectService));
     private readonly INavigationService _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
@@ -67,15 +68,14 @@ public sealed partial class ObjectsViewModel(
     public partial string ErrorMessage { get; set; } = string.Empty;
 
     /// <summary>
-    /// Reloads the object list from the object service. Called by the page
-    /// code-behind when the page is shown.
+    /// Reloads the object list. The shell calls this when the page becomes current.
     /// </summary>
-    public async Task RefreshAsync()
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         try
         {
             IsLoading = true;
-            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync();
+            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync(cancellationToken);
 
             Objects.Clear();
             foreach (ObjectPacket obj in objects)
@@ -137,7 +137,7 @@ public sealed partial class ObjectsViewModel(
         try
         {
             await _objectService.KillAsync(obj.Name);
-            await RefreshAsync();
+            await LoadAsync();
         }
         catch (Exception ex)
         {

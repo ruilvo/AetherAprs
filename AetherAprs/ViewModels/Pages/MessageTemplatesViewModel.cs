@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration.Settings;
@@ -16,6 +17,8 @@ using AetherAprs.ViewModels.Components;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+
+using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.ViewModels.Pages;
 
@@ -29,9 +32,11 @@ public sealed partial class MessageTemplatesViewModel(
     IMessageTemplateService templateService,
     IConfirmationDialogService confirmationDialogService,
     INavigationService navigationService,
-    IMessageTemplateEditViewModelFactory editViewModelFactory) : ViewModelBase
+    IMessageTemplateEditViewModelFactory editViewModelFactory,
+    ILogger<MessageTemplatesViewModel>? logger = null) : ViewModelBase, IPageLoadable
 {
     private readonly IMessageTemplateService _templateService = templateService ?? throw new ArgumentNullException(nameof(templateService));
+    private readonly ILogger<MessageTemplatesViewModel>? _logger = logger;
     private readonly IConfirmationDialogService _confirmationDialogService = confirmationDialogService ?? throw new ArgumentNullException(nameof(confirmationDialogService));
     private readonly INavigationService _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
     private readonly IMessageTemplateEditViewModelFactory _editViewModelFactory = editViewModelFactory ?? throw new ArgumentNullException(nameof(editViewModelFactory));
@@ -66,9 +71,10 @@ public sealed partial class MessageTemplatesViewModel(
     public event EventHandler<MessageTemplate>? EditRequested;
 
     /// <summary>
-    /// Reloads the template list from the template service.
+    /// Reloads the template list. The shell calls this when the page becomes current;
+    /// the templates themselves live in the service's in-memory snapshot.
     /// </summary>
-    public void Refresh()
+    public Task LoadAsync(CancellationToken cancellationToken = default)
     {
         Templates.Clear();
         foreach (MessageTemplate template in _templateService.Templates)
@@ -78,7 +84,17 @@ public sealed partial class MessageTemplatesViewModel(
 
         HasTemplates = Templates.Count > 0;
         IsTemplatesEmpty = !HasTemplates;
+        return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Records a failure the page could not handle itself. The dialog is opened by the
+    /// view, so the view reports what went wrong instead of swallowing it.
+    /// </summary>
+    /// <param name="operation">What the operator was doing.</param>
+    /// <param name="exception">The failure.</param>
+    public void ReportFailure(string operation, Exception exception) =>
+        _logger?.LogError(exception, "Failed to {Operation} a message template", operation);
 
     [RelayCommand]
     private void Add() => AddRequested?.Invoke(this, null);
@@ -119,30 +135,30 @@ public sealed partial class MessageTemplatesViewModel(
         }
 
         await _templateService.DeleteAsync(template.Name);
-        Refresh();
+        await LoadAsync();
     }
 
     [RelayCommand]
     private void Close() => _navigationService.GoBack();
 
     /// <summary>
-    /// Persists a newly created template and refreshes the list.
-    /// Called by the page code-behind after the edit dialog closes.
+    /// Persists a newly created template and reloads the list. Called by the page
+    /// after the edit dialog closes.
     /// </summary>
     public async Task AddTemplateAsync(MessageTemplate template)
     {
         await _templateService.AddAsync(template);
-        Refresh();
+        await LoadAsync();
     }
 
     /// <summary>
     /// Persists changes to the template originally named
-    /// <paramref name="originalName"/> and refreshes the list. Called by the
-    /// page code-behind after the edit dialog closes.
+    /// <paramref name="originalName"/> and reloads the list. Called by the page
+    /// after the edit dialog closes.
     /// </summary>
     public async Task UpdateTemplateAsync(string originalName, MessageTemplate template)
     {
         await _templateService.UpdateAsync(originalName, template);
-        Refresh();
+        await LoadAsync();
     }
 }

@@ -17,6 +17,12 @@ public interface INavigationService
     void NavigateTo<TViewModel>() where TViewModel : ViewModelBase;
 
     /// <summary>
+    /// Navigates to a page that the container resolves.
+    /// </summary>
+    /// <param name="viewModelType">The page type.</param>
+    void NavigateToType(Type viewModelType);
+
+    /// <summary>
     /// Navigates to an existing view model instance (preserves Initialize state).
     /// </summary>
     void NavigateTo(ViewModelBase viewModel);

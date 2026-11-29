@@ -118,7 +118,11 @@ public sealed record AprsSettings
     /// <see cref="DisplayTimeRange"/> is Custom.
     /// Default is 12 hours.
     /// </summary>
-    public int CustomDisplayTimeRangeHours { get; init; } = 12;
+    public int CustomDisplayTimeRangeHours
+    {
+        get;
+        init => field = SettingsValidation.CustomDisplayTimeRangeHours(value);
+    } = 12;
 
     /// <summary>
     /// Gets whether to load historical packets when the app starts.
@@ -133,19 +137,31 @@ public sealed record AprsSettings
     /// not counting the initial send.
     /// Default is 3.
     /// </summary>
-    public int MessageMaxRetries { get; init; } = 3;
+    public int MessageMaxRetries
+    {
+        get;
+        init => field = SettingsValidation.MessageMaxRetries(value);
+    } = 3;
 
     /// <summary>
     /// Gets the initial retry timeout in seconds for unacknowledged messages.
     /// Default is 30 seconds.
     /// </summary>
-    public int MessageRetryTimeoutSeconds { get; init; } = 30;
+    public int MessageRetryTimeoutSeconds
+    {
+        get;
+        init => field = SettingsValidation.MessageRetryTimeoutSeconds(value);
+    } = 30;
 
     /// <summary>
     /// Gets how long an outbound message stays eligible for delivery before it
     /// expires. Default is 15 minutes.
     /// </summary>
-    public int MessageExpiryMinutes { get; init; } = 15;
+    public int MessageExpiryMinutes
+    {
+        get;
+        init => field = SettingsValidation.MessageExpiryMinutes(value);
+    } = 15;
 
     /// <summary>
     /// Gets whether incoming message text is shown in notifications. Disabled by

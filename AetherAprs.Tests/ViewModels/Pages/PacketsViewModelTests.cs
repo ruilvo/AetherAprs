@@ -714,6 +714,34 @@ public class PacketsViewModelTests : TestFixtureBase
         viewModel.Dispose();
     }
 
+    [Fact]
+    public async Task PacketStoredBurst_CoalescesIntoOneReload()
+    {
+        // Arrange
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+        _packetQueryService.ClearReceivedCalls();
+
+        // Act - the storage worker raises one event per stored packet
+        for (int index = 0; index < 5; index++)
+        {
+            _packetStorageService.PacketStored += Raise.EventWith(EventArgs.Empty);
+        }
+
+        // Wait for the debounced reload to run
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        while (stopwatch.Elapsed < timeout && _packetQueryService.ReceivedCalls().Any() is false)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        }
+
+        // Assert - one burst of stored packets must not queue five database reads
+        await _packetQueryService.Received(1)
+            .GetMostRecentPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+
+        viewModel.Dispose();
+    }
+
     private async Task<PacketsViewModel> CreateViewModelAsync()
     {
         ObjectsViewModel objectsViewModel = new(
@@ -744,8 +772,7 @@ public class PacketsViewModelTests : TestFixtureBase
             objectsViewModel,
             searchViewModel);
 
-        // Wait for initialization to complete
-        await viewModel.InitializationTask;
+        await viewModel.LoadAsync(TestContext.Current.CancellationToken);
 
         return viewModel;
     }

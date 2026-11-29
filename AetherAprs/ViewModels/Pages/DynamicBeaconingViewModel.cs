@@ -22,12 +22,14 @@ using AetherAprs.Services.UI;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
+using Microsoft.Extensions.Logging;
+
 namespace AetherAprs.ViewModels.Pages;
 
 /// <summary>
 /// ViewModel for managing dynamic beaconing configuration.
 /// </summary>
-public partial class DynamicBeaconingViewModel : ViewModelBase
+public partial class DynamicBeaconingViewModel : ViewModelBase, IPageLoadable
 {
     private readonly IBeaconService _beaconService;
     private readonly INavigationService _navigationService;
@@ -35,6 +37,8 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
     private readonly IAprsPortSettingsResolver _portSettingsResolver;
     private readonly IPacketFactory _packetFactory;
     private readonly IBeaconTransmitQueue _beaconQueue;
+    private readonly ILogger<DynamicBeaconingViewModel>? _logger;
+
 
     /// <summary>
     /// A fixed sample position used when the page has no live fix to preview. The
@@ -88,20 +92,34 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
     ];
 
     /// <summary>
-    /// The picker's selection. Setting it moves <see cref="ActiveMode"/>; persisting the
-    /// new mode stays with <see cref="SetActiveModeAsync"/>.
+    /// The picker's selection.
     /// </summary>
+    /// <remarks>
+    /// The picker is bound two-way, so it is the write path: it moves
+    /// <see cref="ActiveMode"/> for the preview and then persists the choice, putting
+    /// the previous mode back when the service refuses the write. Nothing else may
+    /// change the mode, so a choice can never be shown without being saved.
+    /// </remarks>
     public BeaconModeChoice? SelectedModeChoice
     {
         get => FindChoice(ActiveMode);
         set
         {
-            if (value is not null && value.Mode != ActiveMode)
+            if (value is null || value.Mode == ActiveMode)
             {
-                ActiveMode = value.Mode;
+                return;
             }
+
+            DynamicBeaconMode previous = ActiveMode;
+            ActiveMode = value.Mode;
+            CurrentModeSaveTask = SaveModeAfterAsync(CurrentModeSaveTask, previous, value.Mode);
         }
     }
+
+    /// <summary>
+    /// Gets the save the picker started, so a test can await it.
+    /// </summary>
+    internal Task CurrentModeSaveTask { get; private set; } = Task.CompletedTask;
 
     public DynamicBeaconingViewModel(
         IBeaconService beaconService,
@@ -109,9 +127,11 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
         IConfigurationService configurationService,
         IAprsPortSettingsResolver portSettingsResolver,
         IPacketFactory packetFactory,
-        IBeaconTransmitQueue beaconQueue)
+        IBeaconTransmitQueue beaconQueue,
+        ILogger<DynamicBeaconingViewModel>? logger = null)
     {
         _beaconService = beaconService ?? throw new ArgumentNullException(nameof(beaconService));
+        _logger = logger;
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _portSettingsResolver = portSettingsResolver ?? throw new ArgumentNullException(nameof(portSettingsResolver));
@@ -149,7 +169,6 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
         AttachConfiguration(CustomConfiguration);
 
         RefreshPreview();
-        _ = RefreshStaleStatusAsync();
     }
 
     /// <summary>
@@ -198,10 +217,11 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
 
     /// <summary>
     /// Loads how many beacons expired or were dropped without being transmitted and
-    /// exposes it as a localized status. Failures leave the status empty: this is a
-    /// presentation aid and must not break the settings page.
+    /// exposes it as a localized status. The shell calls this when the page becomes
+    /// current. A failed read leaves the status empty: this is a presentation aid and
+    /// must not break the settings page.
     /// </summary>
-    public async Task RefreshStaleStatusAsync(CancellationToken cancellationToken = default)
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -244,33 +264,35 @@ public partial class DynamicBeaconingViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Activates <paramref name="mode"/>. The service persists the choice before it
-    /// takes effect; a failed write is reported and the selection is reverted.
+    /// Persists a mode the picker chose, after the save that was already in flight.
     /// </summary>
-    public async Task SetActiveModeAsync(DynamicBeaconMode mode)
+    /// <remarks>
+    /// Chaining the saves keeps the persisted order the same as the operator's, and a
+    /// refused write puts back the mode that preceded it so the picker only ever shows
+    /// a mode the service accepted.
+    /// </remarks>
+    private async Task SaveModeAfterAsync(
+        Task previousSave,
+        DynamicBeaconMode previous,
+        DynamicBeaconMode requested)
     {
-        if (ActiveMode == mode)
-        {
-            return;
-        }
-
-        DynamicBeaconMode previous = ActiveMode;
-        ActiveMode = mode;
         try
         {
-            await _beaconService.SetActiveModeAsync(mode).ConfigureAwait(true);
+            await previousSave.ConfigureAwait(true);
+            await _beaconService.SetActiveModeAsync(requested).ConfigureAwait(true);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            ActiveMode = previous;
-            throw;
+            _logger?.LogError(ex, "Could not activate beacon mode {Mode}", requested);
+            if (ActiveMode == requested)
+            {
+                ActiveMode = previous;
+            }
         }
     }
 
     partial void OnActiveModeChanged(DynamicBeaconMode value)
     {
-        // The explicit command owns persistence; a property-changed handler cannot
-        // await a write or report its failure, so it must not mutate durable state.
         OnPropertyChanged(nameof(SelectedModeChoice));
         RefreshPreview();
     }

@@ -333,20 +333,22 @@ public sealed class HomeViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public async Task DisablingDynamicBeaconing_KeepsTheWorkerForTheMap()
+    public async Task StartLocationTracking_WhenThePlatformRefuses_LeavesNoPurposeHeld()
     {
-        TestLocationTrackingService tracking = new();
+        TestLocationTrackingService tracking = new() { Outcome = LocationTrackingStart.Denied };
         using HomeViewModel vm = CreateViewModel(new TestPortService(CreatePort(isEnabled: true, isTx: true)), new TestBeaconService(), tracking);
 
         await vm.StartLocationTrackingAsync();
-        vm.IsDynamicBeaconingEnabled = false;
 
-        // The beacon purpose is gone, but the map still needs fixes.
+        Assert.Equal(1, tracking.PermissionRequestCount);
         Assert.Equal(0, tracking.StopCount);
 
-        vm.StopLocationTracking();
+        // Tracking is the only reason either purpose is held, so a refused start must
+        // leave nothing behind: the operator can ask again without the page believing
+        // a worker is already running.
+        await vm.StartLocationTrackingAsync();
 
-        Assert.Equal(1, tracking.StopCount);
+        Assert.Equal(2, tracking.PermissionRequestCount);
     }
 
     [Fact]
@@ -541,6 +543,9 @@ public sealed class HomeViewModelTests : TestFixtureBase
         public int PermissionRequestCount { get; private set; }
         public int StopCount { get; private set; }
 
+        /// <summary>What the platform reports for the next start request.</summary>
+        public LocationTrackingStart Outcome { get; set; } = LocationTrackingStart.Started;
+
 #pragma warning disable CS0067
         public event EventHandler<LocationData>? LocationUpdated;
 #pragma warning restore CS0067
@@ -554,16 +559,16 @@ public sealed class HomeViewModelTests : TestFixtureBase
         public Task<LocationTrackingStart> StartTrackingAsync()
         {
             StartCount++;
-            _tracking = true;
-            return Task.FromResult(LocationTrackingStart.Started);
+            _tracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
+            return Task.FromResult(Outcome);
         }
 
         public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
         {
             PermissionRequestCount++;
             StartCount++;
-            _tracking = true;
-            return Task.FromResult(LocationTrackingStart.Started);
+            _tracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
+            return Task.FromResult(Outcome);
         }
 
         public void StopTracking()

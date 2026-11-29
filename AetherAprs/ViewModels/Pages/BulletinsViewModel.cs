@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Helpers;
@@ -27,7 +28,7 @@ namespace AetherAprs.ViewModels.Pages;
 public sealed partial class BulletinsViewModel(
     IBulletinService bulletinService,
     INavigationService navigationService,
-    ILogger<BulletinsViewModel>? logger = null) : ViewModelBase
+    ILogger<BulletinsViewModel>? logger = null) : ViewModelBase, IPageLoadable
 {
     /// <summary>APRS bulletin name limit per the APRS specification.</summary>
     private const int BulletinNameMaxLength = 9;
@@ -72,15 +73,14 @@ public sealed partial class BulletinsViewModel(
     public partial string? ErrorMessage { get; set; }
 
     /// <summary>
-    /// Reloads the bulletin list. Called by the page code-behind when the page
-    /// is shown.
+    /// Reloads the bulletin list. The shell calls this when the page becomes current.
     /// </summary>
-    public async Task RefreshAsync()
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         try
         {
             IsLoading = true;
-            IReadOnlyList<BulletinPacket> bulletins = await _bulletinService.GetBulletinsAsync();
+            IReadOnlyList<BulletinPacket> bulletins = await _bulletinService.GetBulletinsAsync(cancellationToken);
 
             Bulletins.Clear();
             foreach (BulletinPacket bulletin in bulletins)
@@ -143,7 +143,7 @@ public sealed partial class BulletinsViewModel(
         {
             await _bulletinService.SendAsync(name, text);
             Text = string.Empty;
-            await RefreshAsync();
+            await LoadAsync();
         }
         catch (Exception ex)
         {

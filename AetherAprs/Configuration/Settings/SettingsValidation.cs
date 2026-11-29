@@ -50,6 +50,106 @@ internal static class SettingsValidation
     public const int MaxPacketRetentionMaxRows = 5_000_000;
 
     /// <summary>
+    /// Shortest custom display window the operator may configure, in hours.
+    /// </summary>
+    public const int MinCustomDisplayTimeRangeHours = 1;
+
+    /// <summary>
+    /// Longest custom display window the operator may configure, in hours.
+    /// </summary>
+    public const int MaxCustomDisplayTimeRangeHours = 100;
+
+    /// <summary>
+    /// Fewest retry attempts an unacknowledged message may wait for.
+    /// </summary>
+    public const int MinMessageMaxRetries = 0;
+
+    /// <summary>
+    /// Most retry attempts an unacknowledged message may wait for.
+    /// </summary>
+    public const int MaxMessageMaxRetries = 20;
+
+    /// <summary>
+    /// Shortest retry timeout the operator may configure, in seconds.
+    /// </summary>
+    /// <remarks>
+    /// A shorter timeout than this would retry faster than the network can deliver a
+    /// reply, which turns one unanswered message into a transmission storm.
+    /// </remarks>
+    public const int MinMessageRetryTimeoutSeconds = 5;
+
+    /// <summary>
+    /// Longest retry timeout the operator may configure, in seconds.
+    /// </summary>
+    public const int MaxMessageRetryTimeoutSeconds = 300;
+
+    /// <summary>
+    /// Shortest window an outbound message may stay eligible for delivery.
+    /// </summary>
+    public const int MinMessageExpiryMinutes = 1;
+
+    /// <summary>
+    /// Longest window an outbound message may stay eligible for delivery.
+    /// </summary>
+    public const int MaxMessageExpiryMinutes = 1440;
+
+    /// <summary>
+    /// Validates the custom display window in hours.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is outside <see cref="MinCustomDisplayTimeRangeHours"/>..
+    /// <see cref="MaxCustomDisplayTimeRangeHours"/>.
+    /// </exception>
+    public static int CustomDisplayTimeRangeHours(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, MinCustomDisplayTimeRangeHours);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxCustomDisplayTimeRangeHours);
+        return value;
+    }
+
+    /// <summary>
+    /// Validates the message retry count.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is outside <see cref="MinMessageMaxRetries"/>..
+    /// <see cref="MaxMessageMaxRetries"/>.
+    /// </exception>
+    public static int MessageMaxRetries(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, MinMessageMaxRetries);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxMessageMaxRetries);
+        return value;
+    }
+
+    /// <summary>
+    /// Validates the message retry timeout in seconds.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is outside <see cref="MinMessageRetryTimeoutSeconds"/>..
+    /// <see cref="MaxMessageRetryTimeoutSeconds"/>.
+    /// </exception>
+    public static int MessageRetryTimeoutSeconds(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, MinMessageRetryTimeoutSeconds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxMessageRetryTimeoutSeconds);
+        return value;
+    }
+
+    /// <summary>
+    /// Validates the message expiry window in minutes.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is outside <see cref="MinMessageExpiryMinutes"/>..
+    /// <see cref="MaxMessageExpiryMinutes"/>.
+    /// </exception>
+    public static int MessageExpiryMinutes(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, MinMessageExpiryMinutes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxMessageExpiryMinutes);
+        return value;
+    }
+
+    /// <summary>
     /// Validates the packet retention window in days.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">

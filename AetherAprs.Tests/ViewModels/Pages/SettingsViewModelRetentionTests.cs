@@ -188,6 +188,7 @@ public sealed class SettingsViewModelRetentionTests
         }
 
         public bool CanGoBack => false;
+        public void NavigateToType(Type viewModelType) { }
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase { }
         public void NavigateTo(ViewModelBase viewModel) { }
         public void GoBack() { }

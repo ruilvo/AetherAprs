@@ -28,7 +28,7 @@ namespace AetherAprs.Tests.ViewModels.Pages;
 public sealed class ObjectsViewModelTests
 {
     [Fact]
-    public async Task RefreshAsync_CopiesObjectsFromService()
+    public async Task LoadAsync_CopiesObjectsFromService()
     {
         List<ObjectPacket> objects =
         [
@@ -39,7 +39,7 @@ public sealed class ObjectsViewModelTests
         objectService.GetObjectsAsync(Arg.Any<CancellationToken>()).Returns(objects);
 
         ObjectsViewModel vm = CreateViewModel(objectService: objectService);
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, vm.Objects.Count);
         Assert.Equal("SHELTER1", vm.Objects[0].Name);
@@ -47,24 +47,24 @@ public sealed class ObjectsViewModelTests
     }
 
     [Fact]
-    public async Task RefreshAsync_ReplacesPreviouslyLoadedObjects()
+    public async Task LoadAsync_ReplacesPreviouslyLoadedObjects()
     {
         List<ObjectPacket> backing = [new() { Name = "A" }];
         IObjectService objectService = Substitute.For<IObjectService>();
         objectService.GetObjectsAsync(Arg.Any<CancellationToken>()).Returns(backing);
 
         ObjectsViewModel vm = CreateViewModel(objectService: objectService);
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         backing.Clear();
         backing.Add(new ObjectPacket { Name = "B" });
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         ObjectPacket item = Assert.Single(vm.Objects);
         Assert.Equal("B", item.Name);
     }
 
     [Fact]
-    public async Task RefreshAsync_EmptyThenPopulated_TogglesEmptyStateFlags()
+    public async Task LoadAsync_EmptyThenPopulated_TogglesEmptyStateFlags()
     {
         List<ObjectPacket> backing = [];
         IObjectService objectService = Substitute.For<IObjectService>();
@@ -73,18 +73,18 @@ public sealed class ObjectsViewModelTests
 
         ObjectsViewModel vm = CreateViewModel(objectService: objectService);
 
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.False(vm.HasObjects);
         Assert.True(vm.IsObjectsEmpty);
 
         backing.Add(new ObjectPacket { Name = "SHELTER1" });
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.True(vm.HasObjects);
         Assert.False(vm.IsObjectsEmpty);
     }
 
     [Fact]
-    public async Task RefreshAsync_PopulatedThenEmpty_TogglesEmptyStateFlags()
+    public async Task LoadAsync_PopulatedThenEmpty_TogglesEmptyStateFlags()
     {
         List<ObjectPacket> backing = [new() { Name = "SHELTER1" }];
         IObjectService objectService = Substitute.For<IObjectService>();
@@ -93,18 +93,18 @@ public sealed class ObjectsViewModelTests
 
         ObjectsViewModel vm = CreateViewModel(objectService: objectService);
 
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.True(vm.HasObjects);
         Assert.False(vm.IsObjectsEmpty);
 
         backing.Clear();
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.False(vm.HasObjects);
         Assert.True(vm.IsObjectsEmpty);
     }
 
     [Fact]
-    public async Task RefreshAsync_PopulatesObjects_RaisesStateFlagNotifications()
+    public async Task LoadAsync_PopulatesObjects_RaisesStateFlagNotifications()
     {
         IObjectService objectService = Substitute.For<IObjectService>();
         objectService.GetObjectsAsync(Arg.Any<CancellationToken>())
@@ -114,7 +114,7 @@ public sealed class ObjectsViewModelTests
         List<string> raised = [];
         vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? string.Empty);
 
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Contains(nameof(ObjectsViewModel.HasObjects), raised);
         Assert.Contains(nameof(ObjectsViewModel.IsObjectsEmpty), raised);

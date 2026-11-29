@@ -21,7 +21,7 @@ namespace AetherAprs.Tests.ViewModels.Pages;
 public sealed class BulletinsViewModelTests : TestFixtureBase
 {
     [Fact]
-    public async Task RefreshAsync_CopiesBulletinsFromService()
+    public async Task LoadAsync_CopiesBulletinsFromService()
     {
         List<BulletinPacket> bulletins =
         [
@@ -32,7 +32,7 @@ public sealed class BulletinsViewModelTests : TestFixtureBase
         bulletinService.GetBulletinsAsync(Arg.Any<CancellationToken>()).Returns(bulletins);
 
         BulletinsViewModel vm = CreateViewModel(bulletinService: bulletinService);
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, vm.Bulletins.Count);
         Assert.Equal("BLN0SPCL", vm.Bulletins[0].Name);
@@ -115,7 +115,7 @@ public sealed class BulletinsViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public async Task RefreshAsync_EmptyThenPopulated_TogglesEmptyStateFlags()
+    public async Task LoadAsync_EmptyThenPopulated_TogglesEmptyStateFlags()
     {
         List<BulletinPacket> backing = [];
         IBulletinService bulletinService = Substitute.For<IBulletinService>();
@@ -124,12 +124,12 @@ public sealed class BulletinsViewModelTests : TestFixtureBase
 
         BulletinsViewModel vm = CreateViewModel(bulletinService: bulletinService);
 
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.False(vm.HasBulletins);
         Assert.True(vm.IsBulletinsEmpty);
 
         backing.Add(new BulletinPacket { Name = "BLN0SPCL", Text = "Special event" });
-        await vm.RefreshAsync();
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
         Assert.True(vm.HasBulletins);
         Assert.False(vm.IsBulletinsEmpty);
     }

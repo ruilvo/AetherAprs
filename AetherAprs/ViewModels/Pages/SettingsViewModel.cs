@@ -144,6 +144,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             .Cast<string>()
             .FirstOrDefault(message => !string.IsNullOrWhiteSpace(message));
 
+    /// <summary>
+    /// Gets the hints the numeric fields show while they are empty.
+    /// </summary>
+    public SettingsHints Hints { get; } = new();
+
     public PositionFormat[] AvailablePositionFormats { get; } =
         Enum.GetValues<PositionFormat>();
 
@@ -299,7 +304,13 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     partial void OnCustomDisplayTimeRangeHoursChanged(int value)
     {
-        SetErrors(nameof(CustomDisplayTimeRangeHours), ValidateRange(value, 1, 100, Strings.ValidationDisplayHoursRange));
+        SetErrors(
+            nameof(CustomDisplayTimeRangeHours),
+            ValidateRange(
+                value,
+                SettingsValidation.MinCustomDisplayTimeRangeHours,
+                SettingsValidation.MaxCustomDisplayTimeRangeHours,
+                Strings.ValidationDisplayHoursRange));
         SaveSettings(settings => settings with { Aprs = settings.Aprs with { CustomDisplayTimeRangeHours = value } }, nameof(CustomDisplayTimeRangeHours));
     }
 
@@ -400,19 +411,37 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     partial void OnMessageMaxRetriesChanged(int value)
     {
-        SetErrors(nameof(MessageMaxRetries), ValidateRange(value, 0, 20, Strings.ValidationMaxRetriesRange));
+        SetErrors(
+            nameof(MessageMaxRetries),
+            ValidateRange(
+                value,
+                SettingsValidation.MinMessageMaxRetries,
+                SettingsValidation.MaxMessageMaxRetries,
+                Strings.ValidationMaxRetriesRange));
         SaveSettings(settings => settings with { Aprs = settings.Aprs with { MessageMaxRetries = value } }, nameof(MessageMaxRetries));
     }
 
     partial void OnMessageRetryTimeoutSecondsChanged(int value)
     {
-        SetErrors(nameof(MessageRetryTimeoutSeconds), ValidateRange(value, 5, 300, Strings.ValidationRetryTimeoutRange));
+        SetErrors(
+            nameof(MessageRetryTimeoutSeconds),
+            ValidateRange(
+                value,
+                SettingsValidation.MinMessageRetryTimeoutSeconds,
+                SettingsValidation.MaxMessageRetryTimeoutSeconds,
+                Strings.ValidationRetryTimeoutRange));
         SaveSettings(settings => settings with { Aprs = settings.Aprs with { MessageRetryTimeoutSeconds = value } }, nameof(MessageRetryTimeoutSeconds));
     }
 
     partial void OnMessageExpiryMinutesChanged(int value)
     {
-        SetErrors(nameof(MessageExpiryMinutes), ValidateRange(value, 1, 1440, Strings.ValidationExpiryMinutesRange));
+        SetErrors(
+            nameof(MessageExpiryMinutes),
+            ValidateRange(
+                value,
+                SettingsValidation.MinMessageExpiryMinutes,
+                SettingsValidation.MaxMessageExpiryMinutes,
+                Strings.ValidationExpiryMinutesRange));
         SaveSettings(settings => settings with { Aprs = settings.Aprs with { MessageExpiryMinutes = value } }, nameof(MessageExpiryMinutes));
     }
 

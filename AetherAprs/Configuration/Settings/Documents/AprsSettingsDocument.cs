@@ -69,15 +69,31 @@ internal sealed class AprsSettingsDocument
 
     public PacketDisplayTimeRange DisplayTimeRange { get; set; } = _defaults.DisplayTimeRange;
 
-    public int CustomDisplayTimeRangeHours { get; set; } = _defaults.CustomDisplayTimeRangeHours;
+    public int CustomDisplayTimeRangeHours
+    {
+        get;
+        set => field = SettingsValidation.CustomDisplayTimeRangeHours(value);
+    } = _defaults.CustomDisplayTimeRangeHours;
 
     public bool LoadHistoryOnStartup { get; set; } = _defaults.LoadHistoryOnStartup;
 
-    public int MessageMaxRetries { get; set; } = _defaults.MessageMaxRetries;
+    public int MessageMaxRetries
+    {
+        get;
+        set => field = SettingsValidation.MessageMaxRetries(value);
+    } = _defaults.MessageMaxRetries;
 
-    public int MessageRetryTimeoutSeconds { get; set; } = _defaults.MessageRetryTimeoutSeconds;
+    public int MessageRetryTimeoutSeconds
+    {
+        get;
+        set => field = SettingsValidation.MessageRetryTimeoutSeconds(value);
+    } = _defaults.MessageRetryTimeoutSeconds;
 
-    public int MessageExpiryMinutes { get; set; } = _defaults.MessageExpiryMinutes;
+    public int MessageExpiryMinutes
+    {
+        get;
+        set => field = SettingsValidation.MessageExpiryMinutes(value);
+    } = _defaults.MessageExpiryMinutes;
 
     public bool ShowMessageTextInNotifications { get; set; } = _defaults.ShowMessageTextInNotifications;
 

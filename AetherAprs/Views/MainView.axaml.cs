@@ -37,9 +37,14 @@ public partial class MainView : UserControl
                 viewModel.InitializeKeyboardInsets(topLevel);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore errors - keyboard insets are optional
+            // The insets are optional, but a silent failure hides a platform change;
+            // the shell owns the log because a view has no logger of its own.
+            if (DataContext is MainViewModel viewModel)
+            {
+                viewModel.ReportFailure("initialize the keyboard insets", ex);
+            }
         }
     }
 }

@@ -113,7 +113,7 @@ public sealed class DynamicBeaconingViewModelTests
     }
 
     [Fact]
-    public async Task RefreshStaleStatusAsync_SurfacesTheLostBeaconCount()
+    public async Task LoadAsync_SurfacesTheLostBeaconCount()
     {
         RecordingBeaconService beacon = new();
         StubBeaconQueue queue = new(staleCount: 2);
@@ -122,13 +122,13 @@ public sealed class DynamicBeaconingViewModelTests
             Substitute.For<INavigationService>(),
             queue: queue);
 
-        await vm.RefreshStaleStatusAsync(TestContext.Current.CancellationToken);
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(Strings.Format("BeaconStaleCount", 2), vm.StaleBeaconStatus);
     }
 
     [Fact]
-    public async Task RefreshStaleStatusAsync_WithNoLostWork_LeavesTheStatusEmpty()
+    public async Task LoadAsync_WithNoLostWork_LeavesTheStatusEmpty()
     {
         RecordingBeaconService beacon = new();
         DynamicBeaconingViewModel vm = CreateViewModel(
@@ -136,9 +136,49 @@ public sealed class DynamicBeaconingViewModelTests
             Substitute.For<INavigationService>(),
             queue: new StubBeaconQueue(staleCount: 0));
 
-        await vm.RefreshStaleStatusAsync(TestContext.Current.CancellationToken);
+        await vm.LoadAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(vm.StaleBeaconStatus);
+    }
+
+    [Fact]
+    public async Task SelectedModeChoice_PersistsTheChosenMode()
+    {
+        RecordingBeaconService beacon = new();
+        DynamicBeaconingViewModel vm = CreateViewModel(beacon, Substitute.For<INavigationService>());
+
+        vm.SelectedModeChoice = ChoiceFor(vm, DynamicBeaconMode.Drive);
+        await vm.CurrentModeSaveTask.WaitAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([DynamicBeaconMode.Drive], beacon.Activated);
+        Assert.Equal(DynamicBeaconMode.Drive, vm.ActiveMode);
+    }
+
+    [Fact]
+    public async Task SelectedModeChoice_WhenTheServiceRefuses_RevertsToThePreviousMode()
+    {
+        RecordingBeaconService beacon = new() { ModeFailure = new InvalidOperationException("no mic") };
+        DynamicBeaconingViewModel vm = CreateViewModel(beacon, Substitute.For<INavigationService>());
+
+        vm.SelectedModeChoice = ChoiceFor(vm, DynamicBeaconMode.Drive);
+        await vm.CurrentModeSaveTask.WaitAsync(TestContext.Current.CancellationToken);
+
+        // The picker must never show a mode the service did not accept.
+        Assert.Equal(DynamicBeaconMode.Walk, vm.ActiveMode);
+        Assert.Equal(DynamicBeaconMode.Walk, vm.SelectedModeChoice?.Mode);
+    }
+
+    private static BeaconModeChoice ChoiceFor(DynamicBeaconingViewModel vm, DynamicBeaconMode mode)
+    {
+        foreach (BeaconModeChoice choice in vm.ModeChoices)
+        {
+            if (choice.Mode == mode)
+            {
+                return choice;
+            }
+        }
+
+        throw new InvalidOperationException($"No mode choice for {mode}.");
     }
 
     private static DynamicBeaconingViewModel CreateViewModel(
@@ -253,6 +293,11 @@ public sealed class DynamicBeaconingViewModelTests
 
         public List<BeaconConfig> Updated { get; } = [];
 
+        public List<DynamicBeaconMode> Activated { get; } = [];
+
+        /// <summary>Gets or sets the failure the next activation reports.</summary>
+        public Exception? ModeFailure { get; set; }
+
         public BeaconConfig CurrentConfiguration => _mode switch
         {
             DynamicBeaconMode.Drive => _drive,
@@ -272,6 +317,12 @@ public sealed class DynamicBeaconingViewModelTests
 
         public Task SetActiveModeAsync(DynamicBeaconMode mode, CancellationToken cancellationToken = default)
         {
+            if (ModeFailure is { } failure)
+            {
+                return Task.FromException(failure);
+            }
+
+            Activated.Add(mode);
             _mode = mode;
             return Task.CompletedTask;
         }

@@ -558,6 +558,7 @@ public sealed class SettingsViewModelTests
         public Type? LastNavigatedType { get; private set; }
         public ViewModelBase? LastNavigatedViewModel { get; private set; }
         public bool CanGoBack => false;
+        public void NavigateToType(Type viewModelType) => LastNavigatedType = viewModelType;
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => LastNavigatedType = typeof(TViewModel);
         public void NavigateTo(ViewModelBase viewModel)
         {

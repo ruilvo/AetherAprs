@@ -125,6 +125,7 @@ public sealed class SettingsViewModelPersistenceTests
         public event EventHandler? RequestAppExit;
 #pragma warning restore CS0067
 
+        public void NavigateToType(Type viewModelType) { }
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase
         {
             // No-op for tests

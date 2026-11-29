@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration;
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Data;
+using AetherAprs.Data.Entities;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Imaging;
 using AetherAprs.Models.Aprs;
@@ -34,6 +35,7 @@ using Mapsui.Layers;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using NSubstitute;
@@ -109,7 +111,34 @@ public sealed class MainViewModelTests
         Assert.True(fixture.IsOverlayVisible);
     }
 
-    private static MainViewModel CreateFixture(TestNavigationService navigation)
+    [Fact]
+    public async Task NavigationToARootTab_AsksThePageToLoadItself()
+    {
+        TestNavigationService navigation = new();
+        TaskCompletionSource<bool> loadRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IPacketQueryService packetQuery = Substitute.For<IPacketQueryService>();
+        packetQuery
+            .GetMostRecentPacketsAsync(
+                Arg.Any<int>(),
+                Arg.Any<DateTimeOffset?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                loadRequested.TrySetResult(true);
+                return Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(
+                    new Dictionary<string, PacketRecord>());
+            });
+        MainViewModel fixture = CreateFixture(navigation, packetQuery);
+
+        navigation.RaiseCurrentChanged(fixture.PacketsViewModel);
+
+        // The page owns what to load; the shell only asks once it is on screen.
+        await loadRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    private static MainViewModel CreateFixture(
+        TestNavigationService navigation,
+        IPacketQueryService? packetQuery = null)
     {
         EmptyPortService portService = new();
         TestConfigurationService configuration = new();
@@ -126,7 +155,7 @@ public sealed class MainViewModelTests
         IConversationViewModelFactory conversationFactory = provider.GetRequiredService<IConversationViewModelFactory>();
         _ = Substitute.For<IDbContextFactory<AppDbContext>>();
         TestSymbolBitmapProvider symbolProvider = new();
-        IPacketQueryService packetQuery = Substitute.For<IPacketQueryService>();
+        packetQuery ??= Substitute.For<IPacketQueryService>();
         IPacketStorageService packetStorage = Substitute.For<IPacketStorageService>();
 
         // Use services instead of ViewModels
@@ -197,7 +226,15 @@ public sealed class MainViewModelTests
                 navigation,
                 Substitute.For<IMessageTemplateEditViewModelFactory>()));
 
-        return new MainViewModel(navigation, Substitute.For<IKeyboardInsetsService>(), home, messages, packets, ports, settings);
+        return new MainViewModel(
+            navigation,
+            Substitute.For<IKeyboardInsetsService>(),
+            Substitute.For<ILogger<MainViewModel>>(),
+            home,
+            messages,
+            packets,
+            ports,
+            settings);
     }
 
     public sealed class OverlayStubViewModel : ViewModelBase;
@@ -213,6 +250,7 @@ public sealed class MainViewModelTests
         public event EventHandler? RequestAppExit;
 #pragma warning restore CS0067
 
+        public void NavigateToType(Type viewModelType) => LastNavigatedType = viewModelType;
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => LastNavigatedType = typeof(TViewModel);
 
         public void NavigateTo(ViewModelBase viewModel)

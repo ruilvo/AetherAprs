@@ -48,17 +48,12 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     private readonly ILogger<HomeViewModel> _logger;
     private readonly HashSet<Guid> _initialBeaconSentPorts = [];
     private readonly SemaphoreSlim _initialBeaconLock = new(1, 1);
-    private readonly SemaphoreSlim _beaconPurposeGate = new(1, 1);
     private bool _disposed;
     private bool _hasReceivedFirstLocation;
-    private bool _isTrackingRequested;
-    private bool _beaconPurposeHeld;
 
     [ObservableProperty]
     public partial MapViewModel Map { get; set; }
 
-    [ObservableProperty]
-    public partial bool IsDynamicBeaconingEnabled { get; set; } = true;
 
     [ObservableProperty]
     public partial string BeaconStatus { get; set; } = string.Empty;
@@ -274,11 +269,9 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
                     Map.CenterOnUser();
                 }
 
-                // Evaluate beacon transmission if enabled
-                if (IsDynamicBeaconingEnabled)
-                {
-                    _beaconTransmissionService.ProcessLocationUpdate(currentLocation);
-                }
+                // Every fix is forwarded: whether it becomes a beacon is the beacon
+                // service's decision, made from the operator's configuration.
+                _beaconTransmissionService.ProcessLocationUpdate(currentLocation);
 
                 // The activation beacon is a one-off per route, sent once a position
                 // exists. Repeating it on every poll would retry a route that is down
@@ -362,71 +355,24 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // starts tracking, not on every launch. The coordinator keeps one worker for
         // every page that needs fixes.
         bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true);
-        _isTrackingRequested = started;
-        await UpdateBeaconPurposeAsync();
+        if (!started)
+        {
+            // The platform refused, so the page believes nothing about a worker: the
+            // next start asks again instead of holding a purpose nobody serves.
+            return;
+        }
+
+        // Beaconing reads the same fixes, so the page holds its own purpose while
+        // tracking runs; releasing the map purpose alone would stop the worker under a
+        // beacon the operator left on.
+        await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon);
     }
 
     [RelayCommand]
     public void StopLocationTracking()
     {
-        _isTrackingRequested = false;
-        _beaconPurposeHeld = false;
         _locationCoordinator.Release(LocationPurpose.Beacon);
         _locationCoordinator.Release(LocationPurpose.Map);
-    }
-
-    partial void OnIsDynamicBeaconingEnabledChanged(bool value) => _ = UpdateBeaconPurposeAsync();
-
-    /// <summary>
-    /// Holds the beacon purpose only while tracking is requested and dynamic
-    /// beaconing is enabled, so disabling beaconing lets the worker stop when the map
-    /// no longer needs it.
-    /// </summary>
-    /// <remarks>
-    /// Both the toggle and the tracking start can call this at once, so the decision
-    /// and the platform call are serialized: two runs that each read the old flag
-    /// would otherwise acquire twice or release a purpose the other still needs.
-    /// </remarks>
-    private async Task UpdateBeaconPurposeAsync()
-    {
-        await _beaconPurposeGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            bool shouldHold = _isTrackingRequested && IsDynamicBeaconingEnabled;
-            if (shouldHold == _beaconPurposeHeld)
-            {
-                return;
-            }
-
-            if (shouldHold)
-            {
-                try
-                {
-                    // The acquire can be refused: keeping the flag false makes the next
-                    // toggle or location start try again instead of believing a worker
-                    // runs that never started.
-                    _beaconPurposeHeld = await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon);
-                    if (!_beaconPurposeHeld)
-                    {
-                        _logger.LogWarning("Location tracking did not start for beaconing");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _beaconPurposeHeld = false;
-                    _logger.LogError(ex, "Could not start location tracking for beaconing");
-                }
-
-                return;
-            }
-
-            _beaconPurposeHeld = false;
-            _locationCoordinator.Release(LocationPurpose.Beacon);
-        }
-        finally
-        {
-            _beaconPurposeGate.Release();
-        }
     }
 
     [RelayCommand]
@@ -497,8 +443,5 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         _beaconTransmissionService.BeaconStatusChanged -= OnBeaconStatusChanged;
         _permissionAttention.Changed -= OnPermissionAttentionChanged;
         _initialBeaconLock.Dispose();
-        // The beacon-purpose gate is not disposed: a toggle can still be unwinding
-        // when the page goes away, and releasing a disposed gate would fault a task
-        // nobody observes. The semaphore owns no wait handle while it is uncontended.
     }
 }

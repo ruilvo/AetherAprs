@@ -25,7 +25,7 @@ namespace AetherAprs.ViewModels.Pages;
 /// or writes the report; it only renders what the builder produced so the operator
 /// can review it before choosing to share it elsewhere.
 /// </remarks>
-public partial class SupportViewModel : ViewModelBase, IDisposable
+public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadable
 {
     private readonly ILocalDataMaintenanceService _maintenanceService;
     private readonly IConfirmationDialogService _confirmationDialogService;
@@ -136,6 +136,12 @@ public partial class SupportViewModel : ViewModelBase, IDisposable
 
     private static string FormatAvailable(StorageHealthSnapshot snapshot) =>
         StorageSizeFormatter.Format(snapshot.AvailableBytes ?? 0);
+
+    /// <summary>
+    /// Re-reads the storage health so the page opens with the current figure. The
+    /// shell calls this when the page becomes current.
+    /// </summary>
+    public Task LoadAsync(CancellationToken cancellationToken = default) => RefreshStorageHealthAsync();
 
     [RelayCommand]
     private async Task RefreshStorageHealthAsync()

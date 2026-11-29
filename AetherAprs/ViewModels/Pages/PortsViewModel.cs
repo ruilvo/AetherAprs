@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -22,7 +23,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.ViewModels.Pages;
 
-public partial class PortsViewModel : ViewModelBase, IDisposable
+public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
 {
     private readonly IPortService _portService;
     private readonly IConfigurationService _configurationService;
@@ -71,6 +72,16 @@ public partial class PortsViewModel : ViewModelBase, IDisposable
         }
 
         LoadPorts();
+    }
+
+    /// <summary>
+    /// Reconciles the list with the owner's snapshot when the page becomes current, so
+    /// a session status that changed while the page was hidden is shown immediately.
+    /// </summary>
+    public Task LoadAsync(CancellationToken cancellationToken = default)
+    {
+        LoadPorts();
+        return Task.CompletedTask;
     }
 
     private void LoadPorts()

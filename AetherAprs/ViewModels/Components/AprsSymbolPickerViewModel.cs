@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 using AetherAprs.Imaging;
@@ -23,11 +24,13 @@ namespace AetherAprs.ViewModels.Components;
 /// ViewModel for the APRS symbol picker component.
 /// Manages symbol selection, preview generation, and overlay logic.
 /// </summary>
-public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolBitmapProvider, ILogger<AprsSymbolPickerViewModel>? logger = null) : ViewModelBase
+public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolBitmapProvider, ILogger<AprsSymbolPickerViewModel>? logger = null) : ViewModelBase, IDisposable
 {
     private readonly IAprsSymbolBitmapProvider _symbolBitmapProvider = symbolBitmapProvider ?? throw new ArgumentNullException(nameof(symbolBitmapProvider));
     private readonly ILogger<AprsSymbolPickerViewModel>? _logger = logger;
+    private readonly HashSet<Bitmap> _retiredPreviews = [];
     private bool _suppressPropertyNotifications;
+    private bool _disposed;
 
     [ObservableProperty]
     public partial string TableCharacter { get; set; } = "/";
@@ -107,17 +110,18 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
 
     private void UpdatePreviews()
     {
-        if (_suppressPropertyNotifications)
+        if (_suppressPropertyNotifications || _disposed)
         {
             return;
         }
 
+        // Each preview is a native bitmap. The ones this pass replaces are released at
+        // the start of the next pass, so a frame still drawing them can finish first.
+        DisposeRetiredPreviews();
+
         if (TableCharacter.Length != 1 || CodeCharacter.Length != 1)
         {
-            BaseSymbolPreview = null;
-            FinalSymbolPreview = null;
-            OverlayPreview = null;
-            IsOverlayEnabled = false;
+            ClearPreviews();
             return;
         }
 
@@ -129,7 +133,7 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
             // Update base symbol preview (without overlay)
             Symbol baseSymbol = new(table, code);
             SKBitmap baseBitmap = _symbolBitmapProvider.GetSymbolBitmap(baseSymbol);
-            BaseSymbolPreview = baseBitmap != null ? CreatePreviewBitmap(baseBitmap) : null;
+            SetBasePreview(baseBitmap != null ? CreatePreviewBitmap(baseBitmap) : null);
 
             // Enable overlay only for Alternate table
             IsOverlayEnabled = table == SymbolTable.Alternate;
@@ -141,34 +145,99 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
                 {
                     SymbolCode overlayCode = OverlayCharacter[0].ToSymbolCode();
                     SKBitmap overlayBitmap = _symbolBitmapProvider.GetOverlayBitmap(overlayCode);
-                    OverlayPreview = overlayBitmap != null ? CreatePreviewBitmap(overlayBitmap) : null;
+                    SetOverlayPreview(overlayBitmap != null ? CreatePreviewBitmap(overlayBitmap) : null);
 
                     // Create final symbol with overlay
                     Symbol finalSymbol = new(table, code, OverlayCharacter[0]);
                     SKBitmap finalBitmap = _symbolBitmapProvider.GetSymbolBitmap(finalSymbol);
-                    FinalSymbolPreview = finalBitmap != null ? CreatePreviewBitmap(finalBitmap) : null;
+                    SetFinalPreview(finalBitmap != null ? CreatePreviewBitmap(finalBitmap) : null);
                 }
                 catch (Exception ex)
                 {
                     _logger?.LogWarning(ex, "Failed to create overlay preview");
-                    OverlayPreview = null;
-                    FinalSymbolPreview = BaseSymbolPreview;
+                    ClearOverlayPreviews();
                 }
             }
             else
             {
-                OverlayPreview = null;
-                FinalSymbolPreview = BaseSymbolPreview;
+                ClearOverlayPreviews();
             }
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Failed to update symbol previews");
-            BaseSymbolPreview = null;
-            FinalSymbolPreview = null;
-            OverlayPreview = null;
-            IsOverlayEnabled = false;
+            ClearPreviews();
         }
+    }
+
+    private void SetBasePreview(Bitmap? preview)
+    {
+        Retire(BaseSymbolPreview);
+        BaseSymbolPreview = preview;
+    }
+
+    private void SetOverlayPreview(Bitmap? preview)
+    {
+        Retire(OverlayPreview);
+        OverlayPreview = preview;
+    }
+
+    private void SetFinalPreview(Bitmap? preview)
+    {
+        Retire(FinalSymbolPreview);
+        FinalSymbolPreview = preview;
+    }
+
+    /// <summary>
+    /// Drops the overlay previews. Without an overlay the final preview is the base
+    /// preview itself, which is why the retirement list checks what is still referenced.
+    /// </summary>
+    private void ClearOverlayPreviews()
+    {
+        SetOverlayPreview(null);
+        SetFinalPreview(BaseSymbolPreview);
+    }
+
+    private void ClearPreviews()
+    {
+        SetBasePreview(null);
+        SetOverlayPreview(null);
+        SetFinalPreview(null);
+        IsOverlayEnabled = false;
+    }
+
+    private void Retire(Bitmap? preview)
+    {
+        if (preview is not null)
+        {
+            _ = _retiredPreviews.Add(preview);
+        }
+    }
+
+    private void DisposeRetiredPreviews()
+    {
+        if (_retiredPreviews.Count == 0)
+        {
+            return;
+        }
+
+        _retiredPreviews.RemoveWhere(DisposeUnreferencedPreview);
+    }
+
+    private bool DisposeUnreferencedPreview(Bitmap preview)
+    {
+        // A bitmap can be referenced by two properties at once (the final preview is the
+        // base preview while no overlay is set), so it is released only once nothing
+        // shows it any more.
+        if (ReferenceEquals(preview, BaseSymbolPreview)
+            || ReferenceEquals(preview, OverlayPreview)
+            || ReferenceEquals(preview, FinalSymbolPreview))
+        {
+            return false;
+        }
+
+        preview.Dispose();
+        return true;
     }
 
     [RelayCommand]
@@ -180,7 +249,7 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
         // Documented exception to the child-ViewModel-injection rule: SymbolSelectorViewModel is a
         // transient per-dialog selector whose arguments are derived at invocation time; see AGENTS.md
         // "Child ViewModel Injection".
-        SymbolSelectorViewModel = new SymbolSelectorViewModel(_symbolBitmapProvider, table, code);
+        ReplaceSelector(SymbolSelectorViewModel, new SymbolSelectorViewModel(_symbolBitmapProvider, table, code), isOverlay: false);
         OpenSymbolSelectorRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -197,7 +266,7 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
             : SymbolCode.Digit0;
 
         // Documented exception to the child-ViewModel-injection rule (transient per-dialog selector) — see AGENTS.md.
-        OverlaySelectorViewModel = new SymbolSelectorViewModel(_symbolBitmapProvider, SymbolTable.Alternate, currentCode, isOverlayMode: true);
+        ReplaceSelector(OverlaySelectorViewModel, new SymbolSelectorViewModel(_symbolBitmapProvider, SymbolTable.Alternate, currentCode, isOverlayMode: true), isOverlay: true);
         OpenOverlaySelectorRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -250,4 +319,52 @@ public partial class AprsSymbolPickerViewModel(IAprsSymbolBitmapProvider symbolB
     /// Called by AprsSymbolPickerComponent when dialog operations fail.
     /// </summary>
     public void ReportDialogError(string operation, Exception exception) => _logger?.LogError(exception, "Failed to {Operation} in symbol picker", operation);
+
+    /// <summary>
+    /// Replaces a selector and releases the one the dialog left behind, which is the
+    /// only moment its few hundred preview bitmaps can be released.
+    /// </summary>
+    private void ReplaceSelector(SymbolSelectorViewModel? previous, SymbolSelectorViewModel next, bool isOverlay)
+    {
+        previous?.Dispose();
+
+        if (isOverlay)
+        {
+            OverlaySelectorViewModel = next;
+        }
+        else
+        {
+            SymbolSelectorViewModel = next;
+        }
+    }
+
+    /// <summary>
+    /// Releases every preview this picker owns: the three shown next to the fields, the
+    /// retirement list and both selectors.
+    /// </summary>
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        SymbolSelectorViewModel?.Dispose();
+        SymbolSelectorViewModel = null;
+        OverlaySelectorViewModel?.Dispose();
+        OverlaySelectorViewModel = null;
+
+        // Retiring the shown previews first lets the shared bitmap be counted once.
+        Retire(BaseSymbolPreview);
+        Retire(OverlayPreview);
+        Retire(FinalSymbolPreview);
+        BaseSymbolPreview = null;
+        OverlayPreview = null;
+        FinalSymbolPreview = null;
+        DisposeRetiredPreviews();
+    }
 }

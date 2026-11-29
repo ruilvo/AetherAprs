@@ -119,4 +119,66 @@ public sealed class AprsSettingsTests
         Assert.True(settings.EnableRfToAprsIsGate);
         Assert.Equal("N0CALL", settings.AprsIsToRfAllowlist);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void CustomDisplayTimeRangeHours_OutOfRange_IsRejected(int hours)
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            _ = settings with { CustomDisplayTimeRangeHours = hours };
+        });
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(21)]
+    public void MessageMaxRetries_OutOfRange_IsRejected(int retries)
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            _ = settings with { MessageMaxRetries = retries };
+        });
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(301)]
+    public void MessageRetryTimeoutSeconds_OutOfRange_IsRejected(int seconds)
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            _ = settings with { MessageRetryTimeoutSeconds = seconds };
+        });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1441)]
+    public void MessageExpiryMinutes_OutOfRange_IsRejected(int minutes)
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            _ = settings with { MessageExpiryMinutes = minutes };
+        });
+    }
+
+    [Fact]
+    public void MessageDefaults_AreTheValuesTheRetryLoopUses()
+    {
+        AprsSettings settings = new();
+
+        Assert.Equal(3, settings.MessageMaxRetries);
+        Assert.Equal(30, settings.MessageRetryTimeoutSeconds);
+        Assert.Equal(15, settings.MessageExpiryMinutes);
+    }
 }
