@@ -46,7 +46,7 @@ not the documentation.
 | 3 | W5 | Settings and port-configuration ownership - **done** |
 | 4 | W6 | Data layer: query shape, indexes, retention - **done** |
 | 5 | W7 | Outbound message and beacon persistence - **done** |
-| 6 | W3 | Stateless for the port and application state machines |
+| 6 | W3 | Stateless for the port and application state machines - **done** |
 | 7 | W8 | Location, map, render pipelines |
 | 9 | W9 | Bluetooth and platform transports |
 | 10 | W10 | ViewModels, Views, disposal, UI-driven persistence |
@@ -79,35 +79,6 @@ bearing, no-heading case, no-location case.
 declaration; `AprsSettings`, `AprsSettingsDocument` and `SettingsViewModel` read it.
 `SettingsValidation.PositionFormat` rejects an undefined value so an out-of-range
 number cannot reach the serializer's default branch.
-
----
-
-## W3 — Use `Stateless` for state machines
-
-**Status:** open (Job 6)
-
-Ad-hoc state handling exists in at least two places: port session transitions
-(`Services/Ports/PortSession.cs` with its own trigger/transition table) and the
-application/startup lifecycle. These are hand-rolled edge tables with manual
-`CanFire`/`TryFire` plumbing.
-
-### Required
-
-- Add `Stateless` to `Directory.Packages.props` and reference it from the project that
-  owns the state machine.
-- Model port session lifecycle and application lifecycle as
-  `StateMachine<State, Trigger>` with explicit `PermittedTriggers`, guarded
-  transitions, and `OnUnhandledTrigger` making an illegal transition observable
-  instead of silent.
-- Keep a single transition entry point that the owner calls; nothing else mutates state.
-- External (cross-thread) transitions go through `FireAsync` on the owner's
-  serialization point; re-entrancy must not be possible.
-
-### Acceptance
-
-- No hand-written transition table remains for the migrated machines.
-- Illegal transitions are reported through diagnostics, not swallowed.
-- Existing behaviour tests pass unchanged in intent.
 
 ---
 

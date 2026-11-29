@@ -641,8 +641,12 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         PortSessionState current = _ports.TryGetValue(portId, out PortSessionStatus? known)
             ? known.State
             : PortSessionState.Stopped;
-        PortSessionState connecting = PortSession.CanFire(current, PortSessionTrigger.Connect)
-            ? PortSession.Fire(current, PortSessionTrigger.Connect)
+        PortSessionState connecting = PortSession.TryFire(
+            current,
+            PortSessionTrigger.Connect,
+            out PortSessionState next,
+            ReportIgnoredTransition)
+            ? next
             : current;
 
         _ports[portId] = (known ?? new PortSessionStatus(portId, connecting)) with
@@ -721,12 +725,8 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         {
             // A late transport callback from a modem that was already torn down must
             // not resurrect a degraded lifecycle state or a reconnect loop after the
-            // operator stopped the session.
-            _diagnostics?.Record(
-                "session",
-                DiagnosticSeverity.Information,
-                "Ignored",
-                "A transport fault arrived after the session stopped.");
+            // operator stopped the session. The transition table names the refused
+            // event in diagnostics, so nothing is retried or logged twice here.
             return Task.CompletedTask;
         }
 
@@ -888,7 +888,8 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
                 _ = PortSession.TryFire(
                     current.State,
                     PortSessionTrigger.Disconnect,
-                    out PortSessionState stopped);
+                    out PortSessionState stopped,
+                    ReportIgnoredTransition);
 
                 _ports[portId] = current with
                 {
@@ -1010,16 +1011,27 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     /// Records a diagnostic observation for a port the coordinator supervises.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Telemetry is read-only input: the coordinator only updates a port it already
     /// owns. A port that is not part of the supervised set — an implicit one-shot
     /// transmit, a deleted port — must not gain a status row from a packet arriving
     /// on it, or the persisted snapshot would grow rows nobody supervises.
+    /// </para>
+    /// <para>
+    /// An observation carries a timestamp, never a state: the port's transition table
+    /// is the only writer of <see cref="PortSessionStatus.State"/>, so a late
+    /// telemetry callback cannot resurrect a session that teardown already stopped.
+    /// Nothing is published here for the same reason — receive and transmit timestamps
+    /// are diagnostics, and rewriting the whole session file, raising
+    /// <see cref="StateChanged"/> and recording a diagnostic for every received packet
+    /// saturates the disk on a busy APRS-IS feed. They travel with the next transition
+    /// or the periodic flush.
+    /// </para>
     /// </remarks>
     private void ApplyObservation(
         Guid portId,
         Func<PortSessionStatus, PortSessionStatus> update)
     {
-        bool changed;
         lock (_gate)
         {
             if (!_ports.TryGetValue(portId, out PortSessionStatus? current))
@@ -1027,23 +1039,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
                 return;
             }
 
-            PortSessionStatus updated = update(current);
-            bool portStateChanged = updated.State != current.State;
-            _ports[portId] = updated;
-
-            SessionLifecycleState previousAggregateState = _state;
-            UpdateAggregateStateLocked();
-            changed = portStateChanged || _state != previousAggregateState;
-        }
-
-        // LastReceiveUtc/LastTransmitUtc are diagnostics, not state. Rewriting the
-        // whole session file, raising StateChanged and recording a diagnostic for
-        // every received packet saturates the disk on a busy APRS-IS feed, so only
-        // real transitions are published here. Timestamps travel with
-        // the next transition or the periodic diagnostic flush.
-        if (changed)
-        {
-            PublishTransition();
+            _ports[portId] = update(current) with { State = current.State };
         }
     }
 
@@ -1071,7 +1067,11 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
                 current = new PortSessionStatus(portId, PortSessionState.Stopped);
             }
 
-            if (!PortSession.TryFire(current.State, trigger, out PortSessionState next))
+            if (!PortSession.TryFire(
+                current.State,
+                trigger,
+                out PortSessionState next,
+                ReportIgnoredTransition))
             {
                 return false;
             }
@@ -1207,6 +1207,19 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             SessionLifecycleState.Degraded => DiagnosticSeverity.Warning,
             _ => DiagnosticSeverity.Information
         };
+
+    /// <summary>
+    /// Reports a session event the port's state machine refused, so a late transport
+    /// callback is visible in diagnostics instead of being dropped. This is an
+    /// expected race, not a failure: teardown may stop a session while a fault is
+    /// already on its way, and the table is what keeps the fault from resurrecting it.
+    /// </summary>
+    private void ReportIgnoredTransition(PortSessionState state, PortSessionTrigger trigger) =>
+        _diagnostics?.Record(
+            "session",
+            DiagnosticSeverity.Information,
+            "IgnoredTransition",
+            $"A {trigger} event arrived for a port that was already {state}.");
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 

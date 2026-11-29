@@ -18,10 +18,19 @@ namespace AetherAprs.Services.Startup;
 /// Runs startup steps in declaration order and reports what happened.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The sequence is deliberately stored as one ordered list instead of scattered
 /// fire-and-forget tasks: the operator sees one deterministic order, a failure is
 /// attributed to the step that caused it, and a required failure stops the run
 /// instead of letting half the application start.
+/// </para>
+/// <para>
+/// Which run happens and which report the process keeps is decided by
+/// <see cref="StartupLifecycle"/>; this type only performs the steps and stores the
+/// outcome the lifecycle names. Every transition happens under <see cref="_runLock"/>,
+/// so the machine and the cached task can never disagree about whether a run is in
+/// flight.
+/// </para>
 /// </remarks>
 public sealed class ApplicationStartup : IApplicationStartup
 {
@@ -31,6 +40,7 @@ public sealed class ApplicationStartup : IApplicationStartup
     private readonly Lock _runLock = new();
     private TaskCompletionSource<StartupReport>? _run;
     private StartupReport? _report;
+    private StartupLifecycleState _lifecycle = StartupLifecycleState.Idle;
 
     /// <summary>
     /// Initializes a new startup runner.
@@ -55,53 +65,53 @@ public sealed class ApplicationStartup : IApplicationStartup
     public event EventHandler<StartupStepCompletedEventArgs>? StepCompleted;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The report is written once, in the same critical section that moves the
+    /// lifecycle to <see cref="StartupLifecycleState.Completed"/>, so a non-null report
+    /// and a completed lifecycle are the same fact.
+    /// </remarks>
     public bool HasRun => Volatile.Read(ref _report) is not null;
 
     /// <inheritdoc />
     public StartupReport? LastReport => Volatile.Read(ref _report);
 
     /// <inheritdoc />
-    public Task<StartupReport> RunAsync(CancellationToken cancellationToken = default)
+    public async Task<StartupReport> RunAsync(CancellationToken cancellationToken = default)
     {
+        // A caller that is already cancelled asks for nothing: registering a run and
+        // clearing it again left a window where a concurrent caller joined a run that
+        // no one was driving. The caller still receives a report, so the skipped
+        // sequence is visible instead of surfacing as a throw.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return BuildSkippedReport();
+        }
+
         TaskCompletionSource<StartupReport> run;
         bool drives;
 
         // Concurrent callers share the one run: a second activity creation must
         // observe the first run's outcome instead of arming or stopping again. Only
         // the caller that created the ticket drives the steps; a caller that merely
-        // joined the run waits for the outcome. Without this, two calls before the
-        // first completes both walked the sequence and ran every step twice.
+        // joined the run waits for the outcome.
         lock (_runLock)
         {
-            if (_run is null)
+            if (StartupLifecycle.HasCompleted(_lifecycle))
+            {
+                // The finished run decided this process's startup; a later caller
+                // replays that decision instead of arming or stopping again.
+                return _report!;
+            }
+
+            drives = _run is null;
+            if (drives)
             {
                 _run = new TaskCompletionSource<StartupReport>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
-                drives = true;
-            }
-            else
-            {
-                drives = false;
             }
 
-            run = _run;
-        }
-
-        // A run the caller cancelled before it started is not a run worth caching:
-        // leaving it in place would make every later caller observe a cancelled
-        // startup and the session would never arm again. The caller still receives a
-        // report, so the skipped sequence is visible instead of surfacing as a throw.
-        if (cancellationToken.IsCancellationRequested)
-        {
-            lock (_runLock)
-            {
-                if (ReferenceEquals(_run, run))
-                {
-                    _run = null;
-                }
-            }
-
-            return Task.FromResult(BuildSkippedReport());
+            run = _run!;
+            TransitionLocked(StartupLifecycleTrigger.Start);
         }
 
         if (drives)
@@ -109,7 +119,33 @@ public sealed class ApplicationStartup : IApplicationStartup
             _ = DriveAsync(run, cancellationToken);
         }
 
-        return run.Task;
+        return await run.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Applies a lifecycle trigger. Callers must hold <see cref="_runLock"/>.
+    /// </summary>
+    private void TransitionLocked(StartupLifecycleTrigger trigger)
+    {
+        _ = StartupLifecycle.TryFire(
+            _lifecycle,
+            trigger,
+            out StartupLifecycleState next,
+            ReportIllegalTransition);
+        _lifecycle = next;
+    }
+
+    /// <summary>
+    /// Reports a lifecycle event that the table refuses, so an out-of-order transition
+    /// is visible in diagnostics instead of being dropped.
+    /// </summary>
+    private void ReportIllegalTransition(
+        StartupLifecycleState state,
+        StartupLifecycleTrigger trigger)
+    {
+        string reason = $"The startup lifecycle ignored {trigger} while it was {state}.";
+        _logger.LogWarning("{Reason}", reason);
+        _diagnostics?.Record("startup", DiagnosticSeverity.Warning, "IgnoredTransition", reason);
     }
 
     /// <summary>
@@ -130,41 +166,59 @@ public sealed class ApplicationStartup : IApplicationStartup
         TaskCompletionSource<StartupReport> run,
         CancellationToken cancellationToken)
     {
-        if (run.Task.IsCompleted)
-        {
-            return;
-        }
+        StartupReport? report = null;
+        Exception? failure = null;
 
         try
         {
-            StartupReport report = await RunStepsAsync(cancellationToken).ConfigureAwait(false);
-            run.TrySetResult(report);
+            report = await RunStepsAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException exception)
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
         {
-            // A cancelled run must not stay cached: the operator can start again
-            // (a process restart, a resumed activity) and needs a fresh attempt.
-            lock (_runLock)
-            {
-                if (ReferenceEquals(_run, run))
-                {
-                    _run = null;
-                }
-            }
-
-            run.TrySetCanceled(exception.CancellationToken);
+            failure = exception;
         }
         catch (Exception exception)
         {
-            lock (_runLock)
+            failure = exception;
+        }
+
+        lock (_runLock)
+        {
+            if (ReferenceEquals(_run, run))
             {
-                if (ReferenceEquals(_run, run))
+                _run = null;
+
+                // The lifecycle decides whether this run counts. A run that stopped
+                // early, or threw outside the step runner, established nothing and must
+                // not stay cached: the operator can start again (a process restart, a
+                // resumed activity) and needs a fresh attempt.
+                if (failure is OperationCanceledException || report is { WasCancelled: true })
                 {
-                    _run = null;
+                    TransitionLocked(StartupLifecycleTrigger.Cancel);
+                }
+                else if (failure is not null)
+                {
+                    TransitionLocked(StartupLifecycleTrigger.Fail);
+                }
+                else
+                {
+                    Volatile.Write(ref _report, report);
+                    TransitionLocked(StartupLifecycleTrigger.Complete);
                 }
             }
+        }
 
-            run.TrySetException(exception);
+        if (failure is OperationCanceledException cancellation)
+        {
+            run.TrySetCanceled(cancellation.CancellationToken);
+        }
+        else if (failure is not null)
+        {
+            run.TrySetException(failure);
+        }
+        else
+        {
+            run.TrySetResult(report!);
         }
     }
 
@@ -234,14 +288,9 @@ public sealed class ApplicationStartup : IApplicationStartup
 
         StartupReport report = new(results, cancelled);
 
-        // A cancelled run has not established application state, so it is not
-        // recorded as the run that happened: HasRun and LastReport drive the
-        // "start once per process" decision and they must stay clear.
-        if (!report.WasCancelled)
-        {
-            Volatile.Write(ref _report, report);
-        }
-
+        // Recording the report as this process's startup result is the lifecycle's
+        // decision, not the step runner's: a cancelled run must leave HasRun and
+        // LastReport clear so the next caller starts a fresh attempt.
         if (report.Succeeded)
         {
             _logger.LogInformation("Application startup completed.");

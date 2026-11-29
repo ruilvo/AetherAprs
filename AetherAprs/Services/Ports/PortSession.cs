@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 
 using Stateless;
 
@@ -57,6 +58,14 @@ public static class PortSession
         CreateMachine(state).CanFire(trigger);
 
     /// <summary>
+    /// Gets the triggers that are legal from <paramref name="state"/>.
+    /// </summary>
+    /// <param name="state">The state the session is in.</param>
+    /// <returns>Every trigger the machine accepts from <paramref name="state"/>.</returns>
+    public static IReadOnlyCollection<PortSessionTrigger> PermittedTriggers(PortSessionState state) =>
+        [.. CreateMachine(state).PermittedTriggers];
+
+    /// <summary>
     /// Applies <paramref name="trigger"/> to <paramref name="state"/>.
     /// </summary>
     /// <param name="state">The state the session is in.</param>
@@ -79,15 +88,21 @@ public static class PortSession
     /// <param name="state">The state the session is in.</param>
     /// <param name="trigger">The event being recorded.</param>
     /// <param name="next">The resulting state, or <paramref name="state"/> when the trigger is illegal.</param>
+    /// <param name="onUnhandled">
+    /// Receives the state and trigger of an illegal transition, so the owner can report
+    /// it instead of silently dropping the event.
+    /// </param>
     /// <returns><see langword="true"/> when the transition was applied.</returns>
     public static bool TryFire(
         PortSessionState state,
         PortSessionTrigger trigger,
-        out PortSessionState next)
+        out PortSessionState next,
+        Action<PortSessionState, PortSessionTrigger>? onUnhandled = null)
     {
         StateMachine<PortSessionState, PortSessionTrigger> machine = CreateMachine(state);
         if (!machine.CanFire(trigger))
         {
+            onUnhandled?.Invoke(state, trigger);
             next = state;
             return false;
         }
