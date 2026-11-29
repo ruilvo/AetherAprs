@@ -8,11 +8,11 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 
+using AetherAprs.Data;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Diagnostics;
 
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.Services.Packets;
@@ -134,9 +134,8 @@ internal sealed class PacketIngestPipeline : IPacketIngestPipeline
         if (!await TryStorePacketAsync(portId, packet).ConfigureAwait(false))
         {
             // Consumers read the database to render, so publishing an unstored
-            // packet would make the UI and the store diverge permanently
-            //. Drop it loudly instead.
-            RecordDroppedPacket(portId, packet, "Packet could not be persisted.");
+            // packet would make the UI and the store diverge permanently.
+            // TryStorePacketAsync already recorded why the packet was dropped.
             return;
         }
 
@@ -161,71 +160,44 @@ internal sealed class PacketIngestPipeline : IPacketIngestPipeline
     }
 
     /// <summary>
-    /// Persists an inbound packet, retrying transient SQLite contention a bounded
-    /// number of times. Returns <see langword="false"/> when the packet must not be
-    /// published because it could not be stored.
+    /// Persists an inbound packet. Storage contention is retried by the serialized
+    /// writer, so this consumer only decides whether the packet may be published:
+    /// returns <see langword="false"/> (after recording the drop) when it was not
+    /// stored.
     /// </summary>
     private async Task<bool> TryStorePacketAsync(Guid portId, AprsPacket packet)
     {
-        for (int attempt = 1; attempt <= Options.StoreAttemptLimit; attempt++)
-        {
-            try
-            {
-                await _packetStorageService
-                    .StorePacketAsync(packet, portId, isOutbound: false, _disposalCts.Token)
-                    .ConfigureAwait(false);
-                return true;
-            }
-            catch (OperationCanceledException) when (_disposalCts.IsCancellationRequested)
-            {
-                // Expected during disposal; nothing to publish.
-                return false;
-            }
-            catch (SqliteException exception) when (
-                attempt < Options.StoreAttemptLimit && IsTransientSqliteFailure(exception))
-            {
-                _logger.LogWarning(
-                    exception,
-                    "Transient SQLite failure storing packet from {Source} on port {PortId} (attempt {Attempt}/{Limit}); retrying.",
-                    packet.Source,
-                    portId,
-                    attempt,
-                    Options.StoreAttemptLimit);
-
-                if (!await DelayBeforeRetryAsync(attempt).ConfigureAwait(false))
-                {
-                    return false;
-                }
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "Failed to store packet from {Source} on port {PortId}; the packet was not published.",
-                    packet.Source,
-                    portId);
-                return false;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsTransientSqliteFailure(SqliteException exception) =>
-        // SQLITE_BUSY (5) and SQLITE_LOCKED (6) are the two contention codes that
-        // clear on their own; anything else is a programming or storage fault.
-        exception.SqliteErrorCode is 5 or 6;
-
-    private async Task<bool> DelayBeforeRetryAsync(int attempt)
-    {
         try
         {
-            TimeSpan delay = TimeSpan.FromTicks(Options.StoreRetryDelay.Ticks * attempt);
-            await Task.Delay(delay, _disposalCts.Token).ConfigureAwait(false);
+            await _packetStorageService
+                .StorePacketAsync(packet, portId, isOutbound: false, _disposalCts.Token)
+                .ConfigureAwait(false);
             return true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_disposalCts.IsCancellationRequested)
         {
+            // Expected during disposal; nothing to publish.
+            return false;
+        }
+        catch (SqliteWriteQueueFullException)
+        {
+            RecordDroppedPacket(
+                portId,
+                packet,
+                "The storage write queue is full; the packet was not stored.");
+            return false;
+        }
+        catch (Exception exception)
+        {
+            RecordDroppedPacket(
+                portId,
+                packet,
+                "Packet could not be persisted.");
+            _logger.LogError(
+                exception,
+                "Failed to store packet from {Source} on port {PortId}; the packet was not published.",
+                packet.Source,
+                portId);
             return false;
         }
     }
@@ -258,8 +230,6 @@ internal sealed class PacketIngestPipeline : IPacketIngestPipeline
     private static PacketIngestOptions Validate(PacketIngestOptions options)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.QueueCapacity, 1, nameof(options.QueueCapacity));
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.StoreAttemptLimit, 1, nameof(options.StoreAttemptLimit));
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.StoreRetryDelay, TimeSpan.Zero, nameof(options.StoreRetryDelay));
         return options;
     }
 

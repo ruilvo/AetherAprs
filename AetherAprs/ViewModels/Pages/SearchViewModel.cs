@@ -8,7 +8,6 @@ using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AetherAprs.Data.Entities;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Localization;
 using AetherAprs.Models.Aprs;
@@ -152,7 +151,7 @@ public sealed partial class SearchViewModel(
                 IsLoading = true;
             }
 
-            IReadOnlyList<PacketRecord> packets = await _packetQueryService.SearchStationsAsync(trimmed, limit: 100, cancellationToken: token);
+            IReadOnlyList<StationSearchHit> results = await _packetQueryService.SearchStationsAsync(trimmed, limit: 100, cancellationToken: token);
 
             // A search that was superseded while it was running must not touch the
             // collection: the newer search owns it now.
@@ -162,9 +161,9 @@ public sealed partial class SearchViewModel(
             }
 
             Results.Clear();
-            foreach (PacketRecord packet in packets)
+            foreach (StationSearchHit hit in results)
             {
-                Results.Add(CreateResultItem(packet));
+                Results.Add(CreateResultItem(hit));
             }
 
             HasResults = Results.Count > 0;
@@ -203,21 +202,21 @@ public sealed partial class SearchViewModel(
         IsLoading = false;
     }
 
-    private static SearchResultItem CreateResultItem(PacketRecord packet)
+    private static SearchResultItem CreateResultItem(StationSearchHit hit)
     {
-        string source = AprsSsidExtensions.FormatCallsign(packet.SourceBase, packet.SourceSsid);
+        string source = AprsSsidExtensions.FormatCallsign(hit.SourceBase, hit.SourceSsid);
 
         // An object result is identified by the object's own name, not by the
         // station that last reported it: the same object is reported by different
         // stations over time, and its report history belongs to the object.
-        if (packet.Object != null)
+        if (hit.ObjectName is { } objectName)
         {
             return new SearchResultItem(
-                packet.Object.Name,
+                objectName,
                 Strings.Get("SearchObjectKind"),
                 source,
                 Strings.Format("SearchObjectReportedBy", source),
-                packet.Object.Name);
+                objectName);
         }
 
         return new SearchResultItem(

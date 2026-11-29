@@ -551,7 +551,10 @@ public sealed class MessageService : IMessageService, IDisposable
         {
             Peer = peer,
             Text = message.Text,
-            Timestamp = message.Timestamp ?? _timeProvider.GetUtcNow(),
+            // Stamp the local receipt instant, the same value the packet row stores
+            // and LoadMessagesAsync reads back. Using the protocol timestamp here made
+            // a thread reorder itself after a restart.
+            Timestamp = _timeProvider.GetUtcNow(),
             IsOutbound = false,
             MessageNumber = message.MessageNumber,
             PortId = portId

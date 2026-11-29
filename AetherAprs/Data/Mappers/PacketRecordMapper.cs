@@ -110,7 +110,9 @@ internal static class PacketRecordMapper
                     Speed = pos.Speed,
                     SymbolTable = pos.Symbol.Table,
                     SymbolCode = pos.Symbol.Code,
-                    Comment = pos.Comment
+                    Comment = pos.Comment,
+                    Format = pos.Format,
+                    Precision = pos.Precision
                 };
                 break;
 
@@ -185,7 +187,8 @@ internal static class PacketRecordMapper
                     Speed = obj.Speed,
                     SymbolTable = obj.Symbol.Table,
                     SymbolCode = obj.Symbol.Code,
-                    Comment = obj.Comment
+                    Comment = obj.Comment,
+                    Precision = obj.Precision
                 };
                 break;
 
@@ -200,7 +203,8 @@ internal static class PacketRecordMapper
                     Speed = item.Speed,
                     SymbolTable = item.Symbol.Table,
                     SymbolCode = item.Symbol.Code,
-                    Comment = item.Comment
+                    Comment = item.Comment,
+                    Precision = item.Precision
                 };
                 break;
 
@@ -249,6 +253,8 @@ internal static class PacketRecordMapper
                             record.Position.SymbolCode
                         ),
                         Comment = record.Position.Comment,
+                        Format = record.Position.Format ?? PositionFormat.Uncompressed,
+                        Precision = record.Position.Precision ?? 0,
                         Raw = record.RawInfo,
                         Timestamp = timestamp
                     },
@@ -330,6 +336,7 @@ internal static class PacketRecordMapper
                             record.Object.SymbolCode
                         ),
                         Comment = record.Object.Comment,
+                        Precision = record.Object.Precision ?? 0,
                         Raw = record.RawInfo,
                         Timestamp = timestamp
                     },
@@ -350,6 +357,7 @@ internal static class PacketRecordMapper
                             record.Item.SymbolCode
                         ),
                         Comment = record.Item.Comment,
+                        Precision = record.Item.Precision ?? 0,
                         Raw = record.RawInfo,
                         Timestamp = timestamp
                     },
@@ -377,11 +385,15 @@ internal static class PacketRecordMapper
             };
 
             // Restore the raw frame/path metadata (present on RF/IS receive paths)
-            // via a with-expression so the concrete packet type is preserved.
+            // via a with-expression so the concrete packet type is preserved. The
+            // receipt instant is separate from the protocol timestamp the branches
+            // above restored from the packet body.
             return packet with
             {
+                Path = PathHelper.ParseRawPath(record.RawPath),
                 RawFrameHex = record.RawFrameHex,
-                RawPath = record.RawPath
+                RawPath = record.RawPath,
+                ReceivedAt = new DateTimeOffset(DateTime.SpecifyKind(record.Timestamp, DateTimeKind.Utc))
             };
         }
         catch (Exception ex)

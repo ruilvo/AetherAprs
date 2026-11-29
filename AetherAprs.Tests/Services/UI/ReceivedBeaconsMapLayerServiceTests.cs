@@ -59,7 +59,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         _storageService.PacketStored += Raise.Event();
 
         _queryService.DidNotReceiveWithAnyArgs()
-            .GetMostRecentPositionPacketsAsync(default, TestContext.Current.CancellationToken);
+            .GetMostRecentPositionPacketsAsync(cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -93,10 +93,10 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         CancellationToken observedToken = default;
         _filterService.GetVisiblePortIds().Returns([]);
         _queryService
-            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                observedToken = call.ArgAt<CancellationToken>(1);
+                observedToken = call.ArgAt<CancellationToken>(2);
                 return firstQuery.Task;
             });
 
@@ -116,7 +116,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         // Release the query so the loop can start the replacement; disposal must stay
         // a clean stop for the pending run.
         firstQuery.SetResult(new Dictionary<string, PacketRecord>());
-        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(
                 new Dictionary<string, PacketRecord>()));
         service.Dispose();
@@ -130,10 +130,10 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         CancellationToken observedToken = default;
         _filterService.GetVisiblePortIds().Returns([]);
         _queryService
-            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                observedToken = call.ArgAt<CancellationToken>(1);
+                observedToken = call.ArgAt<CancellationToken>(2);
                 return pending.Task;
             });
 
@@ -158,10 +158,10 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         List<CancellationToken> tokens = [];
         _filterService.GetVisiblePortIds().Returns([]);
         _queryService
-            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                CancellationToken token = call.ArgAt<CancellationToken>(1);
+                CancellationToken token = call.ArgAt<CancellationToken>(2);
                 tokens.Add(token);
                 calls++;
                 return calls == 1
@@ -216,7 +216,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
             ["K0BBB"] = PositionRecord("K0BBB", portId),
             ["K0CCC"] = PositionRecord("K0CCC", portId),
         };
-        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(positions));
 
         ReceivedBeaconsMapLayerService service = CreateService();
@@ -259,7 +259,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
             ["N0CALL"] = PositionRecord("N0CALL", portId),
             ["K0AAA"] = PositionRecord("K0AAA", portId),
         };
-        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(positions));
 
         ReceivedBeaconsMapLayerService service = CreateService();
@@ -323,15 +323,15 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
 
     private ReceivedBeaconsMapLayerService CreateService()
     {
-        _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
-        _queryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
-        _queryService.GetPositionTrailPacketsAsync(
+        _queryService.GetPositionTrailPointsAsync(
                 Arg.Any<DateTimeOffset?>(),
                 Arg.Any<int>(),
                 Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
+            .Returns(Task.FromResult<IReadOnlyList<PositionTrailPoint>>([]));
         return new ReceivedBeaconsMapLayerService(
             Substitute.For<IPortService>(),
             _queryService,

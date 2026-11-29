@@ -116,8 +116,20 @@ public sealed class DatabaseMaintenanceWorker : IDatabaseMaintenanceWorker, IDis
 
         try
         {
-            await _storage.CleanupOldPacketsAsync(cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation("Packet retention maintenance completed.");
+            PacketRetentionResult result = await _storage.CleanupOldPacketsAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Succeeded)
+            {
+                _logger.LogInformation(
+                    "Packet retention maintenance completed; {Removed} records removed.",
+                    result.RemovedPackets);
+            }
+            else
+            {
+                // A failed sweep is retried on the next interval; it must not end the loop.
+                _logger.LogError(
+                    result.Error,
+                    "Packet retention maintenance did not complete; it will be retried on the next interval.");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

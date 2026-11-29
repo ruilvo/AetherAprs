@@ -260,7 +260,7 @@ public sealed class StorageHealthMonitorTests
             DateTimeOffset? nextRetryTime, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
-        public Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(PacketRetentionResult.NothingRemoved);
     }
 }

@@ -77,9 +77,9 @@ public class PacketsViewModelTests : TestFixtureBase
             });
 
         // Object/item queries return empty by default; individual tests seed these.
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
-        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
     }
 
@@ -327,7 +327,7 @@ public class PacketsViewModelTests : TestFixtureBase
             }
         });
 
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
             [
                 new PacketRecord
@@ -351,7 +351,7 @@ public class PacketsViewModelTests : TestFixtureBase
                 }
             ]));
 
-        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
             [
                 new PacketRecord
@@ -407,7 +407,7 @@ public class PacketsViewModelTests : TestFixtureBase
             }
         });
 
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
             [
                 new PacketRecord

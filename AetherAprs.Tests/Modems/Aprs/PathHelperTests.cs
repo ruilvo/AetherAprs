@@ -191,4 +191,30 @@ public class PathHelperTests
         string formatted = PathHelper.FormatPath(parsed);
         Assert.Equal(original, formatted);
     }
+
+    [Fact]
+    public void ParseRawPath_ExtractsTheDigipeatersAfterTheDestination()
+    {
+        IReadOnlyList<Callsign> path = PathHelper.ParseRawPath("N0CALL>APRS,WIDE1-1,WIDE2-1");
+
+        Assert.Equal(2, path.Count);
+        Assert.Equal("WIDE1", path[0].Base);
+        Assert.Equal("WIDE2", path[1].Base);
+    }
+
+    [Fact]
+    public void ParseRawPath_WithoutDigipeaters_ReturnsEmptyList()
+    {
+        Assert.Empty(PathHelper.ParseRawPath("N0CALL>APRS"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("N0CALL")]
+    [InlineData("N0CALL>APRS,BAD!CALL")]
+    public void ParseRawPath_WhenTheTextIsUnusable_ReturnsEmptyList(string? rawPath)
+    {
+        Assert.Empty(PathHelper.ParseRawPath(rawPath));
+    }
 }

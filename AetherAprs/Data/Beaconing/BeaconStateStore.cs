@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,10 +20,17 @@ namespace AetherAprs.Data.Beaconing;
 /// <summary>Durable beacon configuration and mode behind the serialized runtime writer.</summary>
 internal sealed class BeaconStateStore(SqliteRuntimeWriter writer, SqliteRuntimeReader reader) : IBeaconStateStore
 {
-    public Task<BeaconStateSnapshot> LoadAsync(CancellationToken cancellationToken = default) =>
-        reader.QueryAsync<BeaconStateSnapshot>(async (context, token) =>
+    public async Task<BeaconStateSnapshot> LoadAsync(CancellationToken cancellationToken = default)
+    {
+        HashSet<DynamicBeaconMode> present = [];
+        BeaconStateSnapshot snapshot = await reader.QueryAsync(async (context, token) =>
         {
             System.Collections.Generic.List<BeaconConfigRecord> records = await context.BeaconConfigs.AsNoTracking().ToListAsync(token).ConfigureAwait(false);
+            foreach (BeaconConfigRecord record in records)
+            {
+                present.Add(record.Mode);
+            }
+
             BeaconingStateRecord? state = await context.BeaconingState.AsNoTracking()
                 .FirstOrDefaultAsync(token).ConfigureAwait(false);
 
@@ -31,6 +39,36 @@ internal sealed class BeaconStateStore(SqliteRuntimeWriter writer, SqliteRuntime
                 Find(records, DynamicBeaconMode.Drive),
                 Find(records, DynamicBeaconMode.Custom),
                 state?.ActiveMode ?? DynamicBeaconMode.Walk);
+        }, cancellationToken).ConfigureAwait(false);
+
+        // A missing row used to be filled from the compiled preset in memory only, so
+        // the displayed configuration and the database disagreed until the operator
+        // happened to save that mode. Persist the preset now instead.
+        if (present.Count < Enum.GetValues<DynamicBeaconMode>().Length)
+        {
+            await SeedPresetsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>Stores the compiled preset for every mode that has no row yet.</summary>
+    private Task SeedPresetsAsync(CancellationToken cancellationToken) =>
+        writer.EnqueueAsync("beacon.seed-presets", async (context, token) =>
+        {
+            System.Collections.Generic.List<BeaconConfigRecord> records = await context.BeaconConfigs
+                .AsNoTracking().ToListAsync(token).ConfigureAwait(false);
+            HashSet<DynamicBeaconMode> present = [.. records.Select(record => record.Mode)];
+            foreach (DynamicBeaconMode mode in Enum.GetValues<DynamicBeaconMode>())
+            {
+                if (!present.Contains(mode))
+                {
+                    context.BeaconConfigs.Add(BeaconConfigMapper.ToRecord(CreatePreset(mode)));
+                }
+            }
+
+            await context.SaveChangesAsync(token).ConfigureAwait(false);
+            return true;
         }, cancellationToken);
 
     public Task<BeaconStateSnapshot> SaveConfigurationAsync(
@@ -92,16 +130,15 @@ internal sealed class BeaconStateStore(SqliteRuntimeWriter writer, SqliteRuntime
     private static BeaconConfig Find(System.Collections.Generic.List<BeaconConfigRecord> records, DynamicBeaconMode mode)
     {
         BeaconConfigRecord? record = records.FirstOrDefault(candidate => candidate.Mode == mode);
-        if (record is not null)
-        {
-            return BeaconConfigMapper.ToConfig(record);
-        }
-
-        return mode switch
-        {
-            DynamicBeaconMode.Walk => BeaconConfig.CreateWalkPreset(),
-            DynamicBeaconMode.Drive => BeaconConfig.CreateDrivePreset(),
-            _ => BeaconConfig.CreateCustomPreset()
-        };
+        return record is not null
+            ? BeaconConfigMapper.ToConfig(record)
+            : CreatePreset(mode);
     }
+
+    private static BeaconConfig CreatePreset(DynamicBeaconMode mode) => mode switch
+    {
+        DynamicBeaconMode.Walk => BeaconConfig.CreateWalkPreset(),
+        DynamicBeaconMode.Drive => BeaconConfig.CreateDrivePreset(),
+        _ => BeaconConfig.CreateCustomPreset()
+    };
 }

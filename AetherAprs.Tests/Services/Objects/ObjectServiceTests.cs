@@ -116,7 +116,7 @@ public sealed class ObjectServiceTests
             isOutbound: true);
 
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
-        query.GetMostRecentObjectsAsync(Arg.Any<int>(), TestContext.Current.CancellationToken)
+        query.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), TestContext.Current.CancellationToken)
             .Returns([record]);
 
         ObjectService service = CreateObjectService(portService, storage, query);
@@ -143,7 +143,7 @@ public sealed class ObjectServiceTests
     public async Task KillAsync_UnknownName_Throws()
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
-        query.GetMostRecentObjectsAsync(Arg.Any<int>(), TestContext.Current.CancellationToken)
+        query.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), TestContext.Current.CancellationToken)
             .Returns([]);
 
         ObjectService service = CreateObjectService(
@@ -174,7 +174,7 @@ public sealed class ObjectServiceTests
             isOutbound: false);
 
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
-        query.GetMostRecentObjectsAsync(Arg.Any<int>(), TestContext.Current.CancellationToken)
+        query.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), TestContext.Current.CancellationToken)
             .Returns([record]);
 
         ObjectService service = CreateObjectService(

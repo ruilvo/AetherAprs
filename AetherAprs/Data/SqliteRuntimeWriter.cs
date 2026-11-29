@@ -119,6 +119,43 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
         return Task.FromException<T>(new SqliteWriteQueueFullException());
     }
 
+    /// <summary>
+    /// Admits one write without waiting for it. For callers that cannot block and
+    /// whose result is an optimisation (the persistent map tile cache). Returns
+    /// <see langword="false"/> when the queue is full or closed, in which case the
+    /// work never runs; a failure after admission is reported to
+    /// <paramref name="onFailure"/> instead of ending the writer.
+    /// </summary>
+    internal bool TryPost(
+        string operation,
+        Func<AppDbContext, CancellationToken, Task> execute,
+        Action<Exception>? onFailure = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operation);
+        ArgumentNullException.ThrowIfNull(execute);
+
+        lock (_gate)
+        {
+            if (_stop is not null)
+            {
+                Count(_rejections);
+                return false;
+            }
+
+            PostCommand command = new(operation, execute, onFailure);
+            if (_commands.Writer.TryWrite(command))
+            {
+                _worker ??= Task.Run(ProcessAsync, CancellationToken.None);
+                return true;
+            }
+
+            command.Dispose();
+        }
+
+        Count(_rejections);
+        return false;
+    }
+
     /// <summary>Closes admission and drains admitted commands. May be called repeatedly.</summary>
     internal Task StopAsync()
     {
@@ -250,6 +287,37 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
     private interface IWriteCommand : IDisposable
     {
         Task RunAsync(SqliteRuntimeWriter writer);
+    }
+
+    /// <summary>
+    /// A write nobody awaits. It still runs inside the writer's transaction, so the
+    /// single-writer invariant holds; only the caller's wait was removed.
+    /// </summary>
+    private sealed class PostCommand(
+        string operation,
+        Func<AppDbContext, CancellationToken, Task> execute,
+        Action<Exception>? onFailure) : IWriteCommand
+    {
+        public async Task RunAsync(SqliteRuntimeWriter writer)
+        {
+            try
+            {
+                await writer.ExecuteAsync(operation, async (context, token) =>
+                {
+                    await execute(context, token).ConfigureAwait(false);
+                    return true;
+                }, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                Count(writer._failures);
+                onFailure?.Invoke(exception);
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class WriteCommand<T> : IWriteCommand

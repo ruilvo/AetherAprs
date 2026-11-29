@@ -110,12 +110,6 @@ public sealed class PacketIngestPipelineTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             CreatePipeline(new GatedPacketStorage(), new PacketIngestOptions { QueueCapacity = 0 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            CreatePipeline(new GatedPacketStorage(), new PacketIngestOptions { StoreAttemptLimit = 0 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            CreatePipeline(
-                new GatedPacketStorage(),
-                new PacketIngestOptions { StoreRetryDelay = TimeSpan.FromSeconds(-1) }));
     }
 
     [Fact]
@@ -237,7 +231,7 @@ public sealed class PacketIngestPipelineTests
             DateTimeOffset? nextRetryTime,
             CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(PacketRetentionResult.NothingRemoved);
     }
 }

@@ -294,11 +294,10 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             _ownCallsign = ownCallsign;
 
             IReadOnlyDictionary<string, PacketRecord> allPositionPackets = await _packetQueryService
-                .GetMostRecentPositionPacketsAsync(cancellationToken: cancellationToken);
+                .GetMostRecentPositionPacketsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             IEnumerable<PacketRecord> filteredPackets = allPositionPackets.Values
-                .Where(r => !cutoffTime.HasValue || new DateTimeOffset(r.Timestamp, TimeSpan.Zero) >= cutoffTime.Value)
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
             List<BeaconMarker> markers = [];
@@ -316,9 +315,8 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
             // Render live objects and items as named markers (killed reports are hidden).
             IEnumerable<PacketRecord> liveObjects = (await _packetQueryService
-                    .GetMostRecentObjectsAsync(cancellationToken: cancellationToken))
+                    .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken))
                 .Where(r => r.Object is { IsLive: true })
-                .Where(r => !cutoffTime.HasValue || new DateTimeOffset(r.Timestamp, TimeSpan.Zero) >= cutoffTime.Value)
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
             foreach (PacketRecord? record in liveObjects)
@@ -335,9 +333,8 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             }
 
             IEnumerable<PacketRecord> liveItems = (await _packetQueryService
-                    .GetMostRecentItemsAsync(cancellationToken: cancellationToken))
+                    .GetMostRecentItemsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken))
                 .Where(r => r.Item is { IsLive: true })
-                .Where(r => !cutoffTime.HasValue || new DateTimeOffset(r.Timestamp, TimeSpan.Zero) >= cutoffTime.Value)
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
             foreach (PacketRecord? record in liveItems)
@@ -353,29 +350,30 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
                     item.Name));
             }
 
-            // Bulk fetch all position trail packets once, then group by source client-side.
+            // Bulk fetch all position trail points once, then group by source client-side.
             // Note: trails intentionally NOT filtered by port (preserves existing behavior
             // where a station's trail includes packets heard on any port).
-            IReadOnlyList<PacketRecord> allTrailPackets = await _packetQueryService
-                .GetPositionTrailPacketsAsync(cutoffTime, cancellationToken: cancellationToken);
+            IReadOnlyList<PositionTrailPoint> allTrailPoints = await _packetQueryService
+                .GetPositionTrailPointsAsync(cutoffTime, cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
-            List<List<PacketRecord>> trailsBySource = [.. allTrailPackets
-                .GroupBy(r => (r.SourceBase, r.SourceSsid))
-                .Select(g => g
-                    .OrderBy(r => r.Timestamp)
+            List<List<PositionTrailPoint>> trailsBySource = [.. allTrailPoints
+                .GroupBy(point => (point.SourceBase, point.SourceSsid))
+                .Select(group => group
+                    .OrderBy(point => point.ReceivedAt)
+                    .ThenBy(point => point.Id)
                     .TakeLast(MaxTrailPointsPerStation)
                     .ToList())
                 .Where(trail => trail.Count > 1)];
 
             Dictionary<string, GeometryFeature> trailFeatures = [];
 
-            foreach (List<PacketRecord> trailPositions in trailsBySource)
+            foreach (List<PositionTrailPoint> trailPositions in trailsBySource)
             {
                 GeometryFeature? trailFeature = CreateTrailFeature(trailPositions);
                 if (trailFeature != null)
                 {
-                    PacketRecord latest = trailPositions[^1];
+                    PositionTrailPoint latest = trailPositions[^1];
                     trailFeatures[AprsSsidExtensions.FormatCallsign(latest.SourceBase, latest.SourceSsid)] = trailFeature;
                 }
             }
@@ -406,26 +404,22 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         }
     }
 
-    private static GeometryFeature? CreateTrailFeature(List<PacketRecord> trail)
+    private static GeometryFeature? CreateTrailFeature(List<PositionTrailPoint> trail)
     {
         if (trail.Count < 2)
         {
             return null;
         }
 
-        List<PacketRecord> recentTrail = [];
+        List<PositionTrailPoint> recentTrail = [];
         for (int index = trail.Count - 1; index >= 0; index--)
         {
-            PacketRecord packet = trail[index];
-            if (packet.Position is null)
-            {
-                continue;
-            }
+            PositionTrailPoint point = trail[index];
 
             if (recentTrail.Count > 0)
             {
-                Geo.Coordinate previous = recentTrail[^1].Position!.Location;
-                Geo.Coordinate current = packet.Position.Location;
+                Geo.Coordinate previous = recentTrail[^1].Location;
+                Geo.Coordinate current = point.Location;
                 if (GetDistanceMeters(previous.Latitude, previous.Longitude, current.Latitude, current.Longitude)
                     > MaxTrailJumpMeters)
                 {
@@ -433,16 +427,16 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
                 }
             }
 
-            recentTrail.Add(packet);
+            recentTrail.Add(point);
         }
 
         recentTrail.Reverse();
         Coordinate[] coordinates = [.. recentTrail
-            .Select(p =>
+            .Select(point =>
             {
                 (double x, double y) = SphericalMercator.FromLonLat(
-                    p.Position!.Location.Longitude,
-                    p.Position.Location.Latitude);
+                    point.Location.Longitude,
+                    point.Location.Latitude);
                 return new Coordinate(x, y);
             })];
 

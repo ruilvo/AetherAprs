@@ -31,7 +31,18 @@ public abstract record AprsPacket
     /// <summary>
     /// Gets the timestamp, if available from the packet.
     /// </summary>
+    /// <remarks>
+    /// This is the instant the packet itself reports (protocol time). When a
+    /// packet was read back from history and the two differ, <see cref="ReceivedAt"/>
+    /// carries the local receipt instant instead.
+    /// </remarks>
     public DateTimeOffset? Timestamp { get; init; }
+
+    /// <summary>
+    /// Gets the instant the application received or transmitted the packet, when
+    /// that is known and different from the reported <see cref="Timestamp"/>.
+    /// </summary>
+    public DateTimeOffset? ReceivedAt { get; init; }
 
     /// <summary>
     /// Gets the raw APRS info field as a string.

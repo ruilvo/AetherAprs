@@ -4,6 +4,8 @@
 
 using System;
 
+using AetherAprs.Configuration;
+
 namespace AetherAprs.Data.Entities;
 
 /// <summary>
@@ -68,18 +70,21 @@ public sealed class KissSettingsRecord
 
 public sealed class AfskSettingsRecord
 {
+    // The defaults mirror AfskSettings so a row written by anything other than the
+    // mapper (a hand edit, a future migration, a new caller) still yields a usable
+    // modem instead of a zeroed slot time.
     /// <summary>
     /// PTT mode discriminator: 0 = VOX (radio keys itself), 1 = speaker-mic.
     /// </summary>
-    public int PttMode { get; set; }
+    public int PttMode { get; set; } = (int)AfskSettings.DefaultPttMode;
 
-    public int TxDelayMs { get; set; }
+    public int TxDelayMs { get; set; } = AfskSettings.DefaultTxDelayMs;
 
-    public int TxTailMs { get; set; }
+    public int TxTailMs { get; set; } = AfskSettings.DefaultTxTailMs;
 
-    public int SlotTimeMs { get; set; }
+    public int SlotTimeMs { get; set; } = AfskSettings.DefaultSlotTimeMs;
 
-    public int Persist { get; set; }
+    public int Persist { get; set; } = AfskSettings.DefaultPersist;
 }
 
 public sealed class TcpKissTransportRecord

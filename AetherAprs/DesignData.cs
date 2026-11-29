@@ -211,7 +211,7 @@ public static class DesignData
                 Location = new Geo.Coordinate(38.7223, -9.1393),
                 Altitude = 100,
                 Accuracy = 10,
-                Timestamp = DateTimeOffset.Now
+                Timestamp = DateTimeOffset.UtcNow
             });
     }
 

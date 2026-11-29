@@ -7,10 +7,12 @@ using System.Linq;
 
 using AetherAprs.Configuration;
 using AetherAprs.Data;
+using AetherAprs.Data.Entities;
 using AetherAprs.Data.Mappers;
 using AetherAprs.Tests.Helpers;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using Xunit;
 
@@ -158,5 +160,90 @@ public sealed class PortRecordMapperTests
         Assert.Equal(serviceUuid, ble.ServiceUuid);
         Assert.Equal(rxUuid, ble.RxCharacteristicUuid);
         Assert.Equal(txUuid, ble.TxCharacteristicUuid);
+    }
+
+    [Fact]
+    public void ToConfig_WithAnUnknownType_LoadsNoSettingsAndReportsTheReason()
+    {
+        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Future", Type = "carrier-pigeon" };
+        RecordingLogger<PortRecordMapperTests> logger = new();
+
+        PortConfig loaded = PortRecordMapper.ToConfig(record, logger);
+
+        Assert.Null(loaded.TypeSettings);
+        Assert.Contains(logger.Entries, entry =>
+            entry.Level == LogLevel.Warning && entry.Message.Contains("carrier-pigeon", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ToConfig_WhenAfskSettingsAreMissing_UsesTheDomainDefaults()
+    {
+        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Radio", Type = "afsk", Afsk = null };
+
+        PortConfig loaded = PortRecordMapper.ToConfig(record);
+
+        AfskSettings afsk = Assert.IsType<AfskSettings>(loaded.TypeSettings);
+        Assert.Equal(AfskSettings.DefaultPttMode, afsk.PttMode);
+        Assert.Equal(AfskSettings.DefaultTxDelayMs, afsk.TxDelayMs);
+        Assert.Equal(AfskSettings.DefaultTxTailMs, afsk.TxTailMs);
+        Assert.Equal(AfskSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
+        Assert.Equal(AfskSettings.DefaultPersist, afsk.Persist);
+    }
+
+    [Fact]
+    public void ToConfig_WhenAfskValuesAreOutOfRange_ClampsToTheDefaults()
+    {
+        PortRecord record = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "Radio",
+            Type = "afsk",
+            Afsk = new AfskSettingsRecord
+            {
+                PttMode = 99,
+                TxDelayMs = -5,
+                TxTailMs = 10,
+                SlotTimeMs = -1,
+                Persist = 999
+            }
+        };
+
+        PortConfig loaded = PortRecordMapper.ToConfig(record);
+
+        AfskSettings afsk = Assert.IsType<AfskSettings>(loaded.TypeSettings);
+        Assert.Equal(AfskSettings.DefaultPttMode, afsk.PttMode);
+        Assert.Equal(AfskSettings.DefaultTxDelayMs, afsk.TxDelayMs);
+        Assert.Equal(10, afsk.TxTailMs);
+        Assert.Equal(AfskSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
+        Assert.Equal(AfskSettings.DefaultPersist, afsk.Persist);
+    }
+
+    [Fact]
+    public void ToConfig_WhenTheKissTransportIsUnknown_KeepsTheKissShape()
+    {
+        PortRecord record = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "TNC",
+            Type = "kiss",
+            Kiss = new KissSettingsRecord { Transport = "carrier-pigeon" }
+        };
+
+        PortConfig loaded = PortRecordMapper.ToConfig(record);
+
+        KissSettings kiss = Assert.IsType<KissSettings>(loaded.TypeSettings);
+        Assert.Null(kiss.Transport);
+    }
+
+    [Fact]
+    public void NewAfskSettingsRecord_DefaultsMatchTheDomain()
+    {
+        AfskSettingsRecord record = new();
+
+        Assert.Equal((int)AfskSettings.DefaultPttMode, record.PttMode);
+        Assert.Equal(AfskSettings.DefaultTxDelayMs, record.TxDelayMs);
+        Assert.Equal(AfskSettings.DefaultTxTailMs, record.TxTailMs);
+        Assert.Equal(AfskSettings.DefaultSlotTimeMs, record.SlotTimeMs);
+        Assert.Equal(AfskSettings.DefaultPersist, record.Persist);
     }
 }

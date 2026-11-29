@@ -21,12 +21,13 @@ namespace AetherAprs.Data.MapTiles;
 /// Persistent map tile cache backed by the application database.
 /// </summary>
 /// <remarks>
-/// BruTile's cache contract is synchronous, so the members below block on the
-/// runtime writer and reader. That is acceptable because BruTile calls the cache
-/// from its own tile-fetch thread, never from the UI thread, and each call is one
-/// indexed row operation. A cache miss is normal: losing the whole table only
-/// costs a re-download, so every failure is reported as a miss instead of
-/// surfacing as a map error.
+/// BruTile's cache contract is synchronous, and it calls the cache once per fetched
+/// tile. Writes are therefore admitted with <see cref="SqliteRuntimeWriter.TryPost"/>
+/// and never block the tile-fetch thread: a pan or zoom burst used to occupy a
+/// thread-pool thread per tile while the single writer caught up. Reads still block
+/// on the runtime reader, but they run against WAL snapshots and hold no writer lock.
+/// A cache miss is normal: losing the whole table only costs a re-download, so every
+/// failure is reported as a miss instead of surfacing as a map error.
 /// </remarks>
 internal sealed class DatabaseTileCache(
     SqliteRuntimeWriter writer,
@@ -53,37 +54,40 @@ internal sealed class DatabaseTileCache(
     {
         ArgumentNullException.ThrowIfNull(tile);
 
-        try
+        DateTime updatedAt = DateTime.UtcNow;
+        bool admitted = writer.TryPost("maptile.add", async (context, token) =>
         {
-            writer.EnqueueAsync("maptile.add", async (context, token) =>
+            MapTileRecord? record = await context.MapTiles
+                .FindAsync([index.Level, index.Col, index.Row], token).ConfigureAwait(false);
+            if (record is null)
             {
-                MapTileRecord? record = await context.MapTiles
-                    .FindAsync([index.Level, index.Col, index.Row], token).ConfigureAwait(false);
-                if (record is null)
+                context.MapTiles.Add(new MapTileRecord
                 {
-                    context.MapTiles.Add(new MapTileRecord
-                    {
-                        ZoomLevel = index.Level,
-                        TileColumn = index.Col,
-                        TileRow = index.Row,
-                        Data = tile,
-                        UpdatedAt = DateTime.UtcNow
-                    });
-                }
-                else
-                {
-                    record.Data = tile;
-                    record.UpdatedAt = DateTime.UtcNow;
-                }
+                    ZoomLevel = index.Level,
+                    TileColumn = index.Col,
+                    TileRow = index.Row,
+                    Data = tile,
+                    UpdatedAt = updatedAt
+                });
+            }
+            else
+            {
+                record.Data = tile;
+                record.UpdatedAt = updatedAt;
+            }
 
-                await context.SaveChangesAsync(token).ConfigureAwait(false);
-                return true;
-            }, CancellationToken.None).GetAwaiter().GetResult();
-        }
-        catch (Exception exception)
+            await context.SaveChangesAsync(token).ConfigureAwait(false);
+        }, exception => logger.LogDebug(
+            exception, "Could not cache map tile {Level}/{Column}/{Row}.", index.Level, index.Col, index.Row));
+
+        if (!admitted)
         {
-            // A cache write is an optimisation. Failing it must not break rendering.
-            logger.LogDebug(exception, "Could not cache map tile {Level}/{Column}/{Row}.", index.Level, index.Col, index.Row);
+            // A rejected tile is simply fetched again later; it must not break rendering.
+            logger.LogDebug(
+                "Map tile cache queue is full; tile {Level}/{Column}/{Row} was not stored.",
+                index.Level,
+                index.Col,
+                index.Row);
             return;
         }
 
@@ -116,19 +120,21 @@ internal sealed class DatabaseTileCache(
     /// <inheritdoc />
     public void Remove(TileIndex index)
     {
-        try
+        bool admitted = writer.TryPost("maptile.remove", (context, token) =>
+            context.MapTiles
+                .Where(tile => tile.ZoomLevel == index.Level
+                    && tile.TileColumn == index.Col
+                    && tile.TileRow == index.Row)
+                .ExecuteDeleteAsync(token), exception => logger.LogDebug(
+                    exception, "Could not evict cached map tile {Level}/{Column}/{Row}.", index.Level, index.Col, index.Row));
+
+        if (!admitted)
         {
-            writer.EnqueueAsync("maptile.remove", (context, token) =>
-                context.MapTiles
-                    .Where(tile => tile.ZoomLevel == index.Level
-                        && tile.TileColumn == index.Col
-                        && tile.TileRow == index.Row)
-                    .ExecuteDeleteAsync(token), CancellationToken.None)
-                .GetAwaiter().GetResult();
-        }
-        catch (Exception exception)
-        {
-            logger.LogDebug(exception, "Could not evict cached map tile {Level}/{Column}/{Row}.", index.Level, index.Col, index.Row);
+            logger.LogDebug(
+                "Map tile cache queue is full; tile {Level}/{Column}/{Row} was not evicted.",
+                index.Level,
+                index.Col,
+                index.Row);
         }
     }
 
@@ -151,27 +157,28 @@ internal sealed class DatabaseTileCache(
         }
 
         DateTime cutoff = DateTime.UtcNow.Subtract(Retention);
-        try
+        bool admitted = writer.TryPost("maptile.prune", async (context, token) =>
         {
-            writer.EnqueueAsync("maptile.prune", async (context, token) =>
+            List<MapTileRecord> stale = await context.MapTiles
+                .Where(tile => tile.UpdatedAt < cutoff)
+                .OrderBy(tile => tile.UpdatedAt)
+                .Take(PruneBatchSize)
+                .ToListAsync(token).ConfigureAwait(false);
+            if (stale.Count > 0)
             {
-                List<MapTileRecord> stale = await context.MapTiles
-                    .Where(tile => tile.UpdatedAt < cutoff)
-                    .OrderBy(tile => tile.UpdatedAt)
-                    .Take(PruneBatchSize)
-                    .ToListAsync(token).ConfigureAwait(false);
-                if (stale.Count > 0)
-                {
-                    context.MapTiles.RemoveRange(stale);
-                    await context.SaveChangesAsync(token).ConfigureAwait(false);
-                }
+                context.MapTiles.RemoveRange(stale);
+                await context.SaveChangesAsync(token).ConfigureAwait(false);
+            }
+        }, exception => logger.LogDebug(exception, "Could not prune stale cached map tiles."));
 
-                return stale.Count;
-            }, CancellationToken.None).GetAwaiter().GetResult();
-        }
-        catch (Exception exception)
+        if (!admitted)
         {
-            logger.LogDebug(exception, "Could not prune stale cached map tiles.");
+            // Try again after the next tile write, which is at most an hour away only
+            // if the map keeps fetching; resetting the throttle lets it retry sooner.
+            lock (_pruneGate)
+            {
+                Interlocked.Exchange(ref _nextPruneTicks, 0);
+            }
         }
     }
 }

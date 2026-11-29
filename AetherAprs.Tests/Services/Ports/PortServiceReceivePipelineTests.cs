@@ -611,7 +611,7 @@ public sealed class PortServiceReceivePipelineTests
             AetherAprs.Models.Messaging.MessageDeliveryStatus deliveryStatus, int retryCount,
             DateTimeOffset? nextRetryTime, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.FromResult(PacketRetentionResult.NothingRemoved);
     }
 
     private sealed class RecordingDiagnosticSink : IDiagnosticEventSink

@@ -12,9 +12,14 @@ using AetherAprs.Services.Contracts;
 namespace AetherAprs.Services.Packets;
 
 /// <summary>
-/// Bounded ingest policy: how many packets may wait, how hard a packet is retried
-/// against transient storage contention, and how long to wait between attempts.
+/// Bounded ingest policy: how many packets may wait before the newest is dropped.
 /// </summary>
+/// <remarks>
+/// Contention retries belong to the serialized writer, which is the only component
+/// that knows whether a transaction was acquired. Retrying here as well stacked two
+/// lock budgets on one packet and could hold the ingest consumer — the sole ordering
+/// guarantee for stored packets — for minutes.
+/// </remarks>
 public sealed record PacketIngestOptions
 {
     /// <summary>Queue capacity used when the caller does not override it.</summary>
@@ -22,12 +27,6 @@ public sealed record PacketIngestOptions
 
     /// <summary>Number of queued inbound packets before the newest is dropped.</summary>
     public int QueueCapacity { get; init; } = 1024;
-
-    /// <summary>Total storage attempts for one inbound packet, including the first.</summary>
-    public int StoreAttemptLimit { get; init; } = 3;
-
-    /// <summary>Base delay between storage attempts; the attempt number scales it.</summary>
-    public TimeSpan StoreRetryDelay { get; init; } = TimeSpan.FromMilliseconds(50);
 }
 
 /// <summary>

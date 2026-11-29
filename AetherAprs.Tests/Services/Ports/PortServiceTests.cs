@@ -419,7 +419,7 @@ public sealed class PortServiceTests
 
         public Task StorePacketAsync(AprsPacket packet, Guid? portId, bool isOutbound = false, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default) => Task.FromResult(PacketRetentionResult.NothingRemoved);
 
         public Task EnsureOutboundMessageAsync(MessagePacket packet, Guid? portId, int retryCount,
             DateTimeOffset? nextRetryTime, Guid? logicalId, CancellationToken cancellationToken) => throw new NotSupportedException();

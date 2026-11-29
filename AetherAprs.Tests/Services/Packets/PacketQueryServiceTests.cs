@@ -761,7 +761,7 @@ public sealed class PacketQueryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetPositionTrailPacketsAsync_NoCutoff_ReturnsAllPackets()
+    public async Task GetPositionTrailPointsAsync_NoCutoff_ReturnsEveryPosition()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -794,14 +794,14 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.GetPositionTrailPacketsAsync(cutoffTime: null, limit: 50000, cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<PositionTrailPoint> result = await service.GetPositionTrailPointsAsync(cutoffTime: null, limit: 50000, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(3, result.Count);
     }
 
     [Fact]
-    public async Task GetPositionTrailPacketsAsync_WithCutoff_FiltersOldPackets()
+    public async Task GetPositionTrailPointsAsync_WithCutoff_FiltersOldPackets()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -853,7 +853,7 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.GetPositionTrailPacketsAsync(cutoffTime: cutoff, limit: 50000, cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<PositionTrailPoint> result = await service.GetPositionTrailPointsAsync(cutoffTime: cutoff, limit: 50000, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Single(result);
@@ -1145,7 +1145,7 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("   ", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("   ", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Empty(result);
@@ -1202,10 +1202,10 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        PacketRecord station = Assert.Single(result);
+        StationSearchHit station = Assert.Single(result);
         Assert.Equal("K0OTH", station.SourceBase);
     }
 
@@ -1279,7 +1279,7 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("K0", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, result.Count);
@@ -1320,11 +1320,11 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("SHEL", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("SHEL", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        PacketRecord obj = Assert.Single(result);
-        Assert.Equal("SHELTER1", obj.Object?.Name);
+        StationSearchHit obj = Assert.Single(result);
+        Assert.Equal("SHELTER1", obj.ObjectName);
     }
 
     [Fact]
@@ -1359,10 +1359,10 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("k0oth", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("k0oth", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        PacketRecord station = Assert.Single(result);
+        StationSearchHit station = Assert.Single(result);
         Assert.Equal("K0OTH", station.SourceBase);
     }
 
@@ -1412,10 +1412,11 @@ public sealed class PacketQueryServiceTests : IDisposable
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<PacketRecord> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        PacketRecord station = Assert.Single(result);
-        Assert.Equal(PacketTypes.Status, station.PacketType);
+        StationSearchHit station = Assert.Single(result);
+        Assert.Equal("K0OTH", station.SourceBase);
+        Assert.Null(station.ObjectName);
     }
 }

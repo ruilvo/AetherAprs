@@ -85,7 +85,7 @@ internal sealed class PortRegistry(
 
     private PortConfig Map(PortRecord record)
     {
-        PortConfig port = PortRecordMapper.ToConfig(record);
+        PortConfig port = PortRecordMapper.ToConfig(record, logger);
         if (port.TypeSettings is not AprsIsSettings aprsIs)
         {
             return port;

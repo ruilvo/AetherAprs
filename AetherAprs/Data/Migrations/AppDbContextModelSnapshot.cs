@@ -18,7 +18,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128150157_RemoveAprsIsTlsSecurity";
+    public override string LastMigrationId => "20261129170547_ImprovePacketQueries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -109,6 +109,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Status");
 
                 b.HasIndex("Status", "CreatedAt");
+
+                b.HasIndex("Status", "UpdatedAt");
 
                 b.ToTable("BeaconOutbox");
             });
@@ -273,7 +275,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Timestamp");
 
-                b.HasIndex("SourceBase", "SourceSsid");
+                b.HasIndex("SourceBase", "SourceSsid", "Id");
 
                 b.HasIndex("SourceBase", "SourceSsid", "Timestamp");
 
@@ -433,6 +435,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasMaxLength(9)
                             .HasColumnType("TEXT");
 
+                        b1.Property<int?>("Precision")
+                            .HasColumnType("INTEGER");
+
                         b1.Property<double?>("Speed")
                             .HasColumnType("REAL");
 
@@ -443,6 +448,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasColumnType("INTEGER");
 
                         b1.HasKey("PacketRecordId");
+
+                        b1.HasIndex("Name");
 
                         b1.ToTable("Packets");
 
@@ -521,6 +528,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasMaxLength(9)
                             .HasColumnType("TEXT");
 
+                        b1.Property<int?>("Precision")
+                            .HasColumnType("INTEGER");
+
                         b1.Property<string>("RawTimestamp")
                             .HasMaxLength(7)
                             .HasColumnType("TEXT");
@@ -535,6 +545,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasColumnType("INTEGER");
 
                         b1.HasKey("PacketRecordId");
+
+                        b1.HasIndex("Name");
 
                         b1.ToTable("Packets");
 
@@ -557,10 +569,16 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         b1.Property<double?>("Course")
                             .HasColumnType("REAL");
 
+                        b1.Property<int?>("Format")
+                            .HasColumnType("INTEGER");
+
                         b1.Property<string>("Location")
                             .IsRequired()
                             .HasColumnType("TEXT")
                             .HasColumnName("Location");
+
+                        b1.Property<int?>("Precision")
+                            .HasColumnType("INTEGER");
 
                         b1.Property<double?>("Speed")
                             .HasColumnType("REAL");

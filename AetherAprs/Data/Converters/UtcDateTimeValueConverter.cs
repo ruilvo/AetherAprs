@@ -20,6 +20,15 @@ public sealed class UtcDateTimeValueConverter : ValueConverter<DateTime, DateTim
     {
     }
 
-    private static DateTime ToUtc(DateTime value) =>
-        value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
+    private static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        // A local wall-clock instant would be silently reinterpreted as UTC by
+        // ToUniversalTime, hiding a caller that forgot to convert. Refuse it instead.
+        DateTimeKind.Local => throw new ArgumentException(
+            "Persisted timestamps must be UTC; use DateTime.UtcNow or convert the value explicitly.",
+            nameof(value)),
+        // Unspecified is the shape EF's provider and the tests use for a UTC value;
+        // it is stored as-is and read back with Kind=Utc.
+        _ => value
+    };
 }

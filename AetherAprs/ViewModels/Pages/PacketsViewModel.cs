@@ -167,26 +167,21 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable
             // Load most recent station packets, objects, and items. Object/item
             // reports are excluded from the per-callsign list (they belong to the
             // named report, not the reporting station) and loaded separately so they
-            // appear under their own name.
-            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService.GetMostRecentPacketsAsync())
+            // appear under their own name. The display range is part of each query,
+            // so a "last month" selection is not silently reduced to the newest
+            // report per station.
+            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService.GetMostRecentPacketsAsync(cutoffTime: cutoffTime))
                 .Values
                 .Where(r => r.Object == null && r.Item == null);
-            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService.GetMostRecentObjectsAsync();
-            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService.GetMostRecentItemsAsync();
+            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService.GetMostRecentObjectsAsync(cutoffTime: cutoffTime);
+            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService.GetMostRecentItemsAsync(cutoffTime: cutoffTime);
 
             List<PacketRecord> all = [.. stationPackets];
             all.AddRange(objectPackets);
             all.AddRange(itemPackets);
 
-            // Apply time filter if not "All"
-            IEnumerable<PacketRecord> filtered = all;
-            if (cutoffTime.HasValue)
-            {
-                filtered = filtered.Where(r => new DateTimeOffset(r.Timestamp, TimeSpan.Zero) >= cutoffTime.Value);
-            }
-
             // Sort by most recent first
-            List<PacketRecord> packets = [.. filtered.OrderByDescending(r => r.Id)];
+            List<PacketRecord> packets = [.. all.OrderByDescending(r => r.Id)];
 
             _logger.LogInformation("Loaded {Count} packets from database with time filter", packets.Count);
 

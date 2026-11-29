@@ -39,6 +39,47 @@ public static class PathHelper
     }
 
     /// <summary>
+    /// Extracts the digipeater path from a full <c>source&gt;destination,path</c> string.
+    /// </summary>
+    /// <param name="rawPath">The textual path a transport stored for the packet.</param>
+    /// <returns>
+    /// The digipeater callsigns; empty when the string is missing, malformed, or has
+    /// no digipeater segments. A stored packet must still materialize, so a bad path
+    /// is dropped instead of failing the read.
+    /// </returns>
+    public static IReadOnlyList<Callsign> ParseRawPath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return [];
+        }
+
+        int headerEnd = rawPath.IndexOf('>', StringComparison.Ordinal);
+        if (headerEnd < 0 || headerEnd == rawPath.Length - 1)
+        {
+            return [];
+        }
+
+        // The first segment after '>' is the destination; everything after the next
+        // comma is the digipeater path.
+        string remainder = rawPath[(headerEnd + 1)..];
+        int commaIndex = remainder.IndexOf(',', StringComparison.Ordinal);
+        if (commaIndex < 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            return ParsePath(remainder[(commaIndex + 1)..]);
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
     /// Parses a single callsign string (e.g., "WIDE1-1" or "N0CALL") into a Callsign object.
     /// </summary>
     /// <param name="callsignString">The callsign string, optionally with SSID (e.g., "N0CALL-5").</param>

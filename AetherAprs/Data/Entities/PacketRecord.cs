@@ -111,6 +111,18 @@ public sealed class PositionDataRecord
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
     public string? Comment { get; set; }
+
+    /// <summary>
+    /// Wire encoding the report arrived in, when it was stored. Null for rows
+    /// written before the column existed; those fall back to the default format.
+    /// </summary>
+    public PositionFormat? Format { get; set; }
+
+    /// <summary>
+    /// Number of decimal digits of minute precision (0-3) the report carried.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public int? Precision { get; set; }
 }
 
 /// <summary>
@@ -232,6 +244,12 @@ public sealed class ObjectDataRecord
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
     public string? Comment { get; set; }
+
+    /// <summary>
+    /// Number of decimal digits of minute precision (0-3) the report carried.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public int? Precision { get; set; }
 }
 
 /// <summary>
@@ -256,6 +274,12 @@ public sealed class ItemDataRecord
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
     public string? Comment { get; set; }
+
+    /// <summary>
+    /// Number of decimal digits of minute precision (0-3) the report carried.
+    /// Null for rows written before the column existed.
+    /// </summary>
+    public int? Precision { get; set; }
 }
 
 /// <summary>

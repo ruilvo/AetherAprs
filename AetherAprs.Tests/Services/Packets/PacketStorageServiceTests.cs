@@ -18,6 +18,7 @@ using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Messaging;
 using AetherAprs.Services.Configuration;
+using AetherAprs.Services.Packets;
 using AetherAprs.Tests.Helpers;
 
 using Geo;
@@ -513,9 +514,11 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         }
 
         // Act
-        await _service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
+        PacketRetentionResult result = await _service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
 
         // Assert
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, result.RemovedPackets);
         await using (AppDbContext db = await _db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken))
         {
             List<PacketRecord> remaining = await db.Packets.ToListAsync(TestContext.Current.CancellationToken);
@@ -602,7 +605,7 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CleanupOldPacketsAsync_OnDatabaseError_DoesNotThrow()
+    public async Task CleanupOldPacketsAsync_OnDatabaseError_ReportsTheFailure()
     {
         // Arrange - use invalid path to force error
         string invalidPath = Path.Combine(Path.GetTempPath(), $"ReadOnlyDir-{Guid.NewGuid():N}", "invalid.db");
@@ -611,11 +614,12 @@ public sealed class PacketStorageServiceTests : IAsyncDisposable
         await using SqliteRuntimeWriter writer = new(invalidFactory);
         PacketStorageService service = new(writer, _configurationService, _logger);
 
-        // Act - should not throw, error is logged
-        await service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
+        // Act - the sweep reports the failure instead of throwing or claiming success
+        PacketRetentionResult result = await service.CleanupOldPacketsAsync(TestContext.Current.CancellationToken);
 
-        // Assert - no exception thrown, method returns normally
-        Assert.True(true); // If we get here without exception, test passes
+        Assert.False(result.Succeeded);
+        Assert.NotNull(result.Error);
+        Assert.Equal(0, result.RemovedPackets);
     }
 
     private static PacketRecord CreatePacketRecord(string source, DateTime timestamp) =>

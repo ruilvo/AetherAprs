@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Configuration.Settings;
 using AetherAprs.Data.Entities;
 using AetherAprs.Data.Mappers;
 using AetherAprs.Models.Aprs;
@@ -60,7 +61,13 @@ internal sealed class PacketStorageService(
             if (ex is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 5 or 13 or 14 })
             {
                 NotifyStoragePressure(ex);
-                await CleanupOldPacketsAsync(cancellationToken).ConfigureAwait(false);
+                PacketRetentionResult cleanup = await CleanupOldPacketsAsync(cancellationToken).ConfigureAwait(false);
+                if (!cleanup.Succeeded)
+                {
+                    logger.LogWarning(
+                        cleanup.Error,
+                        "Retention sweep after storage pressure failed; the database is still over its limits.");
+                }
             }
 
             logger.LogError(ex, "Failed to store {PacketType} packet", packet.GetType().Name);
@@ -196,72 +203,99 @@ internal sealed class PacketStorageService(
             : 0;
     }, cancellationToken);
 
-    public async Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default)
+    public async Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            int retentionDays = configurationService.Current.Aprs.PacketRetentionDays;
-            DateTime cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
-
-            int maximumRows = Math.Max(1, configurationService.Current.Aprs.PacketRetentionMaxRows);
-            int removedByAge = 0;
-            while (true)
-            {
-                int removed = await writer.EnqueueAsync("packet.cleanup-age", (context, token) =>
-                    DeleteOldestEligibleBatchAsync(context, context.Packets.Where(packet => packet.Timestamp < cutoffDate),
-                        CleanupBatchSize, token), cancellationToken).ConfigureAwait(false);
-                removedByAge += removed;
-                if (removed < CleanupBatchSize)
-                {
-                    break;
-                }
-            }
-
-            int removedByBound = 0;
-            while (true)
-            {
-                (int excess, int removed) = await writer.EnqueueAsync("packet.cleanup-bound", async (context, token) =>
-                {
-                    int excess = await context.Packets.CountAsync(token).ConfigureAwait(false) - maximumRows;
-                    int deleted = excess <= 0 ? 0 : await DeleteOldestEligibleBatchAsync(context, context.Packets,
-                        Math.Min(CleanupBatchSize, excess), token).ConfigureAwait(false);
-                    return (excess, deleted);
-                }, cancellationToken).ConfigureAwait(false);
-                if (excess <= 0)
-                {
-                    break;
-                }
-
-                if (removed == 0)
-                {
-                    logger.LogWarning(
-                        "Packet storage remains above {MaximumRows} rows because pending outbound messages are protected.",
-                        maximumRows);
-                    break;
-                }
-
-                removedByBound += removed;
-                if (removed == excess)
-                {
-                    break;
-                }
-            }
-
-            if (removedByAge + removedByBound > 0)
-            {
-                logger.LogInformation(
-                    "Cleaned up {Count} packet records ({AgeCount} expired, {BoundCount} over storage bound).",
-                    removedByAge + removedByBound,
-                    removedByAge,
-                    removedByBound);
-            }
+            return PacketRetentionResult.Removed(await SweepAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to cleanup old packets");
+            // The caller owns reporting: the maintenance worker and the storage-pressure
+            // path both know the context the sweep failed in.
+            return PacketRetentionResult.Failed(ex);
         }
     }
 
+    private async Task<int> SweepAsync(CancellationToken cancellationToken)
+    {
+        // One snapshot for the whole sweep: re-reading Current between the age and
+        // row-bound passes could apply a newly saved window to rows selected by the
+        // previous one.
+        AprsSettings aprs = configurationService.Current.Aprs;
+        int retentionDays = aprs.PacketRetentionDays;
+        DateTime cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
+        int maximumRows = Math.Max(1, aprs.PacketRetentionMaxRows);
+
+        int removedByAge = 0;
+        while (true)
+        {
+            int removed = await writer.EnqueueAsync("packet.cleanup-age", (context, token) =>
+                DeleteOldestEligibleBatchAsync(context, context.Packets.Where(packet => packet.Timestamp < cutoffDate),
+                    CleanupBatchSize, token), cancellationToken).ConfigureAwait(false);
+            removedByAge += removed;
+            if (removed < CleanupBatchSize)
+            {
+                break;
+            }
+        }
+
+        int removedByBound = 0;
+        while (true)
+        {
+            (int excess, int removed) = await writer.EnqueueAsync("packet.cleanup-bound", async (context, token) =>
+            {
+                int excess = await context.Packets.CountAsync(token).ConfigureAwait(false) - maximumRows;
+                int deleted = excess <= 0 ? 0 : await DeleteOldestEligibleBatchAsync(context, context.Packets,
+                    Math.Min(CleanupBatchSize, excess), token).ConfigureAwait(false);
+                return (excess, deleted);
+            }, cancellationToken).ConfigureAwait(false);
+            if (excess <= 0)
+            {
+                break;
+            }
+
+            if (removed == 0)
+            {
+                logger.LogWarning(
+                    "Packet storage remains above {MaximumRows} rows because pending outbound messages are protected.",
+                    maximumRows);
+                break;
+            }
+
+            removedByBound += removed;
+            if (removed == excess)
+            {
+                break;
+            }
+        }
+
+        int total = removedByAge + removedByBound;
+        if (total > 0)
+        {
+            logger.LogInformation(
+                "Cleaned up {Count} packet records ({AgeCount} expired, {BoundCount} over storage bound).",
+                total,
+                removedByAge,
+                removedByBound);
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Deletes one batch of eligible rows, oldest first.
+    /// </summary>
+    /// <remarks>
+    /// The batch is ordered by the primary key rather than by <c>Timestamp</c>: row
+    /// ids are assigned in insertion order, the primary key already covers that
+    /// order, and a timestamp ordering made SQLite sort the whole candidate set on
+    /// every batch inside the single serialized writer.
+    /// </remarks>
     private static async Task<int> DeleteOldestEligibleBatchAsync(
         AppDbContext context,
         IQueryable<PacketRecord> candidates,
@@ -270,8 +304,7 @@ internal sealed class PacketStorageService(
     {
         List<long> ids = await candidates
             .Where(IsSafeToDelete)
-            .OrderBy(packet => packet.Timestamp)
-            .ThenBy(packet => packet.Id)
+            .OrderBy(packet => packet.Id)
             .Select(packet => packet.Id)
             .Take(batchSize)
             .ToListAsync(cancellationToken).ConfigureAwait(false);

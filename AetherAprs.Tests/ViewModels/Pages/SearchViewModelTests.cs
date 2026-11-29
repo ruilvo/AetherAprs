@@ -9,7 +9,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-using AetherAprs.Data.Entities;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Location;
@@ -19,8 +18,6 @@ using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
 using AetherAprs.ViewModels;
 using AetherAprs.ViewModels.Pages;
-
-using Geo;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -32,31 +29,11 @@ namespace AetherAprs.Tests.ViewModels.Pages;
 
 public sealed class SearchViewModelTests : TestFixtureBase
 {
-    private static PacketRecord StationPacket(string baseCallsign, AprsSsid ssid = AprsSsid.AdditionalStation1) =>
-        new()
-        {
-            Id = 1,
-            SourceBase = baseCallsign,
-            SourceSsid = ssid,
-            PacketType = "Position",
-            Timestamp = DateTime.UtcNow
-        };
+    private static StationSearchHit StationPacket(string baseCallsign, AprsSsid ssid = AprsSsid.AdditionalStation1) =>
+        new(baseCallsign, ssid, null);
 
-    private static PacketRecord ObjectPacket(string objectName, string sourceBase = "N0CALL") =>
-        new()
-        {
-            Id = 2,
-            SourceBase = sourceBase,
-            SourceSsid = AprsSsid.PrimaryStation,
-            PacketType = "Object",
-            Timestamp = DateTime.UtcNow,
-            Object = new ObjectDataRecord
-            {
-                Name = objectName,
-                IsLive = true,
-                Location = new Coordinate(38.5, -9.0)
-            }
-        };
+    private static StationSearchHit ObjectPacket(string objectName, string sourceBase = "N0CALL") =>
+        new(sourceBase, AprsSsid.PrimaryStation, objectName);
 
     private static SearchViewModel CreateViewModel(
         IPacketQueryService? query = null,
@@ -84,7 +61,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
         query.SearchStationsAsync("N0CALL", 100, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
+            .Returns(Task.FromResult<IReadOnlyList<StationSearchHit>>(
                 [StationPacket("N0CALL")]));
 
         SearchViewModel vm = CreateViewModel(query: query);
@@ -106,7 +83,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
         query.SearchStationsAsync("SHELTER", 100, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
+            .Returns(Task.FromResult<IReadOnlyList<StationSearchHit>>(
                 [ObjectPacket("SHELTER1")]));
 
         SearchViewModel vm = CreateViewModel(query: query);
@@ -126,7 +103,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
         query.SearchStationsAsync("ZZZ", 100, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
+            .Returns(Task.FromResult<IReadOnlyList<StationSearchHit>>([]));
 
         SearchViewModel vm = CreateViewModel(query: query);
         vm.SearchQuery = "ZZZ";
@@ -169,9 +146,9 @@ public sealed class SearchViewModelTests : TestFixtureBase
     public async Task StaleSearch_DoesNotReplaceNewerResultsOrHideItsSpinner()
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
-        TaskCompletionSource<IReadOnlyList<PacketRecord>> oldResult = new(
+        TaskCompletionSource<IReadOnlyList<StationSearchHit>> oldResult = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<IReadOnlyList<PacketRecord>> newResult = new(
+        TaskCompletionSource<IReadOnlyList<StationSearchHit>> newResult = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
         query.SearchStationsAsync("OLD", 100, Arg.Any<CancellationToken>()).Returns(oldResult.Task);
         query.SearchStationsAsync("NEW", 100, Arg.Any<CancellationToken>()).Returns(newResult.Task);
@@ -207,7 +184,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
     public async Task ClearingQueryWhileSearchInFlight_DiscardsTheResult()
     {
         IPacketQueryService query = Substitute.For<IPacketQueryService>();
-        TaskCompletionSource<IReadOnlyList<PacketRecord>> inFlight = new(
+        TaskCompletionSource<IReadOnlyList<StationSearchHit>> inFlight = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
         query.SearchStationsAsync("N0CALL", 100, Arg.Any<CancellationToken>()).Returns(inFlight.Task);
 

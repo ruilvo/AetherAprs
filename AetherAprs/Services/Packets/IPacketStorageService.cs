@@ -44,8 +44,11 @@ public interface IPacketStorageService
         AprsAddress addressee, int messageNumber, MessageDeliveryStatus deliveryStatus, int retryCount,
         DateTimeOffset? nextRetryTime, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes packets beyond the configured retention limits.</summary>
-    Task CleanupOldPacketsAsync(CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Removes packets beyond the configured retention limits. Failures are returned
+    /// as a result instead of being swallowed, so callers can report them.
+    /// </summary>
+    Task<PacketRetentionResult> CleanupOldPacketsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Raised after a newly stored packet is committed.</summary>
     event EventHandler? PacketStored;

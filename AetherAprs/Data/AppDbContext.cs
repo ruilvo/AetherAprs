@@ -154,7 +154,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(packet => packet.IsOutbound).IsRequired();
 
             // Indexes for efficient querying
-            entity.HasIndex(packet => new { packet.SourceBase, packet.SourceSsid });
+            entity.HasIndex(packet => new { packet.SourceBase, packet.SourceSsid, packet.Id });
             entity.Property(packet => packet.Timestamp)
                 .HasConversion(new UtcDateTimeValueConverter());
             entity.Property(packet => packet.PacketTimestamp)
@@ -219,6 +219,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 obj.Property(o => o.SymbolTable).IsRequired();
                 obj.Property(o => o.SymbolCode).IsRequired();
                 obj.Property(o => o.Comment).HasMaxLength(43);
+
+                // Object names are queried by prefix and by exact match.
+                obj.HasIndex(o => o.Name);
             });
 
             // Item data (named position report)
@@ -233,6 +236,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 item.Property(i => i.SymbolTable).IsRequired();
                 item.Property(i => i.SymbolCode).IsRequired();
                 item.Property(i => i.Comment).HasMaxLength(43);
+
+                // Item names are queried by prefix and by exact match.
+                item.HasIndex(i => i.Name);
             });
 
             // Bulletin data (broadcast message)
@@ -294,6 +300,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(beacon => beacon.Status);
             entity.HasIndex(beacon => beacon.ExpiresAt);
             entity.HasIndex(beacon => new { beacon.Status, beacon.CreatedAt });
+
+            // Terminal outbox rows are pruned by UpdateAt once their status is terminal.
+            entity.HasIndex(beacon => new { beacon.Status, beacon.UpdatedAt });
         });
 
         modelBuilder.Entity<SessionStateRecord>(entity =>

@@ -556,4 +556,90 @@ public sealed class PacketRecordMapperTests
 
         Assert.Null(packet);
     }
+
+    [Fact]
+    public void ToRecord_ThenMapToPacket_RestoresThePositionFormatAndPrecision()
+    {
+        PositionPacket packet = new()
+        {
+            Source = new Callsign("N0CALL"),
+            Destination = new Callsign("APRS"),
+            Location = new Coordinate(38.5, -9.0),
+            Symbol = new Symbol(SymbolTable.Primary, SymbolCode.HyphenMinus),
+            Format = PositionFormat.Compressed,
+            Precision = 3
+        };
+
+        PacketRecord record = PacketRecordMapper.ToRecord(packet, null, DateTimeOffset.UtcNow, isOutbound: false);
+        PositionPacket restored = Assert.IsType<PositionPacket>(PacketRecordMapper.MapToPacket(record));
+
+        Assert.Equal(PositionFormat.Compressed, record.Position!.Format);
+        Assert.Equal(3, record.Position.Precision);
+        Assert.Equal(PositionFormat.Compressed, restored.Format);
+        Assert.Equal(3, restored.Precision);
+    }
+
+    [Fact]
+    public void MapToPacket_LegacyPositionRowWithoutFormat_UsesTheUncompressedDefault()
+    {
+        PacketRecord record = CreateRecord("Position");
+        record.Position = new PositionDataRecord
+        {
+            Location = new Coordinate(38.5, -9.0),
+            SymbolTable = SymbolTable.Primary,
+            SymbolCode = SymbolCode.HyphenMinus,
+            Format = null,
+            Precision = null
+        };
+
+        PositionPacket restored = Assert.IsType<PositionPacket>(PacketRecordMapper.MapToPacket(record));
+
+        Assert.Equal(PositionFormat.Uncompressed, restored.Format);
+        Assert.Equal(0, restored.Precision);
+    }
+
+    [Fact]
+    public void ToRecord_ThenMapToPacket_RestoresTheObjectAndItemPrecision()
+    {
+        ObjectPacket objectPacket = new()
+        {
+            Source = new Callsign("N0CALL"),
+            Destination = new Callsign("APRS"),
+            Name = "OBJNAME",
+            Location = new Coordinate(38.5, -9.0),
+            Symbol = new Symbol(SymbolTable.Primary, SymbolCode.HyphenMinus),
+            Precision = 2
+        };
+        ItemPacket itemPacket = new()
+        {
+            Source = new Callsign("N0CALL"),
+            Destination = new Callsign("APRS"),
+            Name = "ITEM",
+            Location = new Coordinate(38.5, -9.0),
+            Symbol = new Symbol(SymbolTable.Alternate, SymbolCode.HyphenMinus),
+            Precision = 1
+        };
+
+        PacketRecord objectRecord = PacketRecordMapper.ToRecord(objectPacket, null, DateTimeOffset.UtcNow, isOutbound: false);
+        PacketRecord itemRecord = PacketRecordMapper.ToRecord(itemPacket, null, DateTimeOffset.UtcNow, isOutbound: false);
+
+        Assert.Equal(2, objectRecord.Object!.Precision);
+        Assert.Equal(1, itemRecord.Item!.Precision);
+        Assert.Equal(2, Assert.IsType<ObjectPacket>(PacketRecordMapper.MapToPacket(objectRecord)).Precision);
+        Assert.Equal(1, Assert.IsType<ItemPacket>(PacketRecordMapper.MapToPacket(itemRecord)).Precision);
+    }
+
+    [Fact]
+    public void MapToPacket_KeepsTheReceiptTimeSeparateFromTheProtocolTime()
+    {
+        PacketRecord record = CreateRecord("Status");
+        record.Status = new StatusDataRecord { Text = "x" };
+        record.Timestamp = new DateTime(2026, 11, 29, 10, 0, 0, DateTimeKind.Utc);
+        record.PacketTimestamp = new DateTime(2026, 11, 29, 9, 58, 30, DateTimeKind.Utc);
+
+        StatusPacket restored = Assert.IsType<StatusPacket>(PacketRecordMapper.MapToPacket(record));
+
+        Assert.Equal(new DateTimeOffset(2026, 11, 29, 9, 58, 30, TimeSpan.Zero), restored.Timestamp);
+        Assert.Equal(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero), restored.ReceivedAt);
+    }
 }

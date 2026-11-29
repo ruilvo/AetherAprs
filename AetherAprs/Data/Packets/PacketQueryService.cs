@@ -30,27 +30,34 @@ internal sealed class PacketQueryService(
 
     public Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPacketsAsync(
         int limit = 1000,
+        DateTimeOffset? cutoffTime = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyDictionary<string, PacketRecord>>(nameof(GetMostRecentPacketsAsync), async (context, ct) =>
         {
             // A correlated subquery selects the newest row per station without grouping by
             // a projected key: an anonymous-type GroupBy selector compiles to
             // Expression.New, which the trimmer cannot verify so it reports IL2026.
-            List<PacketRecord> packets = await GetLatestAsync(NewestPerStation(context.Packets), limit, ct)
+            //
+            // Each inner MAX(Id) is answered by the (SourceBase, SourceSsid, Id) index,
+            // so the outer scan costs one index seek per row instead of a table scan.
+            IQueryable<PacketRecord> packets = ApplyCutoff(context.Packets, cutoffTime);
+            List<PacketRecord> latest = await GetLatestAsync(NewestPerStation(packets), limit, ct)
                 .ConfigureAwait(false);
-            return ByCallsign(packets);
+            return ByCallsign(latest);
         }, cancellationToken);
 
     public Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPositionPacketsAsync(
         int limit = 1000,
+        DateTimeOffset? cutoffTime = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyDictionary<string, PacketRecord>>(nameof(GetMostRecentPositionPacketsAsync), async (context, ct) =>
         {
-            List<PacketRecord> packets = await GetLatestAsync(
-                NewestPerStation(context.Packets.Where(packet => packet.Position != null)),
-                limit,
-                ct).ConfigureAwait(false);
-            return ByCallsign(packets);
+            IQueryable<PacketRecord> packets = ApplyCutoff(
+                context.Packets.Where(packet => packet.Position != null),
+                cutoffTime);
+            List<PacketRecord> latest = await GetLatestAsync(NewestPerStation(packets), limit, ct)
+                .ConfigureAwait(false);
+            return ByCallsign(latest);
         }, cancellationToken);
 
     public Task<IReadOnlyList<PacketRecord>> GetPacketsByPortAsync(
@@ -82,29 +89,57 @@ internal sealed class PacketQueryService(
             return await GetLatestPageAsync(ApplyCursor(query, cursor), pageSize, ct).ConfigureAwait(false);
         }, cancellationToken);
 
-    public Task<IReadOnlyList<PacketRecord>> GetPositionTrailPacketsAsync(
+    public Task<IReadOnlyList<PositionTrailPoint>> GetPositionTrailPointsAsync(
         DateTimeOffset? cutoffTime = null,
         int limit = 5000,
         CancellationToken cancellationToken = default) =>
-        ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetPositionTrailPacketsAsync), async (context, ct) =>
+        ReadAsync<IReadOnlyList<PositionTrailPoint>>(nameof(GetPositionTrailPointsAsync), async (context, ct) =>
         {
-            IQueryable<PacketRecord> query = context.Packets.Where(packet => packet.Position != null);
-            if (cutoffTime is { } cutoff)
+            IQueryable<PacketRecord> query = ApplyCutoff(
+                context.Packets.Where(packet => packet.Position != null),
+                cutoffTime);
+
+            // Trail rendering reads the coordinate and nothing else, so the query
+            // projects five columns instead of materializing every owned report type
+            // and the raw frames for up to five thousand rows.
+            List<PositionTrailRow> rows = await query
+                .OrderByDescending(packet => packet.Id)
+                .Take(limit)
+                .Select(packet => new PositionTrailRow
+                {
+                    Id = packet.Id,
+                    SourceBase = packet.SourceBase,
+                    SourceSsid = packet.SourceSsid,
+                    Timestamp = packet.Timestamp,
+                    Location = packet.Position!.Location
+                })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            List<PositionTrailPoint> points = [with(rows.Count)];
+            foreach (PositionTrailRow row in rows)
             {
-                DateTime cutoffUtc = cutoff.UtcDateTime;
-                query = query.Where(packet => packet.Timestamp >= cutoffUtc);
+                points.Add(new PositionTrailPoint(
+                    row.Id,
+                    row.SourceBase,
+                    row.SourceSsid,
+                    ToUtcInstant(row.Timestamp),
+                    row.Location));
             }
 
-            return await GetLatestAsync(query, limit, ct).ConfigureAwait(false);
+            return points;
         }, cancellationToken);
 
     public Task<IReadOnlyList<PacketRecord>> GetMostRecentObjectsAsync(
         int limit = 1000,
+        DateTimeOffset? cutoffTime = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentObjectsAsync), async (context, ct) =>
         {
-            List<long> maxIds = await context.Packets
-                .Where(packet => packet.Object != null)
+            IQueryable<PacketRecord> applicable = ApplyCutoff(
+                context.Packets.Where(packet => packet.Object != null),
+                cutoffTime);
+
+            List<long> maxIds = await applicable
                 .GroupBy(packet => packet.Object!.Name)
                 .Select(group => group.Max(packet => packet.Id))
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -114,11 +149,15 @@ internal sealed class PacketQueryService(
 
     public Task<IReadOnlyList<PacketRecord>> GetMostRecentItemsAsync(
         int limit = 1000,
+        DateTimeOffset? cutoffTime = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentItemsAsync), async (context, ct) =>
         {
-            List<long> maxIds = await context.Packets
-                .Where(packet => packet.Item != null)
+            IQueryable<PacketRecord> applicable = ApplyCutoff(
+                context.Packets.Where(packet => packet.Item != null),
+                cutoffTime);
+
+            List<long> maxIds = await applicable
                 .GroupBy(packet => packet.Item!.Name)
                 .Select(group => group.Max(packet => packet.Id))
                 .ToListAsync(ct).ConfigureAwait(false);
@@ -191,7 +230,7 @@ internal sealed class PacketQueryService(
                 .Where(packet => packet.IsOutbound && packet.PacketType == PacketTypes.Message && packet.Message != null)
                 .MaxAsync(packet => packet.Message!.Number, ct), cancellationToken);
 
-    public async Task<IReadOnlyList<PacketRecord>> SearchStationsAsync(
+    public async Task<IReadOnlyList<StationSearchHit>> SearchStationsAsync(
         string query,
         int limit = 100,
         CancellationToken cancellationToken = default)
@@ -204,34 +243,49 @@ internal sealed class PacketQueryService(
         }
 
         string normalized = trimmed.ToUpperInvariant();
-        return await ReadAsync<IReadOnlyList<PacketRecord>>(nameof(SearchStationsAsync), async (context, ct) =>
+        return await ReadAsync<IReadOnlyList<StationSearchHit>>(nameof(SearchStationsAsync), async (context, ct) =>
         {
-            List<PacketRecord> candidates = await context.Packets
+            // Only the identity columns are read: the list shows a callsign or an
+            // object name, and the newest occurrence per match is chosen while
+            // streaming the candidates newest first.
+            List<StationSearchRow> candidates = await context.Packets
                 .Where(packet =>
-                    packet.SourceBase.StartsWith(normalized) || packet.SourceBase == normalized ||
-                    (packet.Object != null &&
-                        (packet.Object.Name.StartsWith(normalized) || packet.Object.Name == normalized)))
+                    packet.SourceBase.StartsWith(normalized) ||
+                    (packet.Object != null && packet.Object.Name.StartsWith(normalized)))
                 .OrderByDescending(packet => packet.Id)
                 .Take(limit * 10)
+                .Select(packet => new StationSearchRow
+                {
+                    SourceBase = packet.SourceBase,
+                    SourceSsid = packet.SourceSsid,
+                    ObjectName = packet.Object == null ? null : packet.Object.Name
+                })
                 .ToListAsync(ct).ConfigureAwait(false);
 
-            // The first occurrence of each match is the newest report.
             HashSet<string> seen = [];
-            List<PacketRecord> results = [];
-            foreach (PacketRecord? packet in candidates)
+            List<StationSearchHit> results = [];
+            foreach (StationSearchRow candidate in candidates)
             {
-                string key = packet.Object != null &&
-                    (packet.Object.Name.StartsWith(normalized, StringComparison.Ordinal) || packet.Object.Name == normalized)
-                    ? $"obj:{packet.Object.Name}"
-                    : $"{packet.SourceBase}-{(int)packet.SourceSsid}";
+                string? objectName = candidate.ObjectName;
+                bool isObject = objectName is not null &&
+                    objectName.StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
+                string key = isObject
+                    ? $"obj:{objectName}"
+                    : $"{candidate.SourceBase}-{(int)candidate.SourceSsid}";
 
-                if (seen.Add(key))
+                if (!seen.Add(key))
                 {
-                    results.Add(packet);
-                    if (results.Count >= limit)
-                    {
-                        break;
-                    }
+                    continue;
+                }
+
+                results.Add(new StationSearchHit(
+                    candidate.SourceBase,
+                    candidate.SourceSsid,
+                    isObject ? objectName : null));
+
+                if (results.Count >= limit)
+                {
+                    break;
                 }
             }
 
@@ -260,6 +314,22 @@ internal sealed class PacketQueryService(
             logger.LogError(ex, "Packet query {Operation} failed", operation);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Restricts a query to packets received at or after the cutoff, so the
+    /// timestamp index does the filtering instead of a bounded in-memory pass.
+    /// </summary>
+    private static IQueryable<PacketRecord> ApplyCutoff(
+        IQueryable<PacketRecord> packets, DateTimeOffset? cutoffTime)
+    {
+        if (cutoffTime is not { } cutoff)
+        {
+            return packets;
+        }
+
+        DateTime cutoffUtc = cutoff.UtcDateTime;
+        return packets.Where(packet => packet.Timestamp >= cutoffUtc);
     }
 
     private static IQueryable<PacketRecord> NewestPerStation(IQueryable<PacketRecord> packets) =>
@@ -300,6 +370,12 @@ internal sealed class PacketQueryService(
         AppDbContext context, List<long> ids, int limit, CancellationToken cancellationToken) =>
         GetLatestAsync(context.Packets.Where(packet => ids.Contains(packet.Id)), limit, cancellationToken);
 
+    /// <summary>
+    /// Reads whole rows on purpose: the packet type is only known after the row is
+    /// materialized, so the caller needs whichever owned payload that type carries.
+    /// The row count is bounded by <paramref name="limit"/> and every caller is a
+    /// latest-per-station or single-port read, not a history scan.
+    /// </summary>
     private static Task<List<PacketRecord>> GetLatestAsync(
         IQueryable<PacketRecord> query, int limit, CancellationToken cancellationToken) =>
         query.OrderByDescending(packet => packet.Id).Take(limit).ToListAsync(cancellationToken);
@@ -338,4 +414,31 @@ internal sealed class PacketQueryService(
         packets.ToDictionary(packet => packet.SourceSsid == AprsSsid.PrimaryStation
             ? packet.SourceBase
             : $"{packet.SourceBase}-{(int)packet.SourceSsid}");
+
+    private static DateTimeOffset ToUtcInstant(DateTime value) =>
+        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    /// <summary>Projection carrier for one trail row; never an entity.</summary>
+    private sealed class PositionTrailRow
+    {
+        public long Id { get; set; }
+
+        public string SourceBase { get; set; } = string.Empty;
+
+        public AprsSsid SourceSsid { get; set; }
+
+        public DateTime Timestamp { get; set; }
+
+        public Geo.Coordinate Location { get; set; } = new();
+    }
+
+    /// <summary>Projection carrier for one search candidate; never an entity.</summary>
+    private sealed class StationSearchRow
+    {
+        public string SourceBase { get; set; } = string.Empty;
+
+        public AprsSsid SourceSsid { get; set; }
+
+        public string? ObjectName { get; set; }
+    }
 }
