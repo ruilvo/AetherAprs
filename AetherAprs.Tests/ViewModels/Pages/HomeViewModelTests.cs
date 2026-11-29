@@ -607,7 +607,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
             return Task.CompletedTask;
         }
 
-        public Task StopAllPortsAsync() => Task.CompletedTask;
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 

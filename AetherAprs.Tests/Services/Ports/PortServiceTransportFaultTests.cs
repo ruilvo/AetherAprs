@@ -21,7 +21,8 @@ namespace AetherAprs.Tests.Services.Ports;
 
 /// <summary>
 /// The session owner must attribute a modem fault to the port that raised it
-/// without matching on the event sender instance.
+/// without matching on the event sender instance. The fault is reported through the
+/// runtime telemetry service, which is the single place a consumer observes it.
 /// </summary>
 public sealed class PortServiceTransportFaultTests
 {
@@ -42,14 +43,12 @@ public sealed class PortServiceTransportFaultTests
 
         using TempAppDatabase db = TempAppDatabase.Create(port);
         ScriptedPortModem modem = new();
-        await using PortService service = CreateService(db, modem);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
-
+        await using TestPortService.PortRuntime runtime = await CreateRuntimeAsync(db, modem);
         TaskCompletionSource<PortTransportFaultEventArgs> reported = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        service.TransportFaulted += (_, args) => reported.TrySetResult(args);
+        runtime.Telemetry.TransportFaulted += (_, args) => reported.TrySetResult(args);
 
-        await service.SetPortEnabledAsync(portId, true);
+        await runtime.Service.SetPortEnabledAsync(portId, true);
 
         InvalidOperationException expected = new("socket lost");
         modem.RaiseReceiveError(expected);
@@ -63,7 +62,7 @@ public sealed class PortServiceTransportFaultTests
     }
 
     [Fact]
-    public async Task StopAllPortsAsync_DisposesTheModemItStarted()
+    public async Task StoppingThePort_DisposesTheModemItStarted()
     {
         Guid portId = Guid.NewGuid();
         PortConfig port = new()
@@ -76,17 +75,18 @@ public sealed class PortServiceTransportFaultTests
 
         using TempAppDatabase db = TempAppDatabase.Create(port);
         ScriptedPortModem modem = new();
-        await using PortService service = CreateService(db, modem);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
+        await using TestPortService.PortRuntime runtime = await CreateRuntimeAsync(db, modem);
 
-        await service.SetPortEnabledAsync(portId, true);
-        await service.StopAllPortsAsync();
+        await runtime.Service.SetPortEnabledAsync(portId, true);
+        await runtime.Service.SetPortEnabledAsync(portId, false);
 
         Assert.Equal(1, modem.DisposeCount);
         Assert.Equal(1, modem.StopCount);
     }
 
-    private static PortService CreateService(TempAppDatabase db, IPortModem modem)
+    private static async Task<TestPortService.PortRuntime> CreateRuntimeAsync(
+        TempAppDatabase db,
+        IPortModem modem)
     {
         IDigipeaterService digipeater = Substitute.For<IDigipeaterService>();
         digipeater.GetDigipeatTargets(
@@ -96,7 +96,7 @@ public sealed class PortServiceTransportFaultTests
             Arg.Any<System.Collections.Generic.IReadOnlyList<PortInfo>>())
             .Returns([]);
 
-        return TestPortService.Create(
+        TestPortService.PortRuntime runtime = TestPortService.CreateRuntime(
             db,
             TestSessionManager.Create(new SingleModemFactory(modem)),
             new TestPortService.PortServiceCollaborators
@@ -105,6 +105,9 @@ public sealed class PortServiceTransportFaultTests
                 DigipeaterService = digipeater,
                 KeepAliveService = Substitute.For<IKeepAliveService>()
             });
+
+        await runtime.Service.InitializeAsync(TestContext.Current.CancellationToken);
+        return runtime;
     }
 
     private sealed class SingleModemFactory(IPortModem modem) : IModemFactory

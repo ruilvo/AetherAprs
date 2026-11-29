@@ -39,6 +39,9 @@ internal sealed class PortSessionManager : IPortSessionManager
     // It is deliberately not linked into stops: teardown must always run.
     private readonly CancellationTokenSource _disposalCts = new();
 
+    // 0 = live, 1 = disposing. Claimed once so two concurrent disposals cannot both
+    // run the teardown sweep or dispose the disposal token underneath a waiter.
+    private int _disposeState;
     private bool _disposed;
 
     public PortSessionManager(IModemFactory modemFactory, ILogger<PortSessionManager> logger)
@@ -238,17 +241,14 @@ internal sealed class PortSessionManager : IPortSessionManager
     {
         GC.SuppressFinalize(this);
 
-        lock (_stateLock)
+        if (Interlocked.CompareExchange(ref _disposeState, 1, 0) != 0)
         {
-            if (_disposed)
-            {
-                return;
-            }
+            return;
         }
 
         // Abort transports that are still opening; teardown below uses no token so
         // a shutdown can never be the reason a modem stays running.
-        _disposalCts.Cancel();
+        await _disposalCts.CancelAsync().ConfigureAwait(false);
         await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
         SessionSlot[] slots;
@@ -264,6 +264,7 @@ internal sealed class PortSessionManager : IPortSessionManager
             slot.Gate.Dispose();
         }
 
+        _disposalCts.Dispose();
         _logger.LogInformation("Disposed port session manager.");
     }
 
@@ -307,22 +308,53 @@ internal sealed class PortSessionManager : IPortSessionManager
                 throw;
             }
 
+            bool installed;
             lock (_stateLock)
             {
-                slot.Session = new ActiveSession
+                // Disposal snapshots the running set before it clears the slots, so a
+                // session installed after that snapshot would be dropped without ever
+                // being torn down: its socket, read loop and audio capture would keep
+                // running for the lifetime of the process.
+                installed = _disposeState == 0;
+                if (installed)
+                {
+                    slot.Session = new ActiveSession
+                    {
+                        Modem = modem,
+                        PacketHandler = packetHandler,
+                        ReceiveErrorHandler = errorHandler
+                    };
+
+                    // A successful connect ends the retry sequence; the next fault
+                    // starts a fresh attempt count.
+                    slot.FailedAttempts = 0;
+
+                    // A new session invalidates anything captured against the previous
+                    // one: frames heard on the old connection must not be replayed here.
+                    slot.Generation++;
+                }
+            }
+
+            if (!installed)
+            {
+                // The manager began disposing while this attempt was inside the
+                // transport: release the modem here rather than leaving it running.
+                _logger.LogInformation(
+                    "Discarding the {TransportName} modem for port {PortName} ({PortId}) because the session manager is disposing.",
+                    modem.TransportName,
+                    port.Name,
+                    port.Id);
+
+                await TearDownAsync(port.Id, new ActiveSession
                 {
                     Modem = modem,
                     PacketHandler = packetHandler,
                     ReceiveErrorHandler = errorHandler
-                };
+                }, CancellationToken.None).ConfigureAwait(false);
 
-                // A successful connect ends the retry sequence; the next fault starts
-                // a fresh attempt count.
-                slot.FailedAttempts = 0;
-
-                // A new session invalidates anything captured against the previous
-                // one: frames heard on the old connection must not be replayed here.
-                slot.Generation++;
+                return PortSessionStartResult.Cancelled(
+                    port.Id,
+                    new OperationCanceledException("The session manager is disposing."));
             }
 
             _logger.LogInformation(
@@ -463,19 +495,29 @@ internal sealed class PortSessionManager : IPortSessionManager
                 return PortSessionStopResult.NotRunning(portId);
             }
 
-            bool drainTimedOut = drained is not null &&
-                !await WaitForSendsAsync(portId, drained, sendDrainTimeout, cancellationToken).ConfigureAwait(false);
-
-            Exception? error = await TearDownAsync(portId, session, cancellationToken).ConfigureAwait(false);
-
-            lock (_stateLock)
+            bool drainTimedOut = false;
+            Exception? error;
+            try
             {
-                slot.Closing = false;
-                slot.Drained = null;
+                drainTimedOut = drained is not null &&
+                    !await WaitForSendsAsync(portId, drained, sendDrainTimeout, cancellationToken).ConfigureAwait(false);
 
-                // An operator stop ends the retry sequence, so a later manual start
-                // reports the first attempt again.
-                slot.FailedAttempts = 0;
+                error = await TearDownAsync(portId, session, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // The drain flag decides whether sends are refused; it must be cleared
+                // even when teardown throws, or every later send reports NotRunning for
+                // a port that starts again perfectly well.
+                lock (_stateLock)
+                {
+                    slot.Closing = false;
+                    slot.Drained = null;
+
+                    // An operator stop ends the retry sequence, so a later manual start
+                    // reports the first attempt again.
+                    slot.FailedAttempts = 0;
+                }
             }
 
             return error is null
@@ -516,7 +558,7 @@ internal sealed class PortSessionManager : IPortSessionManager
             await drained.WaitAsync(deadline.Token).ConfigureAwait(false);
             return true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(
                 "Port {PortId} still had a send in flight after {TimeoutSeconds} seconds; disposing its modem anyway.",

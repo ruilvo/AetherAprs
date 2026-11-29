@@ -63,7 +63,9 @@ public sealed class PortServiceStartGateTests
 
         Assert.Equal(1, factory.OpenCount);
 
-        await service.StopAllPortsAsync();
+        // Cleanup goes through the owner path, not a bulk stop: the façade has no
+        // separate teardown of its own any more.
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     private static PortService CreateService(TempAppDatabase db, IKissStreamFactory kissStreamFactory)

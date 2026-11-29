@@ -18,7 +18,13 @@ public sealed class PortItemViewModelTests : TestFixtureBase
 {
     [Fact]
     public void Constructor_NullConfig_Throws() => Assert.Throws<ArgumentNullException>(() =>
-                                                            new PortItemViewModel(null!, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, logger: null));
+        new PortItemViewModel(
+            null!,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            _ => { },
+            logger: null));
 
     [Fact]
     public void TypeName_MapsAprsIs()
@@ -49,13 +55,16 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public void StatusText_TracksIsEnabled()
+    public void StatusText_TracksThePublishedEnablement()
     {
-        PortItemViewModel vm = Create(new PortConfig { Name = "Port", IsEnabled = false });
+        PortConfig config = new() { Name = "Port", IsEnabled = false };
+        PortItemViewModel vm = Create(config);
 
         Assert.Equal(Localization.Strings.Get("Stopped"), vm.StatusText);
 
-        vm.IsEnabled = true;
+        // The card renders what the owner published; it does not decide the value.
+        config.IsEnabled = true;
+        vm.ApplyConfiguration(config);
 
         Assert.Equal(Localization.Strings.Get("Running"), vm.StatusText);
     }
@@ -95,31 +104,79 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public async Task PropertyChanges_InvokeCallbacks()
+    public async Task ToggleEnabled_AsksTheOwnerForTheInverseAndRendersItsAnswer()
     {
-        PortItemViewModel? toggled = null;
-        PortItemViewModel? mapToggled = null;
-        TaskCompletionSource<PortItemViewModel> toggledTcs = new();
-        TaskCompletionSource<PortItemViewModel> mapToggledTcs = new();
-        PortConfig config = new() { Name = "Port", IsEnabled = false, ShowOnMap = false };
-
+        bool? requested = null;
+        PortConfig config = new() { Name = "Port", IsEnabled = false };
         PortItemViewModel vm = new(
             config,
-            item => { toggled = item; toggledTcs.SetResult(item); return Task.CompletedTask; },
-            item => { mapToggled = item; mapToggledTcs.SetResult(item); return Task.CompletedTask; },
+            (item, enable) =>
+            {
+                requested = enable;
+                return Task.CompletedTask;
+            },
+            (_, _) => Task.CompletedTask,
             _ => Task.CompletedTask,
             _ => { },
-            logger: null)
-        {
-            IsEnabled = true,
-            ShowOnMap = true
-        };
+            logger: null);
 
-        await toggledTcs.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
-        await mapToggledTcs.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+        await vm.ToggleEnabledCommand.ExecuteAsync(null);
 
-        Assert.Same(vm, toggled);
-        Assert.Same(vm, mapToggled);
+        // The command asks for the target value; it never mutates the projection
+        // itself, so nothing can be saved that the owner did not accept.
+        Assert.True(requested);
+        Assert.False(vm.IsEnabled);
+
+        // Once the owner publishes the change, the card reflects it.
+        config.IsEnabled = true;
+        vm.ApplyConfiguration(config);
+        Assert.True(vm.IsEnabled);
+    }
+
+    [Fact]
+    public async Task ToggleShowOnMap_AsksTheOwnerForTheInverseAndRendersItsAnswer()
+    {
+        bool? requested = null;
+        PortConfig config = new() { Name = "Port", ShowOnMap = false };
+        PortItemViewModel vm = new(
+            config,
+            (_, _) => Task.CompletedTask,
+            (item, showOnMap) =>
+            {
+                requested = showOnMap;
+                return Task.CompletedTask;
+            },
+            _ => Task.CompletedTask,
+            _ => { },
+            logger: null);
+
+        await vm.ToggleShowOnMapCommand.ExecuteAsync(null);
+
+        Assert.True(requested);
+        Assert.False(vm.ShowOnMap);
+
+        config.ShowOnMap = true;
+        vm.ApplyConfiguration(config);
+        Assert.True(vm.ShowOnMap);
+    }
+
+    [Fact]
+    public async Task ToggleEnabled_WhenTheOwnerThrows_KeepsThePublishedValue()
+    {
+        PortConfig config = new() { Name = "Port", IsEnabled = true };
+        PortItemViewModel vm = new(
+            config,
+            (_, _) => throw new InvalidOperationException("persistence failed"),
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            _ => { },
+            logger: null);
+
+        // A failed save must not leave the card showing a value the database does
+        // not hold: the projection stays on the accepted value.
+        await vm.ToggleEnabledCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsEnabled);
     }
 
     [Fact]
@@ -129,8 +186,8 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         PortItemViewModel? edited = null;
         PortItemViewModel vm = new(
             new PortConfig { Name = "Port" },
-            _ => Task.CompletedTask,
-            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
             item => { deleted = item; return Task.CompletedTask; },
             item => edited = item,
             logger: null);
@@ -143,13 +200,11 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public void BuildConfig_ReturnsIndependentCopyWithCurrentFlags()
+    public void BuildConfig_ReturnsIndependentCopyOfThePublishedSnapshot()
     {
-        PortConfig config = new() { Name = "Port", IsEnabled = false, ShowOnMap = false };
+        PortConfig config = new() { Name = "Port", IsEnabled = true, ShowOnMap = true };
         PortItemViewModel vm = Create(config);
 
-        vm.IsEnabled = true;
-        vm.ShowOnMap = true;
         PortConfig built = vm.BuildConfig();
 
         // The item holds a snapshot of service state; building an edit config
@@ -158,94 +213,61 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         Assert.Equal(config.Id, built.Id);
         Assert.True(built.IsEnabled);
         Assert.True(built.ShowOnMap);
-        Assert.False(config.IsEnabled);
-        Assert.False(config.ShowOnMap);
 
         built.IsEnabled = false;
         Assert.True(vm.IsEnabled);
+        Assert.True(config.IsEnabled);
     }
 
     [Fact]
-    public void Constructor_DoesNotInvokeCallbacksDuringInitialization()
+    public void Constructor_DoesNotInvokeCallbacks()
     {
-        // This test prevents the infinite loop bug where setting properties
-        // during construction triggered callbacks that reloaded the ports list
+        // Regression: setting properties during construction used to fire the
+        // toggle callbacks, which reloaded the ports list while it was being built.
         int toggleCount = 0;
         int mapToggleCount = 0;
 
         PortConfig config = new()
         {
             Name = "Port",
-            IsEnabled = true,  // Setting to true during construction
-            ShowOnMap = true   // Setting to true during construction
+            IsEnabled = true,
+            ShowOnMap = true
         };
 
         PortItemViewModel vm = new(
             config,
-            _ => { toggleCount++; return Task.CompletedTask; },
-            _ => { mapToggleCount++; return Task.CompletedTask; },
+            (_, _) => { toggleCount++; return Task.CompletedTask; },
+            (_, _) => { mapToggleCount++; return Task.CompletedTask; },
             _ => Task.CompletedTask,
             _ => { },
             logger: null);
 
-        // Callbacks should NOT have been invoked during construction
         Assert.Equal(0, toggleCount);
         Assert.Equal(0, mapToggleCount);
-
-        // But properties should be set correctly
         Assert.True(vm.IsEnabled);
         Assert.True(vm.ShowOnMap);
     }
 
     [Fact]
-    public async Task PropertyChanges_AfterInitialization_InvokeCallbacks()
+    public void ApplyConfiguration_ForAnotherPort_Throws()
     {
-        // This test ensures callbacks ARE invoked after initialization
-        int toggleCount = 0;
-        int mapToggleCount = 0;
-        TaskCompletionSource<bool> toggleTcs = new();
-        TaskCompletionSource<bool> mapToggleTcs = new();
-        PortConfig config = new() { Name = "Port", IsEnabled = false, ShowOnMap = false };
+        PortItemViewModel vm = Create(new PortConfig { Name = "Port" });
+        PortConfig other = new() { Name = "Other" };
 
-        PortItemViewModel vm = new(
-            config,
-            _ => { toggleCount++; toggleTcs.TrySetResult(true); return Task.CompletedTask; },
-            _ => { mapToggleCount++; mapToggleTcs.TrySetResult(true); return Task.CompletedTask; },
-            _ => Task.CompletedTask,
-            _ => { },
-            logger: null);
-
-        // Verify no callbacks during construction
-        Assert.Equal(0, toggleCount);
-        Assert.Equal(0, mapToggleCount);
-
-        // Now change properties - callbacks SHOULD be invoked
-        vm.IsEnabled = true;
-        await toggleTcs.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
-        Assert.Equal(1, toggleCount);
-        Assert.Equal(0, mapToggleCount);
-
-        vm.ShowOnMap = true;
-        await mapToggleTcs.Task.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
-        Assert.Equal(1, toggleCount);
-        Assert.Equal(1, mapToggleCount);
+        Assert.Throws<ArgumentException>(() => vm.ApplyConfiguration(other));
     }
 
     [Fact]
     public void StatusIndicators_AreMutuallyExclusive()
     {
-        PortConfig config = new() { Name = "Port", IsEnabled = false };
+        PortConfig config = new() { Name = "Port", IsEnabled = true };
         PortItemViewModel vm = Create(config);
 
-        // A disabled port is stopped and nothing else.
-        Assert.True(vm.StatusIsStopped);
-        Assert.False(vm.StatusIsConnected);
-        Assert.False(vm.StatusIsBusy);
-        Assert.False(vm.StatusIsDegraded);
-
-        vm.IsEnabled = true;
+        // An enabled port with no session yet is busy, not connected.
         Assert.False(vm.StatusIsStopped);
         Assert.True(vm.StatusIsBusy);
+        Assert.False(vm.StatusIsConnected);
+        Assert.False(vm.StatusIsDegraded);
 
         vm.ApplySessionStatus(new PortSessionStatus(config.Id, PortSessionState.Connected));
         Assert.True(vm.StatusIsConnected);
@@ -257,6 +279,14 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         Assert.False(vm.StatusIsConnected);
         Assert.False(vm.StatusIsBusy);
         Assert.False(vm.StatusIsStopped);
+
+        // A disabled port is stopped and nothing else.
+        config.IsEnabled = false;
+        vm.ApplyConfiguration(config);
+        Assert.True(vm.StatusIsStopped);
+        Assert.False(vm.StatusIsConnected);
+        Assert.False(vm.StatusIsBusy);
+        Assert.False(vm.StatusIsDegraded);
     }
 
     [Fact]
@@ -273,7 +303,8 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         Assert.True(vm.HasError);
 
         // Turning the port off hides the error: it is no longer a problem to fix.
-        vm.IsEnabled = false;
+        config.IsEnabled = false;
+        vm.ApplyConfiguration(config);
         Assert.Null(vm.ErrorText);
         Assert.False(vm.HasError);
     }
@@ -304,5 +335,11 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     }
 
     private static PortItemViewModel Create(PortConfig config) =>
-        new(config, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, logger: null);
+        new(
+            config,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            _ => { },
+            logger: null);
 }

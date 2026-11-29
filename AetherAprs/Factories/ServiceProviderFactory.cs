@@ -158,7 +158,13 @@ public static class ServiceProviderFactory
             provider.GetRequiredService<RedactedSupportReportService>());
         services.AddSingleton<PortService>();
         services.AddSingleton<IPortService>(services => services.GetRequiredService<PortService>());
-        services.AddSingleton<IPortServiceTelemetry>(services => services.GetRequiredService<PortService>());
+
+        // Runtime port telemetry is its own service: it fans transmissions out to
+        // subscribers and owns the dropped-packet counters, so the port façade and
+        // the diagnostic report do not have to cast each other to read them.
+        services.AddSingleton<PortRuntimeTelemetry>();
+        services.AddSingleton<IRuntimePortTelemetry>(services =>
+            services.GetRequiredService<PortRuntimeTelemetry>());
         services.AddSingleton<ISessionPortController, PortSessionController>();
         services.AddSingleton<SessionCoordinator>();
         services.AddSingleton<IPortSessionSupervisor>(
@@ -166,6 +172,10 @@ public static class ServiceProviderFactory
         services.AddSingleton<ISessionStatusSource>(
             services => services.GetRequiredService<SessionCoordinator>());
         services.AddSingleton<SessionCoordinatorTelemetryBridge>();
+
+        // One owner for the KeepAliveReason.Ports hold, derived from the session
+        // intent instead of acquired by whichever component noticed a port start.
+        services.AddSingleton<PortKeepAliveCoordinator>();
 
         // One stop path for the in-app exit and the notification action: disarm
         // the session, stop ports and location, and release every keep-alive reason.

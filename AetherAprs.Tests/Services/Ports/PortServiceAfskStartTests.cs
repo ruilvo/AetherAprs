@@ -47,7 +47,7 @@ public sealed class PortServiceAfskStartTests
         Assert.True(service.Ports.Single(p => p.Id == portId).IsEnabled);
 
         // Cleanup
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     [Fact]

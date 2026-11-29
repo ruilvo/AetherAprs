@@ -188,6 +188,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         AddEditPortViewModel viewModel = new(
             nav,
             portService,
+            Substitute.For<IRuntimePortTelemetry>(),
             new KissStreamFactory([]),
             Substitute.For<IBluetoothLeScanner>(),
             Substitute.For<IBluetoothClassicDeviceProvider>(),
@@ -214,6 +215,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         AddEditPortViewModel viewModel = new(
             nav,
             portService,
+            Substitute.For<IRuntimePortTelemetry>(),
             new KissStreamFactory([]),
             Substitute.For<IBluetoothLeScanner>(),
             Substitute.For<IBluetoothClassicDeviceProvider>(),
@@ -725,6 +727,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         AddEditPortViewModel viewModel = new(
             navigation,
             portService,
+            Substitute.For<IRuntimePortTelemetry>(),
             kissStreamFactory,
             Substitute.For<IBluetoothLeScanner>(),
             Substitute.For<IBluetoothClassicDeviceProvider>(),
@@ -790,7 +793,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         bleScanner ??= Substitute.For<IBluetoothLeScanner>();
         IBluetoothClassicDeviceProvider btClassic = Substitute.For<IBluetoothClassicDeviceProvider>();
 
-        AddEditPortViewModel vm = new(nav, portService, kissFactory, bleScanner, btClassic, new AprsIsFilterBuilderViewModel(), pttService: pttService);
+        AddEditPortViewModel vm = new(nav, portService, Substitute.For<IRuntimePortTelemetry>(), kissFactory, bleScanner, btClassic, new AprsIsFilterBuilderViewModel(), pttService: pttService);
         if (initialize)
         {
             vm.Initialize("N0CALL", 1);

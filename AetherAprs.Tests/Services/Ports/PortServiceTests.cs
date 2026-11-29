@@ -248,7 +248,7 @@ public sealed class PortServiceTests
         TcpKissTransportSettings tcp = Assert.IsType<TcpKissTransportSettings>(kiss.Transport);
         Assert.Equal(8002, tcp.Port);
 
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class PortServiceTests
         Assert.Equal(1, factory.OpenCount);
         Assert.True(Assert.Single(service.Ports).IsEnabled);
 
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     private static PortService CreateService(

@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
@@ -74,19 +75,62 @@ public partial class PortsViewModel : ViewModelBase, IDisposable
 
     private void LoadPorts()
     {
-        PortItems.Clear();
+        // The list is reconciled, not rebuilt: a rebuild would replace every card and
+        // drop the runtime session status the operator is reading, so the page would
+        // flash "starting" every time any port was saved.
+        List<Guid> removed = [];
+        foreach (PortItemViewModel item in PortItems)
+        {
+            if (_portService.Ports.All(port => port.Id != item.Id))
+            {
+                removed.Add(item.Id);
+            }
+        }
+
+        foreach (Guid id in removed)
+        {
+            for (int index = PortItems.Count - 1; index >= 0; index--)
+            {
+                if (PortItems[index].Id == id)
+                {
+                    PortItems.RemoveAt(index);
+                }
+            }
+        }
+
         foreach (PortConfig port in _portService.Ports)
         {
-            PortItemViewModel item = new(
-                port,
-                OnTogglePortAsync,
-                OnToggleShowOnMapAsync,
-                OnDeletePortAsync,
-                OnEditPort,
-                _loggerFactory.CreateLogger<PortItemViewModel>());
+            PortItemViewModel? item = null;
+            foreach (PortItemViewModel candidate in PortItems)
+            {
+                if (candidate.Id == port.Id)
+                {
+                    item = candidate;
+                    break;
+                }
+            }
+
+            if (item is null)
+            {
+                item = new PortItemViewModel(
+                    port,
+                    OnTogglePortAsync,
+                    OnToggleShowOnMapAsync,
+                    OnDeletePortAsync,
+                    OnEditPort,
+                    _loggerFactory.CreateLogger<PortItemViewModel>());
+                PortItems.Add(item);
+                item.ApplySessionStatus(FindSessionStatus(port.Id));
+                continue;
+            }
+
+            // An existing card re-projects the owner's snapshot: this is how a toggle
+            // that the service accepted, and a toggle it rejected, both end at the
+            // value the database actually holds.
+            item.ApplyConfiguration(port);
             item.ApplySessionStatus(FindSessionStatus(port.Id));
-            PortItems.Add(item);
         }
+
         OnPropertyChanged(nameof(HasPorts));
     }
 
@@ -161,18 +205,26 @@ public partial class PortsViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task OnTogglePortAsync(PortItemViewModel item)
+    private async Task OnTogglePortAsync(PortItemViewModel item, bool enable)
     {
-        _logger.LogInformation("Toggle port {PortName} ({PortId}) Enabled={IsEnabled}", item.Name, item.Id, item.IsEnabled);
-        await _portService.SetPortEnabledAsync(item.Id, item.IsEnabled);
+        _logger.LogInformation(
+            "Set port {PortName} ({PortId}) enabled={Enable}",
+            item.Name,
+            item.Id,
+            enable);
+        await _portService.SetPortEnabledAsync(item.Id, enable);
         _transientFeedbackService?.Show(Localization.Strings.Format(
-            item.IsEnabled ? "PortStartedFeedback" : "PortStoppedFeedback", item.Name));
+            enable ? "PortStartedFeedback" : "PortStoppedFeedback", item.Name));
     }
 
-    private async Task OnToggleShowOnMapAsync(PortItemViewModel item)
+    private async Task OnToggleShowOnMapAsync(PortItemViewModel item, bool showOnMap)
     {
-        _logger.LogInformation("Toggle ShowOnMap for port {PortName} ({PortId}) ShowOnMap={ShowOnMap}", item.Name, item.Id, item.ShowOnMap);
-        await _portService.SetPortShowOnMapAsync(item.Id, item.ShowOnMap);
+        _logger.LogInformation(
+            "Set port {PortName} ({PortId}) showOnMap={ShowOnMap}",
+            item.Name,
+            item.Id,
+            showOnMap);
+        await _portService.SetPortShowOnMapAsync(item.Id, showOnMap);
     }
 
     private async Task OnDeletePortAsync(PortItemViewModel item)

@@ -94,7 +94,7 @@ public sealed class PortTransmitPolicyTests
     }
 
     [Fact]
-    public async Task SendAsync_NoSessionAndEnabledPort_StartsThroughTheSupervisorThenSends()
+    public async Task SendAsync_NoSessionAndEnabledPort_ConnectsOnceThroughTheSupervisorThenSends()
     {
         PortConfig port = CreatePort(isEnabled: true);
         IPortSessionManager sessionManager = Substitute.For<IPortSessionManager>();
@@ -103,7 +103,7 @@ public sealed class PortTransmitPolicyTests
             .Returns(PortSessionSendStatus.NotRunning, PortSessionSendStatus.Sent);
         IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
         supervisor
-            .StartPortAsync(port.Id, Arg.Any<CancellationToken>())
+            .ConnectOnceAsync(port.Id, Arg.Any<CancellationToken>())
             .Returns(new PortSessionStatus(port.Id, PortSessionState.Connected));
 
         PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);
@@ -116,9 +116,10 @@ public sealed class PortTransmitPolicyTests
 
         Assert.Equal(PortSessionSendStatus.Sent, outcome.Status);
         Assert.True(outcome.StartedSession);
-        // The policy asks the lifecycle owner, never the modem owner directly, so an
-        // implicit start is visible in the status the operator is looking at.
-        await supervisor.Received(1).StartPortAsync(port.Id, Arg.Any<CancellationToken>());
+        // The policy asks the lifecycle owner for a one-shot connect, never for a
+        // supervised start: a single packet must not arm a permanent retry loop.
+        await supervisor.Received(1).ConnectOnceAsync(port.Id, Arg.Any<CancellationToken>());
+        await supervisor.DidNotReceive().StartPortAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         await sessionManager.DidNotReceive().StartAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>());
     }
 
@@ -132,7 +133,7 @@ public sealed class PortTransmitPolicyTests
             .Returns(PortSessionSendStatus.NotRunning);
         IPortSessionSupervisor supervisor = Substitute.For<IPortSessionSupervisor>();
         supervisor
-            .StartPortAsync(port.Id, Arg.Any<CancellationToken>())
+            .ConnectOnceAsync(port.Id, Arg.Any<CancellationToken>())
             .Returns(new PortSessionStatus(port.Id, PortSessionState.Degraded) { Error = "modem refused" });
 
         PortTransmitPolicy policy = new(new StubConfigurationSource(port), sessionManager, supervisor);

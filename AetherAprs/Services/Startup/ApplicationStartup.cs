@@ -29,7 +29,7 @@ public sealed class ApplicationStartup : IApplicationStartup
     private readonly ILogger<ApplicationStartup> _logger;
     private readonly IDiagnosticEventSink? _diagnostics;
     private readonly Lock _runLock = new();
-    private Task<StartupReport>? _run;
+    private TaskCompletionSource<StartupReport>? _run;
     private StartupReport? _report;
 
     /// <summary>
@@ -63,11 +63,108 @@ public sealed class ApplicationStartup : IApplicationStartup
     /// <inheritdoc />
     public Task<StartupReport> RunAsync(CancellationToken cancellationToken = default)
     {
+        TaskCompletionSource<StartupReport> run;
+        bool drives;
+
         // Concurrent callers share the one run: a second activity creation must
-        // observe the first run's outcome instead of arming or stopping again.
+        // observe the first run's outcome instead of arming or stopping again. Only
+        // the caller that created the ticket drives the steps; a caller that merely
+        // joined the run waits for the outcome. Without this, two calls before the
+        // first completes both walked the sequence and ran every step twice.
         lock (_runLock)
         {
-            return _run ??= RunStepsAsync(cancellationToken);
+            if (_run is null)
+            {
+                _run = new TaskCompletionSource<StartupReport>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                drives = true;
+            }
+            else
+            {
+                drives = false;
+            }
+
+            run = _run;
+        }
+
+        // A run the caller cancelled before it started is not a run worth caching:
+        // leaving it in place would make every later caller observe a cancelled
+        // startup and the session would never arm again. The caller still receives a
+        // report, so the skipped sequence is visible instead of surfacing as a throw.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            lock (_runLock)
+            {
+                if (ReferenceEquals(_run, run))
+                {
+                    _run = null;
+                }
+            }
+
+            return Task.FromResult(BuildSkippedReport());
+        }
+
+        if (drives)
+        {
+            _ = DriveAsync(run, cancellationToken);
+        }
+
+        return run.Task;
+    }
+
+    /// <summary>
+    /// Describes a run that never started because its caller was already cancelled.
+    /// </summary>
+    private StartupReport BuildSkippedReport()
+    {
+        List<StartupStepResult> results = [with(_steps.Length)];
+        foreach (StartupStep step in _steps)
+        {
+            results.Add(new StartupStepResult(step.Name, StartupStepOutcome.Skipped, TimeSpan.Zero, null));
+        }
+
+        return new StartupReport(results, wasCancelled: true);
+    }
+
+    private async Task DriveAsync(
+        TaskCompletionSource<StartupReport> run,
+        CancellationToken cancellationToken)
+    {
+        if (run.Task.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            StartupReport report = await RunStepsAsync(cancellationToken).ConfigureAwait(false);
+            run.TrySetResult(report);
+        }
+        catch (OperationCanceledException exception)
+        {
+            // A cancelled run must not stay cached: the operator can start again
+            // (a process restart, a resumed activity) and needs a fresh attempt.
+            lock (_runLock)
+            {
+                if (ReferenceEquals(_run, run))
+                {
+                    _run = null;
+                }
+            }
+
+            run.TrySetCanceled(exception.CancellationToken);
+        }
+        catch (Exception exception)
+        {
+            lock (_runLock)
+            {
+                if (ReferenceEquals(_run, run))
+                {
+                    _run = null;
+                }
+            }
+
+            run.TrySetException(exception);
         }
     }
 
@@ -136,7 +233,14 @@ public sealed class ApplicationStartup : IApplicationStartup
         }
 
         StartupReport report = new(results, cancelled);
-        Volatile.Write(ref _report, report);
+
+        // A cancelled run has not established application state, so it is not
+        // recorded as the run that happened: HasRun and LastReport drive the
+        // "start once per process" decision and they must stay clear.
+        if (!report.WasCancelled)
+        {
+            Volatile.Write(ref _report, report);
+        }
 
         if (report.Succeeded)
         {

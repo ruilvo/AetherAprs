@@ -17,15 +17,33 @@ using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.ViewModels.Components;
 
+/// <summary>
+/// One port card. It renders a projection of the persisted configuration and the
+/// runtime session status; it never owns either.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Enabling a port and marking it on the map are commands, not property writes. A
+/// two-way binding into <c>IsEnabled</c> made the setter the write path, so the view
+/// had to fire a background task from a property change and swallow its failure by
+/// inverting the value again. That inversion could not tell "the save failed" from
+/// "someone else changed the port", and it left the card showing a value no owner had
+/// accepted.
+/// </para>
+/// <para>
+/// Instead the command asks the owner for an explicit target value, and the card
+/// afterwards renders whatever the owner published. A failed save simply leaves the
+/// previous projection in place, which is the state the database still holds.
+/// </para>
+/// </remarks>
 public partial class PortItemViewModel : ViewModelBase
 {
-    private readonly PortConfig _config;
-    private readonly Func<PortItemViewModel, Task> _onToggle;
-    private readonly Func<PortItemViewModel, Task> _onShowOnMapToggle;
+    private readonly Func<PortItemViewModel, bool, Task> _onToggle;
+    private readonly Func<PortItemViewModel, bool, Task> _onShowOnMapToggle;
     private readonly Func<PortItemViewModel, Task> _onDelete;
     private readonly Action<PortItemViewModel> _onEdit;
     private readonly ILogger<PortItemViewModel>? _logger;
-    private bool _isInitializing;
+    private PortConfig _config;
     private PortSessionStatus? _sessionStatus;
 
     public Guid Id => _config.Id;
@@ -142,11 +160,13 @@ public partial class PortItemViewModel : ViewModelBase
     private static string? FormatActivity(DateTimeOffset? utc) =>
         utc?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
 
+    /// <summary>The persisted enablement this card renders.</summary>
     [ObservableProperty]
-    public partial bool IsEnabled { get; set; }
+    public partial bool IsEnabled { get; private set; }
 
+    /// <summary>The persisted map visibility this card renders.</summary>
     [ObservableProperty]
-    public partial bool ShowOnMap { get; set; }
+    public partial bool ShowOnMap { get; private set; }
 
     /// <summary>
     /// Applies the runtime session status for this port and refreshes the rendered
@@ -156,6 +176,38 @@ public partial class PortItemViewModel : ViewModelBase
     {
         _sessionStatus = status;
         RaiseStatusProperties();
+    }
+
+    /// <summary>
+    /// Applies the persisted configuration this card renders.
+    /// </summary>
+    /// <remarks>
+    /// The owner calls this after a successful save and after every configuration
+    /// snapshot, so the card's toggle and map state can only ever show a value an
+    /// owner accepted.
+    /// </remarks>
+    public void ApplyConfiguration(PortConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (config.Id != _config.Id)
+        {
+            throw new ArgumentException(
+                "The configuration belongs to a different port.",
+                nameof(config));
+        }
+
+        _config = config;
+
+        bool enablementChanged = IsEnabled != config.IsEnabled;
+        IsEnabled = config.IsEnabled;
+        ShowOnMap = config.ShowOnMap;
+
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(TypeName));
+        if (enablementChanged)
+        {
+            RaiseStatusProperties();
+        }
     }
 
     /// <summary>
@@ -179,72 +231,71 @@ public partial class PortItemViewModel : ViewModelBase
 
     public PortItemViewModel(
         PortConfig config,
-        Func<PortItemViewModel, Task> onToggle,
-        Func<PortItemViewModel, Task> onShowOnMapToggle,
+        Func<PortItemViewModel, bool, Task> onToggle,
+        Func<PortItemViewModel, bool, Task> onShowOnMapToggle,
         Func<PortItemViewModel, Task> onDelete,
         Action<PortItemViewModel> onEdit,
         ILogger<PortItemViewModel>? logger = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _onToggle = onToggle;
-        _onShowOnMapToggle = onShowOnMapToggle;
-        _onDelete = onDelete;
-        _onEdit = onEdit;
+        _onToggle = onToggle ?? throw new ArgumentNullException(nameof(onToggle));
+        _onShowOnMapToggle = onShowOnMapToggle ?? throw new ArgumentNullException(nameof(onShowOnMapToggle));
+        _onDelete = onDelete ?? throw new ArgumentNullException(nameof(onDelete));
+        _onEdit = onEdit ?? throw new ArgumentNullException(nameof(onEdit));
         _logger = logger;
 
-        _isInitializing = true;
         IsEnabled = config.IsEnabled;
         ShowOnMap = config.ShowOnMap;
-        _isInitializing = false;
     }
 
-    partial void OnIsEnabledChanged(bool value)
-    {
-        RaiseStatusProperties();
-        if (!_isInitializing)
-        {
-            _ = HandleToggleAsync();
-        }
-    }
-
-    partial void OnShowOnMapChanged(bool value)
-    {
-        if (!_isInitializing)
-        {
-            _ = HandleShowOnMapToggleAsync();
-        }
-    }
-
-    private async Task HandleToggleAsync()
+    /// <summary>
+    /// Asks the owner to enable or disable the port. The card only changes once the
+    /// owner republishes the configuration, so a rejected change leaves the previous
+    /// value visible instead of a value nothing accepted.
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleEnabledAsync()
     {
         try
         {
-            await _onToggle(this);
+            await _onToggle(this, !IsEnabled);
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            _logger?.LogError(ex, "Error toggling port {PortName} (ID: {PortId})", Name, Id);
-            // Revert the toggle on failure
-            _isInitializing = true;
-            IsEnabled = !IsEnabled;
-            _isInitializing = false;
+            _logger?.LogError(
+                exception,
+                "Enabling port {PortName} ({PortId}) failed.",
+                Name,
+                Id);
         }
+
+        // The switch is a one-way projection of the persisted value. Re-raising the
+        // value after the owner ran is what returns the control to the accepted
+        // state: on success it is already there, on failure the toggle springs back
+        // instead of showing a change nothing saved.
+        OnPropertyChanged(nameof(IsEnabled));
     }
 
-    private async Task HandleShowOnMapToggleAsync()
+    /// <summary>
+    /// Asks the owner to show or hide the port on the map.
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleShowOnMapAsync()
     {
         try
         {
-            await _onShowOnMapToggle(this);
+            await _onShowOnMapToggle(this, !ShowOnMap);
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            _logger?.LogError(ex, "Error toggling ShowOnMap for port {PortName} (ID: {PortId})", Name, Id);
-            // Revert on failure
-            _isInitializing = true;
-            ShowOnMap = !ShowOnMap;
-            _isInitializing = false;
+            _logger?.LogError(
+                exception,
+                "Changing the map visibility of port {PortName} ({PortId}) failed.",
+                Name,
+                Id);
         }
+
+        OnPropertyChanged(nameof(ShowOnMap));
     }
 
     [RelayCommand]
@@ -253,16 +304,12 @@ public partial class PortItemViewModel : ViewModelBase
     [RelayCommand]
     private async Task DeleteAsync() => await _onDelete(this);
 
-    [RelayCommand]
-    private void ToggleShowOnMap() => ShowOnMap = !ShowOnMap;
-
-    public PortConfig BuildConfig()
-    {
+    /// <summary>
+    /// The configuration this card represents, including the values the operator
+    /// confirmed. Used by the editor as its starting snapshot.
+    /// </summary>
+    public PortConfig BuildConfig() =>
         // Return a copy: the item's config is a snapshot of service state and
         // must not be mutated as a side effect of opening the edit form.
-        PortConfig config = _config.Clone();
-        config.IsEnabled = IsEnabled;
-        config.ShowOnMap = ShowOnMap;
-        return config;
-    }
+        _config.Clone();
 }

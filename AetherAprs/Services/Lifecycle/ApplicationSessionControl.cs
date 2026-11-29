@@ -71,6 +71,7 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
     private readonly IPortSessionSupervisor _supervisor;
     private readonly ILocationCoordinator _locationCoordinator;
     private readonly IKeepAliveService _keepAliveService;
+    private readonly PortKeepAliveCoordinator _portKeepAlive;
     private readonly ILogger<ApplicationSessionControl> _logger;
     private readonly SemaphoreSlim _stopGate = new(1, 1);
     private bool _disposed;
@@ -81,21 +82,25 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
     /// <param name="supervisor">The session supervisor that owns the intent and every modem.</param>
     /// <param name="locationCoordinator">The owner of the location worker and its purposes.</param>
     /// <param name="keepAliveService">The serialized foreground-service hold.</param>
+    /// <param name="portKeepAlive">The single owner of the port keep-alive reason.</param>
     /// <param name="logger">The logger for stop failures.</param>
     public ApplicationSessionControl(
         IPortSessionSupervisor supervisor,
         ILocationCoordinator locationCoordinator,
         IKeepAliveService keepAliveService,
+        PortKeepAliveCoordinator portKeepAlive,
         ILogger<ApplicationSessionControl> logger)
     {
         ArgumentNullException.ThrowIfNull(supervisor);
         ArgumentNullException.ThrowIfNull(locationCoordinator);
         ArgumentNullException.ThrowIfNull(keepAliveService);
+        ArgumentNullException.ThrowIfNull(portKeepAlive);
         ArgumentNullException.ThrowIfNull(logger);
 
         _supervisor = supervisor;
         _locationCoordinator = locationCoordinator;
         _keepAliveService = keepAliveService;
+        _portKeepAlive = portKeepAlive;
         _logger = logger;
     }
 
@@ -136,9 +141,13 @@ public sealed class ApplicationSessionControl : IApplicationSessionControl, IDis
                 "keepalive-location",
                 () => _keepAliveService.ReleaseAsync(KeepAliveReason.LocationTracking),
                 failures).ConfigureAwait(false);
+            // The port hold belongs to PortKeepAliveCoordinator. Releasing it here
+            // directly used to be the second owner of the same reason: the coordinator
+            // still thought it held it and would skip a later release. Asking the owner
+            // to sync keeps the reason and its bookkeeping in one place.
             await RunStepAsync(
                 "keepalive-ports",
-                () => _keepAliveService.ReleaseAsync(KeepAliveReason.Ports),
+                _portKeepAlive.SyncAsync,
                 failures).ConfigureAwait(false);
         }
         finally

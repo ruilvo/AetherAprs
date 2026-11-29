@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
+using AetherAprs.Services.Lifecycle;
+using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.Startup;
 
@@ -21,17 +24,23 @@ namespace AetherAprs.Tests.Services.Startup;
 public sealed class SessionStartupTests
 {
     [Fact]
-    public async Task StartAsync_ArmsEveryEnabledPort()
+    public async Task StartAsync_ArmsEveryEnabledPort_AndHoldsTheForegroundService()
     {
         PortConfig enabled = CreatePort("Enabled", enabled: true);
         PortConfig disabled = CreatePort("Disabled", enabled: false);
         IPortService portService = CreatePortService(enabled, disabled);
+        FakeKeepAliveService keepAlive = new();
 
         await using SessionCoordinator coordinator = CreateCoordinator();
+        await using PortKeepAliveCoordinator portKeepAlive = new(
+            coordinator,
+            keepAlive,
+            NullLogger<PortKeepAliveCoordinator>.Instance);
         await using SessionCoordinatorTelemetryBridge bridge = CreateBridge(portService, coordinator);
         SessionStartup startup = new(
             portService,
             coordinator,
+            portKeepAlive,
             bridge,
             NullLogger<SessionStartup>.Instance);
 
@@ -40,18 +49,28 @@ public sealed class SessionStartupTests
         Assert.True(coordinator.Intent.IsArmed);
         Assert.True(coordinator.Intent.Includes(enabled.Id));
         Assert.False(coordinator.Intent.Includes(disabled.Id));
+
+        // A cold launch with an enabled port must hold the foreground service, or
+        // Android may kill the process while the modem is connecting.
+        Assert.Contains(KeepAliveReason.Ports, keepAlive.Acquired);
     }
 
     [Fact]
-    public async Task StartAsync_WithoutEnabledPorts_LeavesTheSessionDisarmed()
+    public async Task StartAsync_WithoutEnabledPorts_LeavesTheSessionDisarmedAndReleasesTheHold()
     {
         IPortService portService = CreatePortService(CreatePort("Disabled", enabled: false));
+        FakeKeepAliveService keepAlive = new();
 
         await using SessionCoordinator coordinator = CreateCoordinator();
+        await using PortKeepAliveCoordinator portKeepAlive = new(
+            coordinator,
+            keepAlive,
+            NullLogger<PortKeepAliveCoordinator>.Instance);
         await using SessionCoordinatorTelemetryBridge bridge = CreateBridge(portService, coordinator);
         SessionStartup startup = new(
             portService,
             coordinator,
+            portKeepAlive,
             bridge,
             NullLogger<SessionStartup>.Instance);
 
@@ -59,6 +78,7 @@ public sealed class SessionStartupTests
 
         Assert.False(coordinator.Intent.IsArmed);
         Assert.Equal(SessionLifecycleState.Stopped, coordinator.State);
+        Assert.DoesNotContain(KeepAliveReason.Ports, keepAlive.Acquired);
     }
 
     private static SessionCoordinator CreateCoordinator()
@@ -81,14 +101,16 @@ public sealed class SessionStartupTests
     private static SessionCoordinatorTelemetryBridge CreateBridge(
         IPortService portService,
         SessionCoordinator coordinator) =>
-        new(portService, coordinator, NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
+        new(
+            portService,
+            Substitute.For<IRuntimePortTelemetry>(),
+            coordinator,
+            NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
 
     private static IPortService CreatePortService(params PortConfig[] ports)
     {
-        // The telemetry bridge subscribes to transport events, so the double must
-        // implement both interfaces the production PortService exposes.
-        IPortService portService = Substitute.For<IPortService, IPortServiceTelemetry>();
-        ((IPortService)portService).Ports.Returns(ports);
+        IPortService portService = Substitute.For<IPortService>();
+        portService.Ports.Returns(ports);
         return portService;
     }
 
@@ -100,4 +122,35 @@ public sealed class SessionStartupTests
             IsEnabled = enabled,
             TypeSettings = new KissSettings { Transport = new TcpKissTransportSettings() }
         };
+
+    private sealed class FakeKeepAliveService : IKeepAliveService
+    {
+        public List<KeepAliveReason> Acquired { get; } = [];
+
+        public List<KeepAliveReason> Released { get; } = [];
+
+        public KeepAliveStatus Status { get; private set; } =
+            KeepAliveStatus.Stopped(ForegroundServiceType.None);
+
+#pragma warning disable CS0067 // The test double never raises the change event.
+        public event EventHandler<KeepAliveStatusChangedEventArgs>? StatusChanged;
+#pragma warning restore CS0067
+
+        public Task<KeepAliveStatus> AcquireAsync(KeepAliveReason reason)
+        {
+            Acquired.Add(reason);
+            Status = KeepAliveStatus.Active(Acquired, ForegroundServiceType.None);
+            return Task.FromResult(Status);
+        }
+
+        public Task<KeepAliveStatus> ReleaseAsync(KeepAliveReason reason)
+        {
+            Released.Add(reason);
+            Acquired.Remove(reason);
+            Status = Acquired.Count == 0
+                ? KeepAliveStatus.Stopped(ForegroundServiceType.None)
+                : KeepAliveStatus.Active(Acquired, ForegroundServiceType.None);
+            return Task.FromResult(Status);
+        }
+    }
 }

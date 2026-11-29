@@ -71,4 +71,12 @@ public sealed class PortSessionController(
         await sessionManager
             .StopAsync(portId, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
+
+    public async Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+        // Forgetting is the deleted-port path: the session manager discards the
+        // per-port gate and generation along with the modem, so a port that no
+        // longer exists cannot keep runtime state until the process exits.
+        await sessionManager
+            .RemoveAsync(portId, cancellationToken)
+            .ConfigureAwait(false);
 }

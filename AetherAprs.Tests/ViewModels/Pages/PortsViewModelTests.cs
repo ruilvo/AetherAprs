@@ -145,8 +145,10 @@ public sealed class PortsViewModelTests
         IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
         PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         PortItemViewModel item = Assert.Single(viewModel.PortItems);
+        Assert.False(item.IsEnabled);
 
-        item.IsEnabled = true;
+        // Toggling is a request to the owner; the card renders the answer.
+        await item.ToggleEnabledCommand.ExecuteAsync(null);
         await portService.LastOperation;
 
         Assert.Equal(port.Id, portService.LastPortId);
@@ -285,7 +287,6 @@ public sealed class PortsViewModelTests
             return Task.CompletedTask;
         }
         public Task SendPacketAsync(Guid id, AprsPacket packet) => Task.CompletedTask;
-        public Task StopAllPortsAsync() => Task.CompletedTask;
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
@@ -302,12 +303,18 @@ public sealed class PortsViewModelTests
 
         public IReadOnlyList<PortSessionStatus> Ports => PortList;
 
+        public SessionLifecycleState State { get; private set; } = SessionLifecycleState.Stopped;
+
+        public bool IsArmed { get; private set; }
+
         public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
 
         public void Publish(params PortSessionStatus[] ports)
         {
             PortList.Clear();
             PortList.AddRange(ports);
+            State = SessionLifecycleState.Running;
+            IsArmed = true;
             StateChanged?.Invoke(
                 this,
                 new SessionStateChangedEventArgs(

@@ -402,6 +402,9 @@ public sealed class SessionCoordinatorTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
         }
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class RecordingStateStore : ISessionStateStore

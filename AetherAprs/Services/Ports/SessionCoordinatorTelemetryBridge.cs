@@ -26,25 +26,26 @@ public sealed class SessionCoordinatorTelemetryBridge : IAsyncDisposable
     public const int DefaultObservationCapacity = 1024;
 
     private readonly IPortService _portService;
-    private readonly IPortServiceTelemetry _telemetry;
+    private readonly IRuntimePortTelemetry _telemetry;
     private readonly SessionCoordinator _coordinator;
     private readonly SessionTelemetryIntake _intake;
     private bool _disposed;
 
     public SessionCoordinatorTelemetryBridge(
         IPortService portService,
+        IRuntimePortTelemetry telemetry,
         SessionCoordinator coordinator,
         ILogger<SessionCoordinatorTelemetryBridge> logger,
         int observationCapacity = DefaultObservationCapacity)
     {
         ArgumentNullException.ThrowIfNull(portService);
+        ArgumentNullException.ThrowIfNull(telemetry);
         ArgumentNullException.ThrowIfNull(coordinator);
         ArgumentNullException.ThrowIfNull(logger);
 
         _portService = portService;
+        _telemetry = telemetry;
         _coordinator = coordinator;
-        _telemetry = portService as IPortServiceTelemetry
-            ?? throw new ArgumentException("The port service must expose transport telemetry.", nameof(portService));
         _intake = new SessionTelemetryIntake(HandleAsync, logger, observationCapacity);
 
         _portService.PacketReceived += OnPacketReceived;

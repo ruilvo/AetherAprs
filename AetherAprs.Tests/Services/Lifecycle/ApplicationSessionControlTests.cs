@@ -79,15 +79,22 @@ public sealed class ApplicationSessionControlTests
         FakeLocationTrackingService location = new();
         FakeKeepAliveService keepAlive = new();
         await using SessionCoordinator coordinator = CreateCoordinator(new FakePortController());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        _ = await coordinator.StartPortAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
         ApplicationSessionControl control = CreateControl(coordinator, location: location, keepAlive: keepAlive);
 
         ApplicationSessionStopResult result = await control.StopAsync();
 
         Assert.True(result.Succeeded);
         Assert.True(location.StopCalled);
-        Assert.Equal(
-            new[] { KeepAliveReason.LocationTracking, KeepAliveReason.Ports },
-            keepAlive.Released);
+
+        // Order is not part of the contract: the port hold is released by the
+        // coordinator's state-change handler as soon as the session disarms, which
+        // can be before the explicit location step runs. What matters is that both
+        // reasons end up released.
+        Assert.Contains(KeepAliveReason.LocationTracking, keepAlive.Released);
+        Assert.Contains(KeepAliveReason.Ports, keepAlive.Released);
+        Assert.Equal(2, keepAlive.Released.Count);
     }
 
     [Fact]
@@ -151,20 +158,38 @@ public sealed class ApplicationSessionControlTests
         Assert.True(result.Succeeded);
         Assert.False(coordinator.Intent.IsArmed);
         Assert.True(location.StopCalled);
-        Assert.Equal(2, keepAlive.Released.Count);
+
+        // The port reason is derived from the session intent, so a disarmed session
+        // never held it: the coordinator skips the release instead of asking the
+        // platform to clear a reason nobody acquired.
+        Assert.Equal([KeepAliveReason.LocationTracking], keepAlive.Released);
     }
 
     private static ApplicationSessionControl CreateControl(
         SessionCoordinator coordinator,
         FakeLocationTrackingService? location = null,
-        FakeKeepAliveService? keepAlive = null) => new(
+        FakeKeepAliveService? keepAlive = null)
+    {
+        FakeKeepAliveService keepAliveService = keepAlive ?? new FakeKeepAliveService();
+        PortKeepAliveCoordinator portKeepAlive = new(
+            coordinator,
+            keepAliveService,
+            NullLogger<PortKeepAliveCoordinator>.Instance);
+
+        // Reflect the session the test already armed, which is what the startup
+        // phase does once it has armed the intent.
+        portKeepAlive.SyncAsync().GetAwaiter().GetResult();
+
+        return new(
             coordinator,
             new LocationCoordinator(
-            location ?? new FakeLocationTrackingService(),
-            TimeProvider.System,
-            NullLogger<LocationCoordinator>.Instance),
-            keepAlive ?? new FakeKeepAliveService(),
+                location ?? new FakeLocationTrackingService(),
+                TimeProvider.System,
+                NullLogger<LocationCoordinator>.Instance),
+            keepAliveService,
+            portKeepAlive,
             NullLogger<ApplicationSessionControl>.Instance);
+    }
 
     private static SessionCoordinator CreateCoordinator(ISessionPortController controller) =>
         new(
@@ -199,6 +224,9 @@ public sealed class ApplicationSessionControlTests
             DisconnectAttempts++;
             return Task.CompletedTask;
         }
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     /// <summary>
@@ -211,6 +239,9 @@ public sealed class ApplicationSessionControlTests
 
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("simulated disconnect failure");
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     /// <summary>
@@ -251,6 +282,9 @@ public sealed class ApplicationSessionControlTests
                 Interlocked.Decrement(ref _activeDisconnects);
             }
         }
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class RecordingStateStore : ISessionStateStore

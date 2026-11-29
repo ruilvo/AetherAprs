@@ -62,10 +62,12 @@ internal sealed class PortTransmitPolicy : IPortTransmitPolicy
             return new PortTransmitOutcome(PortSessionSendStatus.NotRunning, StartedSession: false);
         }
 
-        // Start through the supervisor, never around it: an implicit start still
-        // has to appear in the session status the operator is looking at.
+        // Implicit start is a one-shot connect: it must never arm the reconnect
+        // supervisor, which would keep a five-minute backoff loop running for a
+        // single packet. The coordinator owns supervision; this policy only asks
+        // for a temporary connection to deliver the packet.
         PortSessionStatus status = await _supervisor
-            .StartPortAsync(portId, cancellationToken)
+            .ConnectOnceAsync(portId, cancellationToken)
             .ConfigureAwait(false);
         if (status.State is not (PortSessionState.Connected or PortSessionState.Connecting))
         {

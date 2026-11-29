@@ -55,6 +55,12 @@ public interface ISessionPortController
     Task ConnectAsync(Guid portId, CancellationToken cancellationToken);
 
     Task DisconnectAsync(Guid portId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Disconnects the port and discards its per-port runtime state, for a port that
+    /// is no longer configured.
+    /// </summary>
+    Task ForgetAsync(Guid portId, CancellationToken cancellationToken);
 }
 
 public interface ISessionStateStore
@@ -76,6 +82,12 @@ public interface ISessionStatusSource
 {
     /// <summary>Current runtime status of every port the coordinator has seen.</summary>
     IReadOnlyList<PortSessionStatus> Ports { get; }
+
+    /// <summary>The aggregate lifecycle state of the supervised set.</summary>
+    SessionLifecycleState State { get; }
+
+    /// <summary>Whether any port is meant to be running.</summary>
+    bool IsArmed { get; }
 
     /// <summary>
     /// Raised after a session transition. Subscribers must not block: the event runs
@@ -99,6 +111,11 @@ public interface ISessionStatusSource
 /// degraded and the coordinator keeps retrying. Only an explicit stop disarms it.
 /// That is what keeps saved enablement independent of a transient network failure.
 /// </para>
+/// <para>
+/// A one-shot connect (<see cref="ConnectOnceAsync"/>) exists for the transmit path:
+/// a producer that needs a modem for one packet must not arm a permanent reconnect
+/// loop the operator never asked for.
+/// </para>
 /// </remarks>
 public interface IPortSessionSupervisor : ISessionStatusSource
 {
@@ -111,6 +128,16 @@ public interface IPortSessionSupervisor : ISessionStatusSource
     /// </summary>
     Task<PortSessionStatus> StartPortAsync(Guid portId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Connects the port once without arming it for supervision.
+    /// </summary>
+    /// <remarks>
+    /// The transmit path uses this so a single failed packet cannot leave an invisible
+    /// reconnect loop retrying forever against a port the operator never enabled.
+    /// </remarks>
+    /// <returns>The status after the attempt, degraded with the failure message.</returns>
+    Task<PortSessionStatus> ConnectOnceAsync(Guid portId, CancellationToken cancellationToken = default);
+
     /// <summary>Disarms a port, cancels its retries and disconnects it.</summary>
     Task<PortSessionStopResult> StopPortAsync(Guid portId, CancellationToken cancellationToken = default);
 
@@ -119,18 +146,36 @@ public interface IPortSessionSupervisor : ISessionStatusSource
 
     /// <summary>Disarms and disconnects every supervised port.</summary>
     Task<IReadOnlyList<PortSessionStopResult>> StopAllPortsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Restores the persisted session snapshot. Idempotent: a second call is a no-op.
+    /// </summary>
+    Task InitializeAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Arms the given ports and starts supervising them. And disarm-able intent is
+    /// what distinguishes a saved enablement from a running session.
+    /// </summary>
+    Task StartAsync(IReadOnlyCollection<Guid> portIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
 /// Coordinates application lifecycle and reconnect work independently of the UI.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The coordinator keeps the operator's intent (<see cref="Intent"/>) apart from
 /// the runtime status of each port. Intent is never persisted, so a restarted
 /// process comes up disarmed. Runtime transitions are written through a single
 /// coalescing writer, and diagnostic timestamps are flushed on a fixed interval
 /// instead of once per packet. Stopping always uses an internal deadline: a
 /// cancelled caller cannot leave sessions half torn down.
+/// </para>
+/// <para>
+/// The supervision token is created here and never linked to a caller's token. A
+/// caller's token only bounds that caller's own wait, so a cancelled startup or
+/// shutdown can never poison the token every later supervision attempt depends on.
+/// </para>
 /// </remarks>
 public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSupervisor
 {
@@ -152,8 +197,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     private readonly IDiagnosticEventSink? _diagnostics;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, PortSessionStatus> _ports = [];
-    private readonly Dictionary<Guid, Task> _reconnectTasks = [];
-    private readonly Dictionary<Guid, CancellationTokenSource> _portCts = [];
+    private readonly Dictionary<Guid, PortSupervision> _supervisions = [];
 
     private CancellationTokenSource? _sessionCts;
     private SessionIntent _intent = SessionIntent.Disarmed;
@@ -238,6 +282,18 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         }
     }
 
+    /// <inheritdoc />
+    public bool IsArmed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _intent.IsArmed;
+            }
+        }
+    }
+
     public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
 
     public IReadOnlyList<PortSessionStatus> Ports
@@ -260,13 +316,35 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         }
     }
 
+    /// <summary>
+    /// Restores the persisted snapshot and begins persisting transitions.
+    /// </summary>
+    /// <remarks>
+    /// Initialization is idempotent: a second call is a no-op. Re-running it would
+    /// discard the runtime status of every supervised port and then persist that
+    /// empty snapshot, turning a harmless duplicate startup step into data loss.
+    /// </remarks>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
+
+        lock (_gate)
+        {
+            if (_initialized)
+            {
+                return;
+            }
+        }
+
         SessionSnapshot? snapshot = await _stateStore.LoadAsync(cancellationToken).ConfigureAwait(false);
 
         lock (_gate)
         {
+            if (_initialized)
+            {
+                return;
+            }
+
             _ports.Clear();
             if (snapshot is not null)
             {
@@ -335,7 +413,6 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             }
 
             _intent = SessionIntent.Armed([.. _intent.PortIds, portId]);
-            _sessionCts ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             supervised = TryStartReconnectLoopLocked(portId, firstAttempt);
         }
 
@@ -349,7 +426,46 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
                 ?? new PortSessionStatus(portId, PortSessionState.Connecting);
         }
 
-        return await firstAttempt.Task.ConfigureAwait(false);
+        // The caller's token bounds only this wait. It is deliberately not linked
+        // into the supervision token: a cancelled startup must not stop the port the
+        // operator asked to run, and must not poison every later attempt.
+        return await firstAttempt.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<PortSessionStatus> ConnectOnceAsync(
+        Guid portId,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (FindStatus(portId) is { State: PortSessionState.Connected } connected)
+        {
+            return connected;
+        }
+
+        try
+        {
+            await _portController.ConnectAsync(portId, cancellationToken).ConfigureAwait(false);
+            return new PortSessionStatus(portId, PortSessionState.Connected);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A one-shot connect never arms supervision, so a failure is reported and
+            // forgotten: the operator's saved enablement is what decides whether the
+            // port comes up again.
+            _diagnostics?.Record(
+                "session",
+                DiagnosticSeverity.Warning,
+                "ConnectOnce",
+                $"A one-shot port connect failed: {exception.Message}");
+            return new PortSessionStatus(portId, PortSessionState.Degraded, Error: exception.Message);
+        }
     }
 
     /// <inheritdoc />
@@ -359,21 +475,22 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     {
         ThrowIfDisposed();
 
-        Task? loop;
-        CancellationTokenSource? portCts;
+        PortSupervision? supervision;
         lock (_gate)
         {
             _intent = SessionIntent.Armed(_intent.PortIds.Where(id => id != portId));
-            _reconnectTasks.Remove(portId, out loop);
-            _portCts.Remove(portId, out portCts);
+            _supervisions.Remove(portId, out supervision);
         }
 
-        portCts?.Cancel();
+        // The supervision owns its token source and disposes it when its loop ends,
+        // so cancelling here can never reach a disposed source.
+        supervision?.Cancel();
 
         using CancellationTokenSource teardown = new(_teardownTimeout);
-        PortSessionStopResult result = await StopOneAsync(portId, loop, teardown.Token).ConfigureAwait(false);
-
-        portCts?.Dispose();
+        PortSessionStopResult result = await StopOneAsync(
+            portId,
+            supervision?.Loop,
+            teardown.Token).ConfigureAwait(false);
 
         PublishTransition();
 
@@ -385,7 +502,62 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         Guid portId,
         CancellationToken cancellationToken = default)
     {
-        PortSessionStopResult result = await StopPortAsync(portId, cancellationToken).ConfigureAwait(false);
+        ThrowIfDisposed();
+
+        PortSupervision? supervision;
+        lock (_gate)
+        {
+            _intent = SessionIntent.Armed(_intent.PortIds.Where(id => id != portId));
+            _supervisions.Remove(portId, out supervision);
+        }
+
+        supervision?.Cancel();
+
+        using CancellationTokenSource teardown = new(_teardownTimeout);
+        if (supervision is not null)
+        {
+            try
+            {
+                await supervision.Loop.WaitAsync(teardown.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _diagnostics?.Record(
+                    "session",
+                    DiagnosticSeverity.Warning,
+                    "Forgetting",
+                    "The teardown deadline expired while waiting for a reconnect attempt.");
+            }
+            catch (Exception)
+            {
+                // The loop already recorded the failure on the port status.
+            }
+        }
+
+        PortSessionStopResult result;
+
+        try
+        {
+            // The controller discards the per-port runtime state, so a deleted port
+            // does not keep a gate and a status row until the process exits.
+            await _portController.ForgetAsync(portId, teardown.Token).ConfigureAwait(false);
+            result = PortSessionStopResult.Stopped(portId);
+        }
+        catch (OperationCanceledException) when (teardown.IsCancellationRequested)
+        {
+            result = PortSessionStopResult.Failed(
+                portId,
+                new TimeoutException("The teardown deadline expired while forgetting a port."));
+        }
+        catch (Exception exception)
+        {
+            _diagnostics?.Record(
+                "session",
+                DiagnosticSeverity.Error,
+                "Forgetting",
+                $"A port could not be forgotten: {exception.Message}");
+            result = PortSessionStopResult.Failed(portId, exception);
+        }
 
         bool changed;
         lock (_gate)
@@ -429,7 +601,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             }
 
             _intent = SessionIntent.Armed([.. _intent.PortIds, .. portIds]);
-            _sessionCts ??= CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _sessionCts ??= new CancellationTokenSource();
 
             foreach (Guid portId in _intent.PortIds)
             {
@@ -450,12 +622,18 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         Guid portId,
         TaskCompletionSource<PortSessionStatus>? firstAttempt)
     {
-        if (_sessionCts is null || _state is SessionLifecycleState.Stopping)
+        if (_state is SessionLifecycleState.Stopping)
         {
             return false;
         }
 
-        if (_reconnectTasks.TryGetValue(portId, out Task? running) && !running.IsCompleted)
+        // The parent source is created on the first arm rather than by a separate
+        // startup call, so a port the operator enables before the bulk start still
+        // gets supervised instead of being reported as connecting forever.
+        _sessionCts ??= new CancellationTokenSource();
+        CancellationToken parentToken = _sessionCts.Token;
+
+        if (_supervisions.TryGetValue(portId, out PortSupervision? running) && !running.Loop.IsCompleted)
         {
             return false;
         }
@@ -480,9 +658,9 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         // whole session reading Stopped while a modem is being opened.
         UpdateAggregateStateLocked();
 
-        CancellationTokenSource portCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
-        _portCts[portId] = portCts;
-        _reconnectTasks[portId] = ReconnectLoopAsync(portId, firstAttempt, portCts.Token);
+        PortSupervision supervision = new(portId, ReconnectLoopAsync, parentToken);
+        _supervisions[portId] = supervision;
+        supervision.Start(firstAttempt);
         return true;
     }
 
@@ -509,7 +687,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     public Task ReportReceiveAsync(Guid portId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ApplyPortUpdate(
+        ApplyObservation(
             portId,
             status => status with { LastReceiveUtc = _timeProvider.GetUtcNow() });
         return Task.CompletedTask;
@@ -518,7 +696,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     public Task ReportTransmitAsync(Guid portId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ApplyPortUpdate(
+        ApplyObservation(
             portId,
             status => status with { LastTransmitUtc = _timeProvider.GetUtcNow() });
         return Task.CompletedTask;
@@ -556,7 +734,8 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         {
             if (_sessionCts is null ||
                 _state is SessionLifecycleState.Stopping or SessionLifecycleState.Stopped ||
-                (_reconnectTasks.TryGetValue(portId, out Task? task) && !task.IsCompleted))
+                (_supervisions.TryGetValue(portId, out PortSupervision? supervision) &&
+                    !supervision.Loop.IsCompleted))
             {
                 return Task.CompletedTask;
             }
@@ -579,13 +758,12 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     {
         Guid[] ports;
         Task[] loops;
-        CancellationTokenSource[] portCts;
 
         lock (_gate)
         {
             if (_state is SessionLifecycleState.Stopped
-                && _reconnectTasks.Count == 0
-                && _portCts.Count == 0)
+                && _supervisions.Count == 0
+                && _ports.Count == 0)
             {
                 return [];
             }
@@ -593,16 +771,9 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             _intent = SessionIntent.Disarmed;
             _state = SessionLifecycleState.Stopping;
             ports = [.. _ports.Keys];
-            loops = [.. _reconnectTasks.Values];
-            portCts = [.. _portCts.Values];
-            _reconnectTasks.Clear();
-            _portCts.Clear();
+            loops = [.. _supervisions.Values.Select(supervision => supervision.Loop)];
+            _supervisions.Clear();
             _sessionCts?.Cancel();
-        }
-
-        foreach (CancellationTokenSource portCtsSource in portCts)
-        {
-            portCtsSource.Cancel();
         }
 
         using CancellationTokenSource teardown = new(_teardownTimeout);
@@ -631,13 +802,10 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             results.Add(await StopOneAsync(portId, loop: null, teardown.Token).ConfigureAwait(false));
         }
 
-        foreach (CancellationTokenSource portCtsSource in portCts)
-        {
-            portCtsSource.Dispose();
-        }
-
         lock (_gate)
         {
+            // The supervision loops have completed and disposed their own sources, so
+            // the parent source can be released here without a waiter inside a delay.
             _sessionCts?.Dispose();
             _sessionCts = null;
             _state = SessionLifecycleState.Stopped;
@@ -838,7 +1006,16 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             exponentialSeconds * jitterFactor));
     }
 
-    private void ApplyPortUpdate(
+    /// <summary>
+    /// Records a diagnostic observation for a port the coordinator supervises.
+    /// </summary>
+    /// <remarks>
+    /// Telemetry is read-only input: the coordinator only updates a port it already
+    /// owns. A port that is not part of the supervised set — an implicit one-shot
+    /// transmit, a deleted port — must not gain a status row from a packet arriving
+    /// on it, or the persisted snapshot would grow rows nobody supervises.
+    /// </remarks>
+    private void ApplyObservation(
         Guid portId,
         Func<PortSessionStatus, PortSessionStatus> update)
     {
@@ -847,7 +1024,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         {
             if (!_ports.TryGetValue(portId, out PortSessionStatus? current))
             {
-                current = new PortSessionStatus(portId, PortSessionState.Stopped);
+                return;
             }
 
             PortSessionStatus updated = update(current);
@@ -1046,5 +1223,81 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         _diagnosticTimer?.Dispose();
         _diagnosticTimer = null;
         await _stateWriter.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One port's supervision loop together with the token source it runs on.
+    /// </summary>
+    /// <remarks>
+    /// The source is disposed only once the loop has ended, and every cancellation
+    /// is serialized against that disposal. Disposing it from the stop path instead
+    /// left the loop's pending <c>Task.Delay</c> holding a token whose source was
+    /// already gone, which surfaced as an unobserved <see cref="ObjectDisposedException"/>.
+    /// </remarks>
+    private sealed class PortSupervision : IDisposable
+    {
+        private readonly Guid _portId;
+        private readonly Func<Guid, TaskCompletionSource<PortSessionStatus>?, CancellationToken, Task> _loop;
+        private readonly CancellationTokenSource _cts;
+        private readonly Lock _lock = new();
+        private TaskCompletionSource<PortSessionStatus>? _firstAttempt;
+        private bool _disposed;
+
+        public PortSupervision(
+            Guid portId,
+            Func<Guid, TaskCompletionSource<PortSessionStatus>?, CancellationToken, Task> loop,
+            CancellationToken parentToken)
+        {
+            _portId = portId;
+            _loop = loop;
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
+        }
+
+        public Task Loop { get; private set; } = Task.CompletedTask;
+
+        public void Start(TaskCompletionSource<PortSessionStatus>? firstAttempt)
+        {
+            _firstAttempt = firstAttempt;
+            Loop = RunAsync();
+        }
+
+        public void Cancel()
+        {
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _cts.Cancel();
+            }
+        }
+
+        private async Task RunAsync()
+        {
+            try
+            {
+                await _loop(_portId, _firstAttempt, _cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                _cts.Dispose();
+            }
+        }
     }
 }

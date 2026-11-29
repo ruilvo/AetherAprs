@@ -30,7 +30,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 {
     private readonly INavigationService _navigationService;
     private readonly IPortService _portService;
-    private readonly IPortServiceTelemetry _portTelemetry;
+    private readonly IRuntimePortTelemetry _portTelemetry;
     private readonly IKissStreamFactory _kissStreamFactory;
     private readonly IBluetoothLeScanner _bleScanner;
     private readonly IBluetoothClassicDeviceProvider _classicDeviceProvider;
@@ -214,6 +214,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     public AddEditPortViewModel(
         INavigationService navigationService,
         IPortService portService,
+        IRuntimePortTelemetry portTelemetry,
         IKissStreamFactory kissStreamFactory,
         IBluetoothLeScanner bleScanner,
         IBluetoothClassicDeviceProvider classicDeviceProvider,
@@ -225,6 +226,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _portService = portService ?? throw new ArgumentNullException(nameof(portService));
+        _portTelemetry = portTelemetry ?? throw new ArgumentNullException(nameof(portTelemetry));
         _kissStreamFactory = kissStreamFactory ?? throw new ArgumentNullException(nameof(kissStreamFactory));
         _bleScanner = bleScanner ?? throw new ArgumentNullException(nameof(bleScanner));
         _classicDeviceProvider = classicDeviceProvider ?? throw new ArgumentNullException(nameof(classicDeviceProvider));
@@ -238,9 +240,9 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         {
             AvailablePttModes.Add(PttMode.SpeakerMic);
         }
-        // Connection stages are telemetry, an optional capability of the port service:
-        // a page that only reads configuration keeps working without it.
-        _portTelemetry = portService as IPortServiceTelemetry ?? NullPortServiceTelemetry.Instance;
+        // Connection stages come from the runtime telemetry service, which exists
+        // whether or not a transport is plugged in: the editor never has to fall back
+        // to a null implementation.
         _portTelemetry.ConnectionProgress += OnConnectionProgress;
 
         IReadOnlyCollection<Type> supported = _kissStreamFactory.SupportedTransports;

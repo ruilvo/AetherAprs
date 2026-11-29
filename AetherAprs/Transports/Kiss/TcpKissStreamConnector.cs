@@ -17,6 +17,23 @@ namespace AetherAprs.Transports.Kiss;
 /// </summary>
 public sealed class TcpKissStreamConnector : IKissStreamConnector
 {
+    /// <summary>
+    /// How long an idle connection is probed before the socket considers the peer
+    /// gone. APRS-IS and TCP KISS TNCs send a heartbeated stream, so a minute of
+    /// silence is already evidence the peer is not answering.
+    /// </summary>
+    private static readonly TimeSpan KeepAliveTime = TimeSpan.FromSeconds(60);
+
+    /// <summary>Gap between unanswered probes on an idle connection.</summary>
+    private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Probes a silent connection is allowed to miss before the socket fails. The
+    /// product of the three settings (~2 min) bounds how long a vanished peer can
+    /// keep pretending to be connected.
+    /// </summary>
+    private const int KeepAliveRetryCount = 4;
+
     /// <inheritdoc />
     public KissTransportKind Transport => KissTransportKind.Tcp;
 
@@ -49,6 +66,7 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
         try
         {
             await client.ConnectAsync(tcpSettings.Host, tcpSettings.Port, cancellationToken).ConfigureAwait(false);
+            EnableKeepAlive(client);
             TcpClientNetworkStream stream = new(client);
             context.Report(KissConnectionProgress.Ready(Transport));
             return stream;
@@ -67,6 +85,50 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
                 KissConnectionStage.ConnectingTransport,
                 ex.Message));
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Turns on TCP keep-alive so a peer that vanished without closing the socket
+    /// eventually fails the receive loop instead of leaving the session reading
+    /// <c>Connected</c> forever.
+    /// </summary>
+    /// <remarks>
+    /// A half-open connection is invisible to a blocking read: the kernel has no
+    /// reason to report an error until it tries to write, and an idle APRS-IS
+    /// upload stream does not write often. Keep-alive makes the transport itself
+    /// produce the error, which reaches the session as a normal transport fault and
+    /// goes through the existing reconnect path.
+    /// </remarks>
+    private static void EnableKeepAlive(TcpClient client)
+    {
+        try
+        {
+            Socket socket = client.Client;
+            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+
+            // The idle time, probe interval and miss count are exposed through the
+            // Tcp option level on every supported platform (Windows and Linux, which
+            // is what Android uses). A platform that does not support them throws
+            // and falls into the catch below.
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveTime,
+                (int)KeepAliveTime.TotalSeconds);
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveInterval,
+                (int)KeepAliveInterval.TotalSeconds);
+            socket.SetSocketOption(
+                SocketOptionLevel.Tcp,
+                SocketOptionName.TcpKeepAliveRetryCount,
+                KeepAliveRetryCount);
+        }
+        catch (Exception exception) when (exception is SocketException or PlatformNotSupportedException)
+        {
+            // Keep-alive is an enhancement, not a requirement: a platform that
+            // refuses the option still has a working connection, and the receive
+            // loop reports a real peer failure through the usual fault path.
         }
     }
 

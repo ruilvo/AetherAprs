@@ -13,6 +13,15 @@ using AetherAprs.Services.Contracts;
 
 namespace AetherAprs.Services.Ports;
 
+/// <summary>
+/// The feature layer's entry point for configured ports and outbound packets.
+/// </summary>
+/// <remarks>
+/// This interface deliberately exposes neither telemetry nor a bulk stop: reading
+/// what a port is doing belongs to <see cref="IRuntimePortTelemetry"/>, and stopping
+/// every port belongs to <see cref="IPortSessionSupervisor"/>. Keeping both off this
+/// façade leaves one owner per piece of state.
+/// </remarks>
 public interface IPortService : IAsyncDisposable
 {
     IReadOnlyList<PortConfig> Ports { get; }
@@ -34,6 +43,4 @@ public interface IPortService : IAsyncDisposable
     Task SetPortShowOnMapAsync(Guid id, bool showOnMap);
 
     Task SendPacketAsync(Guid id, AprsPacket packet);
-
-    Task StopAllPortsAsync();
 }

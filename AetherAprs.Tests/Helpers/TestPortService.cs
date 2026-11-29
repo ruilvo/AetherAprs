@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Threading.Tasks;
 
 using AetherAprs.Services.Diagnostics;
 using AetherAprs.Services.Packets;
@@ -20,7 +21,29 @@ namespace AetherAprs.Tests.Helpers;
 /// </summary>
 internal static class TestPortService
 {
+    /// <summary>
+    /// The port façade together with the telemetry service the composition root
+    /// gives it, so a test can observe transmissions and faults the way a real
+    /// consumer does.
+    /// </summary>
+    /// <param name="Service">The façade.</param>
+    /// <param name="Telemetry">The runtime telemetry service.</param>
+    internal sealed record PortRuntime(PortService Service, PortRuntimeTelemetry Telemetry) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Service.DisposeAsync().ConfigureAwait(false);
+            await Telemetry.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
     public static PortService Create(
+        TempAppDatabase database,
+        IPortSessionManager sessionManager,
+        PortServiceCollaborators collaborators) =>
+        CreateRuntime(database, sessionManager, collaborators).Service;
+
+    public static PortRuntime CreateRuntime(
         TempAppDatabase database,
         IPortSessionManager sessionManager,
         PortServiceCollaborators collaborators)
@@ -60,16 +83,26 @@ internal static class TestPortService
         ingest.StartAsync().GetAwaiter().GetResult();
         digipeat.StartAsync().GetAwaiter().GetResult();
 
-        return new PortService(
-            configuration,
+        // Runtime telemetry subscribes to the session manager and the forwarding
+        // queue, exactly as the composition root wires it.
+        PortRuntimeTelemetry telemetry = new(
             sessionManager,
-            supervisor,
-            transmitPolicy,
             ingest,
             digipeat,
-            NullLogger<PortService>.Instance,
-            collaborators.KeepAliveService,
-            collaborators.PermissionPrompter);
+            NullLogger<PortRuntimeTelemetry>.Instance);
+
+        return new PortRuntime(
+            new PortService(
+                configuration,
+                sessionManager,
+                supervisor,
+                transmitPolicy,
+                ingest,
+                digipeat,
+                telemetry,
+                NullLogger<PortService>.Instance,
+                collaborators.PermissionPrompter),
+            telemetry);
     }
 
     /// <summary>

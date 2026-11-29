@@ -63,7 +63,12 @@ xmlns:loc="clr-namespace:AetherAprs.Localization;assembly=AetherAprs"
           <TextBlock Text="{Binding TypeName}" />
         </Border>
 
-        <ToggleSwitch IsChecked="{Binding IsEnabled}"
+        <!-- The switch renders the persisted enablement; the command is the write
+             path. It is bound one-way so the control cannot edit the projection
+             itself: a click asks the owner, and the card redraws from what the
+             owner published. -->
+        <ToggleSwitch IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                      Command="{Binding ToggleEnabledCommand}"
                       VerticalAlignment="Center"
                       MinHeight="48" />
       </StackPanel>

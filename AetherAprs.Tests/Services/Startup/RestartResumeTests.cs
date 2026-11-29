@@ -8,6 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
+using AetherAprs.Services.Lifecycle;
+using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.Startup;
 
@@ -63,11 +65,17 @@ public sealed class RestartResumeTests
         IPortService portService = CreatePortService(stillEnabled, disabledSince);
         await using SessionCoordinatorTelemetryBridge bridge = new(
             portService,
+            Substitute.For<IRuntimePortTelemetry>(),
             coordinator,
             NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
+        await using PortKeepAliveCoordinator portKeepAlive = new(
+            coordinator,
+            Substitute.For<IKeepAliveService>(),
+            NullLogger<PortKeepAliveCoordinator>.Instance);
         SessionStartup startup = new(
             portService,
             coordinator,
+            portKeepAlive,
             bridge,
             NullLogger<SessionStartup>.Instance);
 
@@ -103,8 +111,8 @@ public sealed class RestartResumeTests
 
     private static IPortService CreatePortService(params PortConfig[] ports)
     {
-        IPortService portService = Substitute.For<IPortService, IPortServiceTelemetry>();
-        ((IPortService)portService).Ports.Returns(ports);
+        IPortService portService = Substitute.For<IPortService>();
+        portService.Ports.Returns(ports);
         return portService;
     }
 

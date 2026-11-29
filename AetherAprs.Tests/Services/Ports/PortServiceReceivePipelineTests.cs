@@ -26,6 +26,8 @@ using NSubstitute;
 
 using Xunit;
 
+using PortRuntime = AetherAprs.Tests.Helpers.TestPortService.PortRuntime;
+
 namespace AetherAprs.Tests.Services.Ports;
 
 /// <summary>
@@ -88,7 +90,7 @@ public sealed class PortServiceReceivePipelineTests
         Assert.Same(args.Packet, digipeatCall.Packet);
         Assert.True(digipeatCall.SourcePortIsAprsIs is false);
 
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     [Fact]
@@ -107,13 +109,14 @@ public sealed class PortServiceReceivePipelineTests
         {
             Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
         };
-        await using PortService service = CreateService(
+        await using PortRuntime runtime = CreateRuntime(
             db,
             storage,
             digipeater,
             kissBuffer,
             scriptedPortSettings: kissSettings,
             diagnosticSink: diagnostics);
+        PortService service = runtime.Service;
 
         PortConfig port = new()
         {
@@ -140,15 +143,14 @@ public sealed class PortServiceReceivePipelineTests
         Assert.Equal(0, published);
         Assert.Equal(1, storage.StoreAttempts);
         Assert.NotNull(storage.LastException);
-        Assert.Equal(1, service.GetDroppedPacketCount(portId));
-        Assert.Equal(1, service.TotalDroppedPackets);
+        Assert.Equal(1, runtime.Telemetry.GetDroppedPacketCount(portId));
 
         DiagnosticEvent dropEvent = Assert.Single(diagnostics.Events);
         Assert.Equal("ingest", dropEvent.Category);
         Assert.Equal("Dropped", dropEvent.State);
         Assert.Equal(DiagnosticSeverity.Error, dropEvent.Severity);
 
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
     [Fact]
@@ -165,13 +167,14 @@ public sealed class PortServiceReceivePipelineTests
         {
             Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
         };
-        await using PortService service = CreateService(
+        await using PortRuntime runtime = CreateRuntime(
             db,
             storage,
             digipeater,
             kissBuffer,
             scriptedPortSettings: kissSettings,
             packetQueueCapacity: 1);
+        PortService service = runtime.Service;
 
         PortConfig port = new()
         {
@@ -191,21 +194,20 @@ public sealed class PortServiceReceivePipelineTests
         await storeEntered.Task.WaitAsync(
             TimeSpan.FromSeconds(3),
             TestContext.Current.CancellationToken);
-        await WaitForIngestDropsAsync(service, portId);
+        await WaitForIngestDropsAsync(runtime, portId);
 
         Assert.True(
-            service.GetDroppedPacketCount(portId) >= 1,
+            runtime.Telemetry.GetDroppedPacketCount(portId) >= 1,
             "A full inbound queue must count the dropped packets.");
-        Assert.Equal(service.TotalDroppedPackets, service.GetDroppedPacketCount(portId));
 
         storage.ReleaseBlockedStore();
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(portId, false);
     }
 
-    private static async Task WaitForIngestDropsAsync(PortService service, Guid portId)
+    private static async Task WaitForIngestDropsAsync(TestPortService.PortRuntime runtime, Guid portId)
     {
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-        while (service.GetDroppedPacketCount(portId) == 0)
+        while (runtime.Telemetry.GetDroppedPacketCount(portId) == 0)
         {
             if (DateTime.UtcNow >= deadline)
             {
@@ -216,10 +218,10 @@ public sealed class PortServiceReceivePipelineTests
         }
     }
 
-    private static async Task WaitForForwardDropsAsync(PortService service, Guid portId)
+    private static async Task WaitForForwardDropsAsync(TestPortService.PortRuntime runtime, Guid portId)
     {
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-        while (service.GetDroppedForwardCount(portId) == 0)
+        while (runtime.Telemetry.GetDroppedForwardCount(portId) == 0)
         {
             if (DateTime.UtcNow >= deadline)
             {
@@ -296,7 +298,8 @@ public sealed class PortServiceReceivePipelineTests
         Assert.Contains<byte>((byte)0xC0, sent);
         Assert.NotEmpty(sent);
 
-        await service.StopAllPortsAsync();
+        await service.SetPortEnabledAsync(rfPortId, false);
+        await service.SetPortEnabledAsync(targetPortId, false);
     }
 
     [Fact]
@@ -315,12 +318,13 @@ public sealed class PortServiceReceivePipelineTests
         {
             Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
         };
-        await using PortService service = CreateService(
+        await using PortRuntime runtime = CreateRuntime(
             db,
             storage,
             digipeater,
             kissBuffer,
             scriptedPortSettings: kissSettings);
+        PortService service = runtime.Service;
 
         PortConfig port = new()
         {
@@ -361,7 +365,7 @@ public sealed class PortServiceReceivePipelineTests
                 "Digipeat should still be pending while ingest drains.");
             Assert.Equal(ordinaryPacketCount + 1, Volatile.Read(ref published));
             Assert.Equal(ordinaryPacketCount + 1, storage.StoredPackets.Count);
-            Assert.Equal(0, service.TotalDroppedPackets);
+            Assert.Equal(0, runtime.Telemetry.GetDroppedPacketCount(portId));
         }
         finally
         {
@@ -389,7 +393,7 @@ public sealed class PortServiceReceivePipelineTests
         {
             Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
         };
-        await using PortService service = CreateService(
+        await using PortRuntime runtime = CreateRuntime(
             db,
             storage,
             digipeater,
@@ -397,6 +401,7 @@ public sealed class PortServiceReceivePipelineTests
             scriptedPortSettings: kissSettings,
             diagnosticSink: diagnostics,
             digipeatQueueCapacity: 2);
+        PortService service = runtime.Service;
 
         PortConfig port = new()
         {
@@ -418,15 +423,15 @@ public sealed class PortServiceReceivePipelineTests
             await digipeater.Entered.Task.WaitAsync(
                 TimeSpan.FromSeconds(3),
                 TestContext.Current.CancellationToken);
-            await WaitForForwardDropsAsync(service, portId);
+            await WaitForForwardDropsAsync(runtime, portId);
             Assert.True(
                 await WaitForDropReasonAsync(diagnostics, "Digipeat queue full; candidate dropped."),
                 "A full digipeat queue must record the digipeat drop reason.");
 
             Assert.True(
-                service.GetDroppedForwardCount(portId) >= 1,
+                runtime.Telemetry.GetDroppedForwardCount(portId) >= 1,
                 "A full digipeat queue must count the discarded candidates.");
-            Assert.Equal(0, service.TotalDroppedPackets);
+            Assert.Equal(0, runtime.Telemetry.GetDroppedPacketCount(portId));
             Assert.DoesNotContain(
                 diagnostics.Events,
                 diagnosticEvent => diagnosticEvent.Reason == "Inbound queue full; newest packet dropped.");
@@ -467,10 +472,35 @@ public sealed class PortServiceReceivePipelineTests
         KissSettings? scriptedPortSettings = null,
         IDiagnosticEventSink? diagnosticSink = null,
         int packetQueueCapacity = 1024,
+        int digipeatQueueCapacity = 256) =>
+        CreateRuntime(
+            db,
+            storage,
+            digipeater,
+            injectedKissBuffer,
+            targetWriteTcs,
+            scriptedPortSettings,
+            diagnosticSink,
+            packetQueueCapacity,
+            digipeatQueueCapacity).Service;
+
+    /// <summary>
+    /// Builds the façade together with the runtime telemetry the composition root
+    /// gives it, so a test can read the drop counters from their real owner.
+    /// </summary>
+    private static TestPortService.PortRuntime CreateRuntime(
+        TempAppDatabase db,
+        RecordingPacketStorageService storage,
+        IDigipeaterService digipeater,
+        byte[]? injectedKissBuffer = null,
+        TaskCompletionSource<byte[]>? targetWriteTcs = null,
+        KissSettings? scriptedPortSettings = null,
+        IDiagnosticEventSink? diagnosticSink = null,
+        int packetQueueCapacity = 1024,
         int digipeatQueueCapacity = 256)
     {
         ScriptedKissStreamFactory kissStreamFactory = new(scriptedPortSettings, injectedKissBuffer, targetWriteTcs);
-        return TestPortService.Create(
+        return TestPortService.CreateRuntime(
             db,
             TestSessionManager.Create(TestModemFactory.Create(kissStreamFactory: kissStreamFactory)),
             new TestPortService.PortServiceCollaborators

@@ -162,6 +162,9 @@ public sealed class DiagnosticsTests
 
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class FakeStateStore : ISessionStateStore

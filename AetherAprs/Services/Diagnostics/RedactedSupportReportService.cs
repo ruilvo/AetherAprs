@@ -28,7 +28,7 @@ namespace AetherAprs.Services.Diagnostics;
 public sealed class RedactedSupportReportService(
     IDiagnosticEventSink diagnostics,
     SessionCoordinator coordinator,
-    IPortServiceTelemetry? portTelemetry = null,
+    IRuntimePortTelemetry? portTelemetry = null,
     AndroidLifecycleState? lifecycle = null,
     IKeepAliveService? keepAlive = null) : ISupportReportBuilder
 {
@@ -148,7 +148,7 @@ public sealed class RedactedSupportReportService(
     };
 
     private static JsonObject BuildPacketIngest(
-        IPortServiceTelemetry telemetry,
+        IRuntimePortTelemetry telemetry,
         IReadOnlyList<PortSessionStatus> ports) => new()
         {
             ["droppedPerPort"] = ToArray(ports, port => new JsonObject

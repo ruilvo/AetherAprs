@@ -30,6 +30,7 @@ public sealed class SessionCoordinatorTelemetryTests
         RecordingPortController controller = new();
         RecordingStateStore store = new();
         FakePortService portService = new();
+        FakeRuntimeTelemetry telemetry = new();
         ConcurrentQueue<SessionSnapshot> states = new();
         ConcurrentQueue<TimeSpan> delays = new();
 
@@ -46,6 +47,7 @@ public sealed class SessionCoordinatorTelemetryTests
             maximumBackoff: TimeSpan.FromSeconds(3));
         await using SessionCoordinatorTelemetryBridge bridge = new(
             portService,
+            telemetry,
             coordinator,
             NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
         coordinator.StateChanged += (_, args) => states.Enqueue(args.Snapshot);
@@ -58,7 +60,7 @@ public sealed class SessionCoordinatorTelemetryTests
             PortId = portId,
             Packet = null!
         });
-        portService.RaisePacketTransmitted(portId, null!);
+        telemetry.RaisePacketTransmitted(portId, null!);
         await bridge.FlushAsync(TestContext.Current.CancellationToken);
 
         IReadOnlyList<PortSessionStatus> ports = coordinator.Ports;
@@ -66,7 +68,7 @@ public sealed class SessionCoordinatorTelemetryTests
         Assert.NotNull(observed.LastReceiveUtc);
         Assert.NotNull(observed.LastTransmitUtc);
 
-        portService.RaiseTransportFault(portId, new InvalidOperationException("transport lost"));
+        telemetry.RaiseTransportFault(portId, new InvalidOperationException("transport lost"));
         await bridge.FlushAsync(TestContext.Current.CancellationToken);
         await coordinator.FlushAsync(TestContext.Current.CancellationToken);
 
@@ -93,6 +95,7 @@ public sealed class SessionCoordinatorTelemetryTests
         RecordingPortController controller = new();
         RecordingStateStore store = new();
         FakePortService portService = new();
+        FakeRuntimeTelemetry telemetry = new();
         TestClock clock = new();
 
         await using SessionCoordinator coordinator = new(
@@ -102,6 +105,7 @@ public sealed class SessionCoordinatorTelemetryTests
             diagnosticPersistInterval: TimeSpan.FromMinutes(1));
         await using SessionCoordinatorTelemetryBridge bridge = new(
             portService,
+            telemetry,
             coordinator,
             NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
 
@@ -147,6 +151,9 @@ public sealed class SessionCoordinatorTelemetryTests
 
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class RecordingStateStore : ISessionStateStore
@@ -166,7 +173,12 @@ public sealed class SessionCoordinatorTelemetryTests
         }
     }
 
-    private sealed class FakePortService : IPortService, IPortServiceTelemetry
+    /// <summary>
+    /// The façade as the bridge sees it: receive notifications only. Transmit and
+    /// fault observations belong to the runtime telemetry service, so this double
+    /// no longer has to implement a second, telemetry-shaped interface.
+    /// </summary>
+    private sealed class FakePortService : IPortService, IAsyncDisposable
     {
         public IReadOnlyList<PortConfig> Ports { get; } = [];
 
@@ -177,16 +189,6 @@ public sealed class SessionCoordinatorTelemetryTests
         }
 
         public event EventHandler<PortPacketReceivedEventArgs>? PacketReceived;
-
-        public event EventHandler<PortPacketTransmittedEventArgs>? PacketTransmitted;
-
-        public event EventHandler<PortTransportFaultEventArgs>? TransportFaulted;
-
-        public event EventHandler<PortConnectionProgressEventArgs>? ConnectionProgress
-        {
-            add { }
-            remove { }
-        }
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -202,18 +204,35 @@ public sealed class SessionCoordinatorTelemetryTests
 
         public Task SendPacketAsync(Guid id, AprsPacket packet) => Task.CompletedTask;
 
-        public Task StopAllPortsAsync() => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        public void RaisePacketReceived(PortPacketReceivedEventArgs args) =>
+            PacketReceived?.Invoke(this, args);
+    }
+
+    /// <summary>
+    /// The runtime telemetry double: it raises the observations the bridge consumes.
+    /// </summary>
+    private sealed class FakeRuntimeTelemetry : IRuntimePortTelemetry
+    {
+        public event EventHandler<PortPacketTransmittedEventArgs>? PacketTransmitted;
+
+        public event EventHandler<PortTransportFaultEventArgs>? TransportFaulted;
+
+        public event EventHandler<PortConnectionProgressEventArgs>? ConnectionProgress
+        {
+            add { }
+            remove { }
+        }
+
+        public void ReportTransmitted(Guid portId, AprsPacket packet) =>
+            PacketTransmitted?.Invoke(this, new PortPacketTransmittedEventArgs(portId, packet));
 
         public long GetDroppedPacketCount(Guid portId) => 0;
 
         public long GetDroppedForwardCount(Guid portId) => 0;
 
         public KissConnectionProgress? GetConnectionProgress(Guid portId) => null;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        public void RaisePacketReceived(PortPacketReceivedEventArgs args) =>
-            PacketReceived?.Invoke(this, args);
 
         public void RaisePacketTransmitted(Guid portId, AprsPacket packet) =>
             PacketTransmitted?.Invoke(this, new PortPacketTransmittedEventArgs(portId, packet));

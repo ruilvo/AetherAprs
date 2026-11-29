@@ -413,6 +413,7 @@ public static class DesignData
             AddEditPortViewModel vm = new(
                 _serviceProvider.GetRequiredService<INavigationService>(),
                 _serviceProvider.GetRequiredService<IPortService>(),
+                _serviceProvider.GetRequiredService<IRuntimePortTelemetry>(),
                 _serviceProvider.GetRequiredService<IKissStreamFactory>(),
                 _serviceProvider.GetRequiredService<IBluetoothLeScanner>(),
                 _serviceProvider.GetRequiredService<IBluetoothClassicDeviceProvider>(),

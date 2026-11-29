@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,22 +12,30 @@ using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
-using AetherAprs.Transports.Kiss;
 
 using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.Services.Ports;
 
 /// <summary>
-/// Compatibility façade over the port runtime. Configured ports belong to
-/// <see cref="IPortConfigurationService"/>, running sessions to
-/// <see cref="IPortSessionManager"/>, the inbound queue to
-/// <see cref="IPacketIngestPipeline"/>, and the forwarding queue to
-/// <see cref="IDigipeatRouter"/>. This type converges those parts: it applies
-/// operator intent, forwards observations to consumers, and keeps the
-/// keep-alive reason aligned with the running set.
+/// The port façade the feature layer talks to.
 /// </summary>
-public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
+/// <remarks>
+/// <para>
+/// Configured ports belong to <see cref="IPortConfigurationService"/>, running
+/// sessions to <see cref="IPortSessionSupervisor"/>, the inbound queue to
+/// <see cref="IPacketIngestPipeline"/>, and the forwarding queue to
+/// <see cref="IDigipeatRouter"/>. This type converges those parts for the callers
+/// that need configuration changes and outbound packets together.
+/// </para>
+/// <para>
+/// It owns no long-lived platform state. The foreground-service hold is derived from
+/// the supervisor by <c>PortKeepAliveCoordinator</c>, and the telemetry counters and
+/// events belong to <see cref="IRuntimePortTelemetry"/>, so a consumer never has to
+/// downcast this façade to read what a port is doing.
+/// </para>
+/// </remarks>
+public sealed class PortService : IPortService, IAsyncDisposable
 {
     private readonly IPortConfigurationService _configuration;
     private readonly IPortSessionManager _sessionManager;
@@ -36,8 +43,8 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
     private readonly IPortTransmitPolicy _transmitPolicy;
     private readonly IPacketIngestPipeline _ingestPipeline;
     private readonly IDigipeatRouter _digipeatRouter;
+    private readonly IRuntimePortTelemetry _telemetry;
     private readonly ILogger<PortService> _logger;
-    private readonly IKeepAliveService _keepAliveService;
     private readonly IPortPermissionPrompter? _permissionPrompter;
 
     private bool _disposed;
@@ -49,8 +56,8 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         IPortTransmitPolicy transmitPolicy,
         IPacketIngestPipeline ingestPipeline,
         IDigipeatRouter digipeatRouter,
+        IRuntimePortTelemetry telemetry,
         ILogger<PortService> logger,
-        IKeepAliveService keepAliveService,
         IPortPermissionPrompter? permissionPrompter = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -59,8 +66,8 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(transmitPolicy);
         ArgumentNullException.ThrowIfNull(ingestPipeline);
         ArgumentNullException.ThrowIfNull(digipeatRouter);
+        ArgumentNullException.ThrowIfNull(telemetry);
         ArgumentNullException.ThrowIfNull(logger);
-        ArgumentNullException.ThrowIfNull(keepAliveService);
 
         _configuration = configuration;
         _sessionManager = sessionManager;
@@ -68,16 +75,13 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         _transmitPolicy = transmitPolicy;
         _ingestPipeline = ingestPipeline;
         _digipeatRouter = digipeatRouter;
+        _telemetry = telemetry;
         _logger = logger;
-        _keepAliveService = keepAliveService;
         _permissionPrompter = permissionPrompter;
 
         _configuration.PortsChanged += OnPortsChanged;
         _sessionManager.PacketReceived += OnSessionPacketReceived;
-        _sessionManager.TransportFaulted += OnSessionTransportFaulted;
-        _sessionManager.ConnectionProgress += OnSessionConnectionProgress;
         _ingestPipeline.PacketStored += OnPacketStored;
-        _digipeatRouter.PacketForwarded += OnPacketForwarded;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default) =>
@@ -88,27 +92,6 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
     public event EventHandler? PortsChanged;
 
     public event EventHandler<PortPacketReceivedEventArgs>? PacketReceived;
-
-    public event EventHandler<PortPacketTransmittedEventArgs>? PacketTransmitted;
-
-    public event EventHandler<PortTransportFaultEventArgs>? TransportFaulted;
-
-    /// <inheritdoc />
-    public event EventHandler<PortConnectionProgressEventArgs>? ConnectionProgress;
-
-    /// <inheritdoc />
-    public long GetDroppedPacketCount(Guid portId) => _ingestPipeline.GetDroppedPacketCount(portId);
-
-    /// <inheritdoc />
-    public KissConnectionProgress? GetConnectionProgress(Guid portId) =>
-        _sessionManager.GetConnectionProgress(portId);
-
-    /// <inheritdoc />
-    public long GetDroppedForwardCount(Guid portId) =>
-        _digipeatRouter.GetDiscardedCandidateCount(portId);
-
-    /// <summary>Total inbound packets dropped across all ports.</summary>
-    public long TotalDroppedPackets => _ingestPipeline.TotalDroppedPackets;
 
     /// <summary>
     /// Persists a new port and starts it when the operator asked for it to run.
@@ -128,21 +111,16 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
             await RequestPortPermissionsAsync(port).ConfigureAwait(false);
             _ = await _supervisor.StartPortAsync(port.Id, CancellationToken.None).ConfigureAwait(false);
         }
-
-        await SyncKeepAliveAsync().ConfigureAwait(false);
     }
 
     public async Task UpdatePortAsync(PortConfig updatedPort)
     {
         ArgumentNullException.ThrowIfNull(updatedPort);
 
-        PortConfig? stored = _configuration.Find(updatedPort.Id);
-        if (stored is null)
+        if (_configuration.Find(updatedPort.Id) is null)
         {
             return;
         }
-
-        bool storedIsEnabled = stored.IsEnabled;
 
         // Read the supervised set before the write so the restart decision reflects
         // the session that is actually running, not the newly published intent.
@@ -153,10 +131,10 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
             return;
         }
 
-        if (wasSupervised || storedIsEnabled || updatedPort.IsEnabled)
+        if (wasSupervised || updatedPort.IsEnabled)
         {
             _logger.LogDebug(
-                "Restarting port {PortName} ({PortId}) after settings update.",
+                "Restarting port {PortName} ({PortId}) after a settings update.",
                 updatedPort.Name,
                 updatedPort.Id);
 
@@ -192,8 +170,6 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
                 }
             }
         }
-
-        await SyncKeepAliveAsync().ConfigureAwait(false);
     }
 
     public async Task RemovePortAsync(Guid id)
@@ -205,7 +181,6 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
             .ConfigureAwait(false);
 
         await _configuration.DeleteAsync(id, CancellationToken.None).ConfigureAwait(false);
-        await SyncKeepAliveAsync().ConfigureAwait(false);
     }
 
     public async Task SetPortEnabledAsync(Guid id, bool enabled)
@@ -262,12 +237,34 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
                 .StopPortAsync(id, CancellationToken.None)
                 .ConfigureAwait(false);
         }
-
-        await SyncKeepAliveAsync().ConfigureAwait(false);
     }
 
     public Task SetPortShowOnMapAsync(Guid id, bool showOnMap) =>
         _configuration.SetShowOnMapAsync(id, showOnMap, CancellationToken.None);
+
+    /// <summary>
+    /// Sends a packet through the shared transmit policy.
+    /// </summary>
+    /// <remarks>
+    /// The policy owns the sequence: use the running session, and only an enabled
+    /// port may be connected implicitly. It re-reads enablement at the moment of
+    /// transmission, so a concurrent operator change wins.
+    /// </remarks>
+    public async Task SendPacketAsync(Guid id, AprsPacket packet)
+    {
+        ArgumentNullException.ThrowIfNull(packet);
+
+        PortTransmitOutcome outcome = await _transmitPolicy
+            .SendAsync(id, packet, allowImplicitStart: true, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        if (outcome.Status != PortSessionSendStatus.Sent)
+        {
+            throw new InvalidOperationException($"Port {id} is not running.", outcome.Error);
+        }
+
+        _telemetry.ReportTransmitted(id, packet);
+    }
 
     /// <summary>
     /// Asks for the runtime permissions the port needs, without letting a prompt
@@ -297,59 +294,10 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         }
     }
 
-    public async Task SendPacketAsync(Guid id, AprsPacket packet)
-    {
-        ArgumentNullException.ThrowIfNull(packet);
-
-        // The shared policy owns the sequence: try the running session, then only
-        // an enabled port may be brought up implicitly. It re-reads enablement at
-        // the moment of transmission, so a concurrent operator change wins.
-        PortTransmitOutcome outcome = await _transmitPolicy
-            .SendAsync(id, packet, allowImplicitStart: true, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        if (outcome.Status != PortSessionSendStatus.Sent)
-        {
-            throw new InvalidOperationException($"Port {id} is not running.", outcome.Error);
-        }
-
-        if (outcome.StartedSession)
-        {
-            // Auto-starting changed the running set, so the foreground service follows.
-            await SyncKeepAliveAsync().ConfigureAwait(false);
-        }
-
-        RaisePacketTransmitted(id, packet);
-    }
-
-    public async Task StopAllPortsAsync()
-    {
-        IReadOnlyList<PortSessionStopResult> results = await _supervisor
-            .StopAllPortsAsync(CancellationToken.None)
-            .ConfigureAwait(false);
-
-        int failures = results.Count(result => result.Status == PortSessionStopStatus.Failed);
-        if (failures > 0)
-        {
-            _logger.LogWarning(
-                "{FailureCount} of {PortCount} ports reported an error while stopping.",
-                failures,
-                results.Count);
-        }
-
-        await SyncKeepAliveAsync().ConfigureAwait(false);
-    }
-
     private void OnPortsChanged(object? sender, EventArgs args) => PortsChanged?.Invoke(this, EventArgs.Empty);
 
     private void OnSessionPacketReceived(object? sender, PortPacketReceivedEventArgs args) =>
         _ingestPipeline.Accept(args.PortId, args.Packet);
-
-    private void OnSessionTransportFaulted(object? sender, PortTransportFaultEventArgs args) =>
-        TransportFaulted?.Invoke(this, args);
-
-    private void OnSessionConnectionProgress(object? sender, PortConnectionProgressEventArgs args) =>
-        ConnectionProgress?.Invoke(this, args);
 
     private void OnPacketStored(object? sender, PortPacketReceivedEventArgs args)
     {
@@ -370,32 +318,6 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         _digipeatRouter.Enqueue(args.PortId, args.Packet);
     }
 
-    private void OnPacketForwarded(object? sender, PortPacketTransmittedEventArgs args) =>
-        RaisePacketTransmitted(args.PortId, args.Packet);
-
-    private void RaisePacketTransmitted(Guid id, AprsPacket packet)
-    {
-        PacketTransmitted?.Invoke(this, new PortPacketTransmittedEventArgs(id, packet));
-        _logger.LogDebug("Transmitted APRS packet on port {PortId}, Type={PacketType}.", id, packet.GetType().Name);
-    }
-
-    /// <summary>
-    /// States the ports keep-alive requirement as intent. The service owns the
-    /// hold: a repeated acquire is a no-op unless the hold is degraded, in which
-    /// case it retries, so this type keeps no copy of the platform state.
-    /// </summary>
-    private async Task SyncKeepAliveAsync()
-    {
-        if (_sessionManager.RunningPortIds.Count > 0)
-        {
-            await _keepAliveService.AcquireAsync(KeepAliveReason.Ports).ConfigureAwait(false);
-        }
-        else
-        {
-            await _keepAliveService.ReleaseAsync(KeepAliveReason.Ports).ConfigureAwait(false);
-        }
-    }
-
     public async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
@@ -409,38 +331,32 @@ public class PortService : IPortService, IPortServiceTelemetry, IAsyncDisposable
         _logger.LogInformation("Disposing PortService and stopping all active ports.");
 
         // Detach from the producers first so no new packet enters the ingest queue
-        // while it is being drained, then drain ingest before the relay so every
-        // stored packet has been given to the router, then let the router discard
-        // anything still pending rather than replay it later.
+        // while it is being drained. The queues belong to the container, which also
+        // disposes them: a façade that disposed another registration would close the
+        // consumer twice and unsubscribe from a pipeline it had already torn down.
         _sessionManager.PacketReceived -= OnSessionPacketReceived;
-        _sessionManager.TransportFaulted -= OnSessionTransportFaulted;
-        _sessionManager.ConnectionProgress -= OnSessionConnectionProgress;
         _configuration.PortsChanged -= OnPortsChanged;
-        _digipeatRouter.PacketForwarded -= OnPacketForwarded;
-
-        await _ingestPipeline.DisposeAsync().ConfigureAwait(false);
         _ingestPipeline.PacketStored -= OnPacketStored;
-        await _digipeatRouter.DisposeAsync().ConfigureAwait(false);
 
         // Stop sessions through the supervisor that owns them, bounded so a transport
         // that never answers cannot make disposal hang. A port that cannot be
         // reached is reported rather than allowed to block shutdown.
-        using (CancellationTokenSource teardown = new(TimeSpan.FromSeconds(10)))
-        {
-            IReadOnlyList<PortSessionStopResult> stops = await _supervisor
-                .StopAllPortsAsync(teardown.Token)
-                .ConfigureAwait(false);
-            foreach (PortSessionStopResult? failed in stops.Where(stop => stop.Status == PortSessionStopStatus.Failed))
-            {
-                _logger.LogWarning(
-                    failed.Error,
-                    "Port {PortId} did not stop cleanly during disposal.",
-                    failed.PortId);
-            }
-        }
+        using CancellationTokenSource teardown = new(TimeSpan.FromSeconds(10));
+        IReadOnlyList<PortSessionStopResult> stops = await _supervisor
+            .StopAllPortsAsync(teardown.Token)
+            .ConfigureAwait(false);
 
-        // Release the port keep-alive reason on disposal. Releasing a reason that
-        // is not held is a no-op, so this needs no local bookkeeping.
-        await _keepAliveService.ReleaseAsync(KeepAliveReason.Ports).ConfigureAwait(false);
+        foreach (PortSessionStopResult failed in stops)
+        {
+            if (failed.Status is not PortSessionStopStatus.Failed)
+            {
+                continue;
+            }
+
+            _logger.LogWarning(
+                failed.Error,
+                "Port {PortId} did not stop cleanly during disposal.",
+                failed.PortId);
+        }
     }
 }
