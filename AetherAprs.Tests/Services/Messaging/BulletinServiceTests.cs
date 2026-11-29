@@ -196,7 +196,7 @@ public sealed class BulletinServiceTests
         }
 
         public Task AddPortAsync(PortConfig port) => Task.CompletedTask;
-        public Task UpdatePortAsync(PortConfig port) => Task.CompletedTask;
+        public Task UpdatePortAsync(Guid id, PortSettingsEdit settings) => Task.CompletedTask;
         public Task RemovePortAsync(Guid id) => Task.CompletedTask;
         public Task SetPortEnabledAsync(Guid id, bool enabled) => Task.CompletedTask;
         public Task SetPortShowOnMapAsync(Guid id, bool showOnMap) => Task.CompletedTask;

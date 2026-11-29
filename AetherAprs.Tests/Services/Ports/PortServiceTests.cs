@@ -54,7 +54,6 @@ public sealed class PortServiceTests
         {
             Id = existingPort.Id,
             Name = "Updated name",
-            IsEnabled = true,
             TypeSettings = new AprsIsSettings
             {
                 Server = "new.example",
@@ -67,12 +66,11 @@ public sealed class PortServiceTests
             ShowOnMap = false
         };
 
-        await service.UpdatePortAsync(updatedPort);
+        await service.UpdatePortAsync(existingPort.Id, PortSettingsEdit.From(updatedPort));
 
         PortConfig persisted = Assert.Single(service.Ports);
         AprsIsSettings? aprsIsSettings = persisted.GetAprsIsSettings();
         Assert.Equal("Updated name", persisted.Name);
-        Assert.True(persisted.IsEnabled);
         Assert.NotNull(aprsIsSettings);
         Assert.Equal("new.example", aprsIsSettings.Server);
         Assert.Equal(14501, aprsIsSettings.ServerPort);
@@ -89,6 +87,24 @@ public sealed class PortServiceTests
     }
 
     [Fact]
+    public async Task UpdatePortAsync_DoesNotRevertTheEnablementTheOperatorChose()
+    {
+        // The editor was opened while the port was disabled. A save from that stale
+        // form must not switch a port the operator enabled in the meantime back off.
+        PortConfig existingPort = new() { Id = Guid.NewGuid(), Name = "Port", IsEnabled = false };
+        using TempAppDatabase db = TempAppDatabase.Create(existingPort);
+        PortService service = await CreateAndInitializeServiceAsync(db);
+
+        await service.UpdatePortAsync(
+            existingPort.Id,
+            new PortSettingsEdit { Name = "Renamed" });
+
+        PortConfig persisted = Assert.Single(service.Ports);
+        Assert.Equal("Renamed", persisted.Name);
+        Assert.False(persisted.IsEnabled);
+    }
+
+    [Fact]
     public async Task UpdatePortAsyncRaisesPortsChangedAfterSaving()
     {
         PortConfig existingPort = new() { Id = Guid.NewGuid(), Name = "Port" };
@@ -97,8 +113,7 @@ public sealed class PortServiceTests
         int changeCount = 0;
         service.PortsChanged += (_, _) => changeCount++;
 
-        existingPort.Name = "Updated";
-        await service.UpdatePortAsync(existingPort);
+        await service.UpdatePortAsync(existingPort.Id, new PortSettingsEdit { Name = "Updated" });
 
         Assert.Equal(1, changeCount);
     }
@@ -111,7 +126,7 @@ public sealed class PortServiceTests
         int changeCount = 0;
         service.PortsChanged += (_, _) => changeCount++;
 
-        await service.UpdatePortAsync(new PortConfig { Id = Guid.NewGuid() });
+        await service.UpdatePortAsync(Guid.NewGuid(), new PortSettingsEdit { Name = "Missing" });
 
         Assert.Empty(service.Ports);
         Assert.Equal(0, changeCount);
@@ -227,19 +242,18 @@ public sealed class PortServiceTests
         await service.SetPortEnabledAsync(portId, true);
         Assert.Equal(1, factory.OpenCount);
 
-        PortConfig updated = new()
-        {
-            Id = portId,
-            Name = "KISS-updated",
-            IsEnabled = true,
-            IsTx = true,
-            TypeSettings = new KissSettings
+        await service.UpdatePortAsync(
+            portId,
+            new PortSettingsEdit
             {
-                Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8002 }
-            }
-        };
-
-        await service.UpdatePortAsync(updated);
+                Name = "KISS-updated",
+                IsRx = true,
+                IsTx = true,
+                TypeSettings = new KissSettings
+                {
+                    Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8002 }
+                }
+            });
 
         Assert.Equal(2, factory.OpenCount);
         PortConfig persisted = Assert.Single(service.Ports);
@@ -326,9 +340,8 @@ public sealed class PortServiceTests
                 TestContext.Current.CancellationToken);
         }
 
-        PortConfig updated = new()
+        PortSettingsEdit updated = new()
         {
-            Id = portId,
             Name = "Renamed",
             TypeSettings = new KissSettings
             {
@@ -336,7 +349,7 @@ public sealed class PortServiceTests
             }
         };
 
-        await Assert.ThrowsAnyAsync<Exception>(() => service.UpdatePortAsync(updated));
+        await Assert.ThrowsAnyAsync<Exception>(() => service.UpdatePortAsync(portId, updated));
 
         Assert.Equal("Original", Assert.Single(service.Ports).Name);
     }

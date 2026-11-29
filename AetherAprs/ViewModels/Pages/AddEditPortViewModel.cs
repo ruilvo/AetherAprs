@@ -380,21 +380,21 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            PortConfig config = BuildConfig();
-
             if (_existingConfig != null)
             {
-                config.Id = _existingConfig.Id;
-                config.IsEnabled = _existingConfig.IsEnabled;
-                await _portService.UpdatePortAsync(config);
+                // Only the fields this form owns are sent. Enablement belongs to the
+                // port card's toggle, so a save cannot revert a change made while the
+                // form was open.
+                await _portService.UpdatePortAsync(_existingConfig.Id, BuildSettings());
             }
             else
             {
                 // A port the operator just created is enabled by default: saving the
                 // form is the request to run it, so it must connect immediately
                 // instead of waiting for a second visit to toggle it on.
-                config.IsEnabled = true;
-                await _portService.AddPortAsync(config);
+                PortConfig added = BuildSettings().ApplyTo(new PortConfig());
+                added.IsEnabled = true;
+                await _portService.AddPortAsync(added);
             }
 
             _navigationService.GoBack();
@@ -855,9 +855,9 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         return true;
     }
 
-    internal PortConfig BuildConfig()
+    internal PortSettingsEdit BuildSettings()
     {
-        PortConfig config = new()
+        PortSettingsEdit settings = new()
         {
             Name = Name,
             IsRx = IsRx,
@@ -872,35 +872,44 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             // receive-only: persisting an empty passcode would look configured while
             // every login would be rejected, which is worse than the honest marker.
             bool credentialsMissing = HasUnavailableCredentials && string.IsNullOrWhiteSpace(Passcode);
-            config.CredentialsUnavailable = credentialsMissing;
-            config.TypeSettings = new AprsIsSettings
+            settings = settings with
             {
-                Server = Server,
-                ServerPort = ServerPort,
-                Passcode = credentialsMissing ? AprsIsSettings.DefaultPasscode : Passcode,
-                Filter = FilterBuilder.Filter
+                CredentialsUnavailable = credentialsMissing,
+                TypeSettings = new AprsIsSettings
+                {
+                    Server = Server,
+                    ServerPort = ServerPort,
+                    Passcode = credentialsMissing ? AprsIsSettings.DefaultPasscode : Passcode,
+                    Filter = FilterBuilder.Filter
+                }
             };
         }
         else if (SelectedPortSettingsType == typeof(KissSettings))
         {
-            config.TypeSettings = new KissSettings
+            settings = settings with
             {
-                Transport = BuildKissTransportSettings()
+                TypeSettings = new KissSettings
+                {
+                    Transport = BuildKissTransportSettings()
+                }
             };
         }
         else if (SelectedPortSettingsType == typeof(AfskSettings))
         {
-            config.TypeSettings = new AfskSettings
+            settings = settings with
             {
-                PttMode = SelectedPttMode,
-                TxDelayMs = AfskTxDelayMs,
-                TxTailMs = AfskTxTailMs,
-                SlotTimeMs = AfskSlotTimeMs,
-                Persist = AfskPersist
+                TypeSettings = new AfskSettings
+                {
+                    PttMode = SelectedPttMode,
+                    TxDelayMs = AfskTxDelayMs,
+                    TxTailMs = AfskTxTailMs,
+                    SlotTimeMs = AfskSlotTimeMs,
+                    Persist = AfskPersist
+                }
             };
         }
 
-        return config;
+        return settings;
     }
 
     private IKissTransportSettings BuildKissTransportSettings()

@@ -45,10 +45,22 @@ public interface IPortConfigurationService : IPortConfigurationSource
     Task AddAsync(PortConfig port, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Persists an existing port and then replaces its in-memory settings.
-    /// Returns <see langword="false"/> when the port is no longer configured.
+    /// Applies an editor's settings to an existing port and publishes the result.
     /// </summary>
-    Task<bool> UpdateAsync(PortConfig port, CancellationToken cancellationToken = default);
+    /// <remarks>
+    /// The patch is applied to the snapshot this service holds when the write runs,
+    /// not to one the caller read earlier, so an enablement toggle that happened
+    /// while the form was open survives the save. Enablement itself is not part of
+    /// <see cref="PortSettingsEdit"/>: it has its own mutation.
+    /// </remarks>
+    /// <returns>
+    /// The published snapshot, or <see langword="null"/> when the port is no longer
+    /// configured.
+    /// </returns>
+    Task<PortConfig?> UpdateAsync(
+        Guid id,
+        PortSettingsEdit settings,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes a configured port. Returns <see langword="false"/> when the port

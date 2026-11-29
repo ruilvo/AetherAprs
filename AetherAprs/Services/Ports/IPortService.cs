@@ -34,7 +34,16 @@ public interface IPortService : IAsyncDisposable
 
     Task AddPortAsync(PortConfig port);
 
-    Task UpdatePortAsync(PortConfig port);
+    /// <summary>
+    /// Applies an editor's settings to an existing port and converges the running
+    /// session to the result.
+    /// </summary>
+    /// <remarks>
+    /// Only the fields in <paramref name="settings"/> change. Enablement is the
+    /// operator's separate intent, owned by <see cref="SetPortEnabledAsync"/>, so an
+    /// edit can never revert a toggle that landed while the form was open.
+    /// </remarks>
+    Task UpdatePortAsync(Guid id, PortSettingsEdit settings);
 
     Task RemovePortAsync(Guid id);
 

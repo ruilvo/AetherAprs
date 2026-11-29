@@ -75,22 +75,6 @@ public class PortConfig
         TypeSettings = TypeSettings?.Clone(),
         CredentialsUnavailable = CredentialsUnavailable
     };
-
-    /// <summary>Returns a copy that differs only in <see cref="IsEnabled"/>.</summary>
-    public PortConfig WithEnabled(bool enabled)
-    {
-        PortConfig copy = Clone();
-        copy.IsEnabled = enabled;
-        return copy;
-    }
-
-    /// <summary>Returns a copy that differs only in <see cref="ShowOnMap"/>.</summary>
-    public PortConfig WithShowOnMap(bool showOnMap)
-    {
-        PortConfig copy = Clone();
-        copy.ShowOnMap = showOnMap;
-        return copy;
-    }
 }
 
 /// <summary>

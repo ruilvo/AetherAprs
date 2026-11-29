@@ -43,7 +43,7 @@ not the documentation.
 | --- | --- | --- |
 | 1 | W1, W2 | Compass rose; uncompressed default — **done** |
 | 2 | W4 remainder | Port/session lifecycle hardening - **done** |
-| 3 | W5 | Settings and port-configuration ownership |
+| 3 | W5 | Settings and port-configuration ownership - **done** |
 | 4 | W6 | Data layer: query shape, indexes, retention |
 | 5 | W7 | Outbound message and beacon persistence |
 | 6 | W3 | Stateless for the port and application state machines |
@@ -79,59 +79,6 @@ bearing, no-heading case, no-location case.
 declaration; `AprsSettings`, `AprsSettingsDocument` and `SettingsViewModel` read it.
 `SettingsValidation.PositionFormat` rejects an undefined value so an out-of-range
 number cannot reach the serializer's default branch.
-
----
-
-## W5 — Settings and port-configuration ownership
-
-**Status:** open (Job 3)
-
-### 5.1 — Lost update in `PortConfigurationService`; DB contradicts runtime (High)
-
-`SetEnabledAsync` reads a full snapshot with `Find(id)` *before* the lock
-(`PortConfigurationService.cs:131`), builds `desired` (`:142`), and
-`PortRegistry.SaveAsync` rewrites every column (`PortRegistry.cs:41-52`). Then only
-`IsEnabled` is patched in memory (`:145-149`). An interleaved `UpdateAsync` (which
-calls `CopyPortProperties`, `:95`) leaves memory with the new settings and the DB
-with the pre-edit settings: the running modem uses the new config, the next launch
-loads the old one. Identical bug at `:160-181` (`SetShowOnMapAsync`).
-
-`PortService.UpdatePortAsync` (`PortService.cs:139-154`) contributes the mirror case:
-`AddEditPortViewModel.SaveAsync` writes
-`config.IsEnabled = _existingConfig.IsEnabled` from a snapshot taken when the editor
-opened (`AddEditPortViewModel.cs:386`), so saving an edit silently reverts a toggle
-made in the meantime while `PortService` stops/starts the session from the new state.
-
-**Fix:** one mutation primitive (`Apply(id, Action<PortConfig>)`) that runs
-read-modify-persist-publish under one lock, and persistence that writes only changed
-fields.
-
-### 5.2 — `CopyPortProperties` omits `CredentialsUnavailable` (Low)
-
-`PortConfigurationService.cs:186-197` drops that flag from the in-memory port while
-the DB keeps it (`PortConfig.Clone` copies it, `PortConfig.cs:66-77`).
-
-### 5.3 — `AprsSettingsDocument` duplicates every snapshot default (Medium)
-
-Only the two retention values reference the shared constants
-(`AprsSettingsDocument.cs:54`, `:60`); everything else is a literal copy
-(`:62-98`). `ConfigurationService.BindSettings` binds into the document, so *its*
-literals — not the record's — decide what a partial or unversioned file produces
-(`ConfigurationService.cs:197-209`, `:244-294`).
-
-**Fix:** have each document read its defaults from the record type
-(`new AprsSettings()`, `new MapSettings()`, …), or drop the document layer and let the
-record's `init` accessors do validation.
-
-### 5.4 — `MessageMaxRetries` UI default is 5, persisted default is 3 (Medium)
-
-`SettingsViewModel.cs:98` says `= 5`; `AprsSettings.cs:128` and
-`AprsSettingsDocument.cs:68` say `3`. The initializers in `SettingsViewModel` are all
-dead: the constructor populates every field from `_configurationService.Current` while
-`_isInitializing = true` suppresses auto-save (`:38`, `:225`, `:508`).
-
-**Fix:** delete every initializer in `SettingsViewModel`; the snapshot is the only
-source.
 
 ---
 

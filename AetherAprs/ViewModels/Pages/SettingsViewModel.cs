@@ -37,17 +37,21 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool _disposed;
     private readonly bool _isInitializing = true;
 
+    // Every field below is populated from the published snapshot in the constructor.
+    // They carry no initializer on purpose: a default written here would be a second
+    // place a setting's value is decided, and the two could disagree (which is how the
+    // message retry count came to show 5 in the editor while the file said 3).
     [ObservableProperty]
-    public partial string Callsign { get; set; } = "N0CALL";
+    public partial string Callsign { get; set; }
 
     [ObservableProperty]
     public partial AprsSsid Ssid { get; set; }
 
     [ObservableProperty]
-    public partial string SymbolTableCharacter { get; set; } = "/";
+    public partial string SymbolTableCharacter { get; set; }
 
     [ObservableProperty]
-    public partial string SymbolCodeCharacter { get; set; } = "[";
+    public partial string SymbolCodeCharacter { get; set; }
 
     [ObservableProperty]
     public partial string? SymbolOverlayCharacter { get; set; }
@@ -56,76 +60,76 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     public partial AprsSymbolPickerViewModel SymbolPicker { get; set; }
 
     [ObservableProperty]
-    public partial Configuration.PacketDisplayTimeRange DisplayTimeRange { get; set; } = Configuration.PacketDisplayTimeRange.LastDay;
+    public partial Configuration.PacketDisplayTimeRange DisplayTimeRange { get; set; }
 
     [ObservableProperty]
-    public partial int CustomDisplayTimeRangeHours { get; set; } = 12;
+    public partial int CustomDisplayTimeRangeHours { get; set; }
 
     [ObservableProperty]
-    public partial int PacketRetentionDays { get; set; } = AprsSettings.DefaultPacketRetentionDays;
+    public partial int PacketRetentionDays { get; set; }
 
     [ObservableProperty]
-    public partial int PacketRetentionMaxRows { get; set; } = AprsSettings.DefaultPacketRetentionMaxRows;
+    public partial int PacketRetentionMaxRows { get; set; }
 
     [ObservableProperty]
-    public partial bool LoadHistoryOnStartup { get; set; } = true;
+    public partial bool LoadHistoryOnStartup { get; set; }
 
     [ObservableProperty]
-    public partial Configuration.ThemeMode Theme { get; set; } = Configuration.ThemeMode.System;
+    public partial Configuration.ThemeMode Theme { get; set; }
 
     [ObservableProperty]
-    public partial Configuration.TileSourceType TileSource { get; set; } = Configuration.TileSourceType.OsmOnline;
+    public partial Configuration.TileSourceType TileSource { get; set; }
 
     [ObservableProperty]
-    public partial string? MbTilesFilePath { get; set; } = string.Empty;
+    public partial string? MbTilesFilePath { get; set; }
 
     [ObservableProperty]
     public partial bool EnableDigipeater { get; set; }
 
     [ObservableProperty]
-    public partial bool DigipeaterInsertCallsign { get; set; } = true;
+    public partial bool DigipeaterInsertCallsign { get; set; }
 
     [ObservableProperty]
     public partial bool EnableAprsIsToRfGate { get; set; }
 
     [ObservableProperty]
-    public partial string? AprsIsToRfAllowlist { get; set; } = string.Empty;
+    public partial string? AprsIsToRfAllowlist { get; set; }
 
     [ObservableProperty]
     public partial bool EnableRfToAprsIsGate { get; set; }
 
     [ObservableProperty]
-    public partial int MessageMaxRetries { get; set; } = 5;
+    public partial int MessageMaxRetries { get; set; }
 
     [ObservableProperty]
-    public partial int MessageRetryTimeoutSeconds { get; set; } = 30;
+    public partial int MessageRetryTimeoutSeconds { get; set; }
 
     [ObservableProperty]
-    public partial int MessageExpiryMinutes { get; set; } = 15;
+    public partial int MessageExpiryMinutes { get; set; }
 
     [ObservableProperty]
     public partial bool ShowMessageTextInNotifications { get; set; }
 
     [ObservableProperty]
-    public partial bool AutoAcknowledgeMessages { get; set; } = true;
+    public partial bool AutoAcknowledgeMessages { get; set; }
 
     [ObservableProperty]
-    public partial string? BeaconComment { get; set; } = "Using AetherAPRS!";
+    public partial string? BeaconComment { get; set; }
 
     [ObservableProperty]
-    public partial string? DigipeaterPath { get; set; } = "WIDE1-1,WIDE2-1";
+    public partial string? DigipeaterPath { get; set; }
 
     [ObservableProperty]
-    public partial bool DigipeaterRespondToWide1 { get; set; } = false;
+    public partial bool DigipeaterRespondToWide1 { get; set; }
 
     [ObservableProperty]
-    public partial bool DigipeaterRespondToWide2 { get; set; } = true;
+    public partial bool DigipeaterRespondToWide2 { get; set; }
 
     [ObservableProperty]
-    public partial bool DigipeaterRespondToTrace { get; set; } = false;
+    public partial bool DigipeaterRespondToTrace { get; set; }
 
     [ObservableProperty]
-    public partial PositionFormat PositionFormat { get; set; } = AprsSettings.DefaultPositionFormat;
+    public partial PositionFormat PositionFormat { get; set; }
 
     public Configuration.PacketDisplayTimeRange[] AvailableTimeRanges { get; } =
         Enum.GetValues<Configuration.PacketDisplayTimeRange>();

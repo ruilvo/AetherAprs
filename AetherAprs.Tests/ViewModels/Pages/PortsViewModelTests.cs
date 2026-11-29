@@ -280,7 +280,7 @@ public sealed class PortsViewModelTests
         public Task SetPortShowOnMapAsync(Guid id, bool showOnMap) => Task.CompletedTask;
 
         public Task AddPortAsync(PortConfig port) => Task.CompletedTask;
-        public Task UpdatePortAsync(PortConfig port) => Task.CompletedTask;
+        public Task UpdatePortAsync(Guid id, PortSettingsEdit settings) => Task.CompletedTask;
         public Task RemovePortAsync(Guid id)
         {
             LastRemovedPortId = id;

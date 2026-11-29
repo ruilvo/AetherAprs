@@ -113,62 +113,65 @@ public sealed class PortService : IPortService, IAsyncDisposable
         }
     }
 
-    public async Task UpdatePortAsync(PortConfig updatedPort)
+    public async Task UpdatePortAsync(Guid id, PortSettingsEdit settings)
     {
-        ArgumentNullException.ThrowIfNull(updatedPort);
-
-        if (_configuration.Find(updatedPort.Id) is null)
-        {
-            return;
-        }
+        ArgumentNullException.ThrowIfNull(settings);
 
         // Read the supervised set before the write so the restart decision reflects
         // the session that is actually running, not the newly published intent.
-        bool wasSupervised = _supervisor.FindStatus(updatedPort.Id) is { State: not PortSessionState.Stopped };
+        bool wasSupervised = _supervisor.FindStatus(id) is { State: not PortSessionState.Stopped };
 
-        if (!await _configuration.UpdateAsync(updatedPort, CancellationToken.None).ConfigureAwait(false))
+        PortConfig? updated = await _configuration
+            .UpdateAsync(id, settings, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        if (updated is null)
         {
             return;
         }
 
-        if (wasSupervised || updatedPort.IsEnabled)
+        if (!wasSupervised && !updated.IsEnabled)
         {
-            _logger.LogDebug(
-                "Restarting port {PortName} ({PortId}) after a settings update.",
-                updatedPort.Name,
-                updatedPort.Id);
+            // Nothing is running and nothing is meant to run: the new settings apply
+            // the next time the port starts, so there is no session to converge.
+            return;
+        }
 
-            // A settings edit can move the port onto a transport that still lacks
-            // its runtime permission.
-            if (updatedPort.IsEnabled)
-            {
-                await RequestPortPermissionsAsync(updatedPort).ConfigureAwait(false);
-            }
+        _logger.LogDebug(
+            "Restarting port {PortName} ({PortId}) after a settings update.",
+            updated.Name,
+            updated.Id);
 
-            // The running session was built from the previous settings, so it is
-            // stopped before the new ones are used. The supervisor serializes this
-            // against its own retries and resolves the new settings on reconnect.
-            _ = await _supervisor
-                .StopPortAsync(updatedPort.Id, CancellationToken.None)
-                .ConfigureAwait(false);
+        // A settings edit can move the port onto a transport that still lacks its
+        // runtime permission.
+        if (updated.IsEnabled)
+        {
+            await RequestPortPermissionsAsync(updated).ConfigureAwait(false);
+        }
 
-            if (updatedPort.IsEnabled)
-            {
-                PortSessionStatus status = await _supervisor
-                    .StartPortAsync(updatedPort.Id, CancellationToken.None)
-                    .ConfigureAwait(false);
+        // The running session was built from the previous settings, so it is stopped
+        // before the new ones are used. The supervisor serializes this against its
+        // own retries and resolves the current settings on reconnect.
+        _ = await _supervisor.StopPortAsync(id, CancellationToken.None).ConfigureAwait(false);
 
-                if (status.State is PortSessionState.Degraded)
-                {
-                    // The edit is committed and the operator intent is preserved;
-                    // the port reports degraded while supervision keeps retrying.
-                    _logger.LogWarning(
-                        "Port {PortName} ({PortId}) was updated but the first reconnect failed: {Error}",
-                        updatedPort.Name,
-                        updatedPort.Id,
-                        status.Error);
-                }
-            }
+        if (!updated.IsEnabled)
+        {
+            return;
+        }
+
+        PortSessionStatus status = await _supervisor
+            .StartPortAsync(id, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        if (status.State is PortSessionState.Degraded)
+        {
+            // The edit is committed and the operator intent is preserved; the port
+            // reports degraded while supervision keeps retrying.
+            _logger.LogWarning(
+                "Port {PortName} ({PortId}) was updated but the first reconnect failed: {Error}",
+                updated.Name,
+                updated.Id,
+                status.Error);
         }
     }
 

@@ -72,7 +72,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         viewModel.BleDevices.Add(device);
         viewModel.SelectedBleDevice = device;
 
-        KissSettings settings = Assert.IsType<KissSettings>(viewModel.BuildConfig().TypeSettings);
+        KissSettings settings = Assert.IsType<KissSettings>(viewModel.BuildSettings().TypeSettings);
         BluetoothLeKissTransportSettings ble = Assert.IsType<BluetoothLeKissTransportSettings>(settings.Transport);
 
         Assert.Equal(BluetoothLeKissTransportSettings.LoRaAprsTrackerServiceUuid, ble.ServiceUuid);
@@ -86,7 +86,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         AddEditPortViewModel viewModel = CreateViewModel();
         Assert.True(viewModel.IsTx);
 
-        PortConfig config = viewModel.BuildConfig();
+        PortSettingsEdit config = viewModel.BuildSettings();
         Assert.True(config.IsTx);
     }
 
@@ -256,12 +256,12 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public void BuildConfig_WhenThePasscodeWasNotReentered_KeepsThePortReceiveOnly()
+    public void BuildSettings_WhenThePasscodeWasNotReentered_KeepsThePortReceiveOnly()
     {
         AddEditPortViewModel viewModel = CreateViewModel();
         viewModel.PopulateFrom(UnavailableCredentialsPort());
 
-        PortConfig config = viewModel.BuildConfig();
+        PortSettingsEdit config = viewModel.BuildSettings();
 
         // The lost secret is already gone; persisting an empty passcode would look
         // configured while every login is rejected.
@@ -270,13 +270,13 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public void BuildConfig_WhenThePasscodeIsReentered_MarksThePortReadableAgain()
+    public void BuildSettings_WhenThePasscodeIsReentered_MarksThePortReadableAgain()
     {
         AddEditPortViewModel viewModel = CreateViewModel();
         viewModel.PopulateFrom(UnavailableCredentialsPort());
         viewModel.Passcode = "23456";
 
-        PortConfig config = viewModel.BuildConfig();
+        PortSettingsEdit config = viewModel.BuildSettings();
 
         Assert.False(config.CredentialsUnavailable);
         Assert.Equal("23456", Assert.IsType<AprsIsSettings>(config.TypeSettings).Passcode);
@@ -291,7 +291,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.Get("ValidationServerRequired"), harness.ViewModel.SaveErrorText);
-        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<PortConfig>());
+        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<Guid>(), Arg.Any<PortSettingsEdit>());
         harness.Navigation.DidNotReceive().GoBack();
     }
 
@@ -304,7 +304,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.Format("ValidationPortRange", 1, 65535), harness.ViewModel.SaveErrorText);
-        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<PortConfig>());
+        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<Guid>(), Arg.Any<PortSettingsEdit>());
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.Equal(
             Strings.Format("ValidationServerTooLong", AprsIsSettings.MaxServerLength),
             harness.ViewModel.SaveErrorText);
-        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<PortConfig>());
+        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<Guid>(), Arg.Any<PortSettingsEdit>());
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.Get("ValidationPasscodeRequired"), harness.ViewModel.SaveErrorText);
-        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<PortConfig>());
+        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<Guid>(), Arg.Any<PortSettingsEdit>());
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(Strings.Get("ValidationPortNameRequired"), harness.ViewModel.SaveErrorText);
-        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<PortConfig>());
+        await harness.PortService.DidNotReceive().UpdatePortAsync(Arg.Any<Guid>(), Arg.Any<PortSettingsEdit>());
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(string.Empty, harness.ViewModel.SaveErrorText);
-        await harness.PortService.Received(1).UpdatePortAsync(Arg.Is<PortConfig>(config =>
+        await harness.PortService.Received(1).UpdatePortAsync(Arg.Any<Guid>(), Arg.Is<PortSettingsEdit>(config =>
             config.CredentialsUnavailable &&
             config.TypeSettings != null &&
             ((AprsIsSettings)config.TypeSettings).Passcode == AprsIsSettings.DefaultPasscode));
@@ -383,7 +383,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(string.Empty, harness.ViewModel.SaveErrorText);
-        await harness.PortService.Received(1).UpdatePortAsync(Arg.Is<PortConfig>(config =>
+        await harness.PortService.Received(1).UpdatePortAsync(Arg.Any<Guid>(), Arg.Is<PortSettingsEdit>(config =>
             config.TypeSettings != null &&
             ((AprsIsSettings)config.TypeSettings).Server == "second.example.org" &&
             ((AprsIsSettings)config.TypeSettings).ServerPort == 14581 &&
@@ -449,7 +449,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(string.Empty, harness.ViewModel.SaveErrorText);
-        await harness.PortService.Received(1).UpdatePortAsync(Arg.Is<PortConfig>(config =>
+        await harness.PortService.Received(1).UpdatePortAsync(Arg.Any<Guid>(), Arg.Is<PortSettingsEdit>(config =>
             config.Name == "Renamed Port" &&
             config.TypeSettings != null &&
             ((KissSettings)config.TypeSettings).Transport != null &&
@@ -498,7 +498,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.Equal(120, viewModel.AfskSlotTimeMs);
         Assert.Equal(200, viewModel.AfskPersist);
 
-        AfskSettings rebuilt = Assert.IsType<AfskSettings>(viewModel.BuildConfig().TypeSettings);
+        AfskSettings rebuilt = Assert.IsType<AfskSettings>(viewModel.BuildSettings().TypeSettings);
         Assert.Equal(PttMode.SpeakerMic, rebuilt.PttMode);
         Assert.Equal(250, rebuilt.TxDelayMs);
         Assert.Equal(40, rebuilt.TxTailMs);
@@ -552,7 +552,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         Assert.Equal(PttMode.SpeakerMic, viewModel.SelectedPttMode);
         Assert.Contains(PttMode.SpeakerMic, viewModel.AvailablePttModes);
-        Assert.Equal(PttMode.SpeakerMic, Assert.IsType<AfskSettings>(viewModel.BuildConfig().TypeSettings).PttMode);
+        Assert.Equal(PttMode.SpeakerMic, Assert.IsType<AfskSettings>(viewModel.BuildSettings().TypeSettings).PttMode);
     }
 
     [Fact]
@@ -604,8 +604,9 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
         // Editing settings must never switch a port the operator turned off back on.
-        await harness.PortService.Received(1).UpdatePortAsync(Arg.Is<PortConfig>(config =>
-            config.Name == "Renamed" && !config.IsEnabled));
+        // The patch carries no enablement field at all, so the save cannot revert it.
+        await harness.PortService.Received(1).UpdatePortAsync(Arg.Any<Guid>(), Arg.Is<PortSettingsEdit>(settings =>
+            settings.Name == "Renamed"));
         await harness.PortService.DidNotReceive().AddPortAsync(Arg.Any<PortConfig>());
     }
 
