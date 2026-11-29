@@ -213,11 +213,11 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
             // appear under their own name. The display range is part of each query,
             // so a "last month" selection is not silently reduced to the newest
             // report per station.
-            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService.GetMostRecentPacketsAsync(cutoffTime: cutoffTime))
+            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService.GetMostRecentPacketsAsync(cutoffTime: cutoffTime).ConfigureAwait(false))
                 .Values
                 .Where(r => r.Object == null && r.Item == null);
-            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService.GetMostRecentObjectsAsync(cutoffTime: cutoffTime);
-            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService.GetMostRecentItemsAsync(cutoffTime: cutoffTime);
+            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService.GetMostRecentObjectsAsync(cutoffTime: cutoffTime).ConfigureAwait(false);
+            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService.GetMostRecentItemsAsync(cutoffTime: cutoffTime).ConfigureAwait(false);
 
             List<PacketRecord> all = [.. stationPackets];
             all.AddRange(objectPackets);

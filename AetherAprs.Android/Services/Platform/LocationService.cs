@@ -115,7 +115,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
         {
             MainActivity.OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(timeoutCts.Token);
-        });
+        }).ConfigureAwait(false);
 
         MainActivity.OnPermissionResult += OnPermissionResultHandler;
 
@@ -155,7 +155,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
         // positioning and typically reports a fix within seconds, even indoors.
         if (IsGooglePlayServicesAvailable())
         {
-            LocationData? fusedLocation = await TryGetCurrentLocationViaFusedAsync(cancellationToken);
+            LocationData? fusedLocation = await TryGetCurrentLocationViaFusedAsync(cancellationToken).ConfigureAwait(false);
             if (fusedLocation != null)
             {
                 return fusedLocation;
@@ -165,7 +165,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
         // Fallback: race all enabled LocationManager providers concurrently and take
         // the first fix. Network positioning is near-instant while GPS alone can take
         // minutes on a cold start (or never fix at all indoors).
-        return await GetCurrentLocationViaLocationManagerAsync(locationManager, cancellationToken);
+        return await GetCurrentLocationViaLocationManagerAsync(locationManager, cancellationToken).ConfigureAwait(false);
     }
 
     private static bool HasLocationPermission()
@@ -215,7 +215,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
                 .Build();
 
             await using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
-                tcs.TrySetCanceled(cancellationToken));
+                tcs.TrySetCanceled(cancellationToken)).ConfigureAwait(false);
 
             try
             {
@@ -224,7 +224,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
                 // A bounded wait that is cancelled as soon as the fix arrives: a
                 // Task.Delay that loses the race keeps its timer alive, so polling
                 // every five seconds left one orphaned timer per poll.
-                return ConvertToLocationData(await tcs.Task.WaitAsync(FusedRequestTimeout, cancellationToken));
+                return ConvertToLocationData(await tcs.Task.WaitAsync(FusedRequestTimeout, cancellationToken).ConfigureAwait(false));
             }
             catch (TimeoutException)
             {
@@ -275,7 +275,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
 
         // Use cancellation token to allow cancelling the request.
         // Registration disposed via using so the lambda is not rooted for the token's lifetime.
-        await using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+        await using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken)).ConfigureAwait(false);
 
         // SUPPRESSED WARNING CA1416: Platform compatibility
         // RequestLocationUpdates is available on all Android API levels we support (API 23+).
@@ -294,7 +294,7 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
 
             try
             {
-                return await tcs.Task.WaitAsync(LocationManagerRequestTimeout, cancellationToken);
+                return await tcs.Task.WaitAsync(LocationManagerRequestTimeout, cancellationToken).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {

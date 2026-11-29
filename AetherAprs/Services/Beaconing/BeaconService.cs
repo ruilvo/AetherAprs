@@ -548,7 +548,7 @@ public sealed class BeaconService : IBeaconService, IAsyncDisposable
 
         if (_evaluationTimer is not null)
         {
-            await _evaluationTimer.DisposeAsync();
+            await _evaluationTimer.DisposeAsync().ConfigureAwait(false);
         }
 
         // Do not dispose _disposalCts: a queued timer callback may still read its

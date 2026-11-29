@@ -207,12 +207,12 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
             T result = default!;
             try
             {
-                await using AppDbContext context = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+                await using AppDbContext context = (await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
 
                 // SQLite honours the connection's busy timeout for BEGIN IMMEDIATE, so
                 // lock contention surfaces as SQLITE_BUSY instead of a command timeout.
-                await using IDbContextTransaction transaction = await context.Database
-                    .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
+                await using IDbContextTransaction transaction = (await context.Database
+                    .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
                 acquiredTransaction = true;
 
                 result = await execute(context, cancellationToken).ConfigureAwait(false);

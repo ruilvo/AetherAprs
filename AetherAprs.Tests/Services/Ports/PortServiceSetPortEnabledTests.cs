@@ -155,7 +155,7 @@ public sealed class PortServiceSetPortEnabledTests
         IPortPermissionPrompter? permissionPrompter = null)
     {
         PortService service = CreateService(db, kissStreamFactory, permissionPrompter);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
+        await service.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return service;
     }
 

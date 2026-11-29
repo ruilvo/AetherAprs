@@ -111,7 +111,11 @@ public sealed record AprsSettings
     /// Gets the time range for displaying packets in the list and on the map.
     /// Default is LastDay (24 hours).
     /// </summary>
-    public PacketDisplayTimeRange DisplayTimeRange { get; init; } = PacketDisplayTimeRange.LastDay;
+    public PacketDisplayTimeRange DisplayTimeRange
+    {
+        get;
+        init => field = SettingsValidation.DisplayTimeRange(value);
+    } = PacketDisplayTimeRange.LastDay;
 
     /// <summary>
     /// Gets the custom time range in hours when
@@ -230,10 +234,19 @@ public sealed record AprsSettings
     public bool EnableRfToAprsIsGate { get; init; }
 
     /// <summary>
-    /// Gets the comment for position beacons.
+    /// Gets the default comment for position reports.
     /// Maximum length is 43 characters (APRS spec limit).
     /// </summary>
-    public string? BeaconComment { get; init; } = "Using AetherAPRS!";
+    /// <remarks>
+    /// A scheduled beacon sends its own mode's comment from the beacon
+    /// configuration, which takes precedence over this value. This default applies
+    /// to manually sent position reports, and to a mode whose comment is empty.
+    /// </remarks>
+    public string? BeaconComment
+    {
+        get;
+        init => field = SettingsValidation.BeaconComment(value);
+    } = "Using AetherAPRS!";
 
     /// <summary>
     /// Gets the wire encoding used when transmitting position beacons.
@@ -250,5 +263,9 @@ public sealed record AprsSettings
     /// Common values: "WIDE1-1,WIDE2-1" (recommended), "WIDE2-2", or empty
     /// for direct only. Format: comma-separated list of callsign-SSID pairs.
     /// </summary>
-    public string? DigipeaterPath { get; init; } = "WIDE1-1,WIDE2-1";
+    public string? DigipeaterPath
+    {
+        get;
+        init => field = SettingsValidation.DigipeaterPath(value);
+    } = "WIDE1-1,WIDE2-1";
 }

@@ -55,7 +55,7 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await _writer.DisposeAsync();
+        await _writer.DisposeAsync().ConfigureAwait(false);
         _database.Dispose();
     }
 
@@ -320,39 +320,39 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
 
     private async Task<int> CountPacketsAsync()
     {
-        await using AppDbContext context = _database.CreateContext();
-        return await context.Packets.CountAsync(TestContext.Current.CancellationToken);
+        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        return await context.Packets.CountAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task<int> CountOutboxAsync()
     {
-        await using AppDbContext context = _database.CreateContext();
-        return await context.OutboxMessages.CountAsync(TestContext.Current.CancellationToken);
+        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
+        return await context.OutboxMessages.CountAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task<long> SeedPacketAsync(PacketRecord packet)
     {
-        await AddPacketsAsync([packet]);
+        await AddPacketsAsync([packet]).ConfigureAwait(false);
         return packet.Id;
     }
 
     private async Task AddPacketsAsync(IEnumerable<PacketRecord> packets)
     {
-        await using AppDbContext context = _database.CreateContext();
+        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
         context.Packets.AddRange(packets);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task AddOutboxAsync(IEnumerable<OutboxMessageRecord> messages)
     {
-        await using AppDbContext context = _database.CreateContext();
+        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
         context.OutboxMessages.AddRange(messages);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task AddTilesAsync(int count)
     {
-        await using AppDbContext context = _database.CreateContext();
+        await using AppDbContext context = _database.CreateContext().ConfigureAwait(false);
         IEnumerable<MapTileRecord> tiles = Enumerable.Range(0, count).Select(index => new MapTileRecord
         {
             ZoomLevel = 10,
@@ -362,7 +362,7 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
             UpdatedAt = Now
         });
         context.MapTiles.AddRange(tiles);
-        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
     private static PacketRecord CreatePacket(

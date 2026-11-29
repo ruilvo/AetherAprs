@@ -27,7 +27,7 @@ public sealed class PermissionRequestQueueTests
 
         Assert.Equal(PermissionKind.Notifications, Kind);
         Assert.True(queue.Complete(RequestId, granted: true));
-        Assert.Equal(PermissionPromptResult.Granted, await request);
+        Assert.Equal(PermissionPromptResult.Granted, await request.ConfigureAwait(false));
         Assert.Null(queue.PendingRequestId);
     }
 
@@ -40,7 +40,7 @@ public sealed class PermissionRequestQueueTests
         Task<PermissionPromptResult> first = queue.RequestAsync(PermissionKind.Notifications, TestContext.Current.CancellationToken);
         (PermissionKind Kind, int RequestId) = await host.NextShownAsync();
         queue.Complete(RequestId, granted: false);
-        Assert.Equal(PermissionPromptResult.Denied, await first);
+        Assert.Equal(PermissionPromptResult.Denied, await first.ConfigureAwait(false));
 
         Task<PermissionPromptResult> second = queue.RequestAsync(PermissionKind.Audio, TestContext.Current.CancellationToken);
         (PermissionKind Kind, int RequestId) secondShown = await host.NextShownAsync();
@@ -53,7 +53,7 @@ public sealed class PermissionRequestQueueTests
         Assert.Equal(secondShown.RequestId, queue.PendingRequestId);
 
         Assert.True(queue.Complete(secondShown.RequestId, granted: false));
-        Assert.Equal(PermissionPromptResult.Denied, await second);
+        Assert.Equal(PermissionPromptResult.Denied, await second.ConfigureAwait(false));
     }
 
     [Fact]
@@ -71,14 +71,14 @@ public sealed class PermissionRequestQueueTests
         Assert.Single(host.Shown);
 
         queue.Complete(RequestId, granted: true);
-        Assert.Equal(PermissionPromptResult.Granted, await first);
+        Assert.Equal(PermissionPromptResult.Granted, await first.ConfigureAwait(false));
 
         (PermissionKind Kind, int RequestId) secondShown = await host.NextShownAsync();
         Assert.Equal(PermissionKind.Bluetooth, secondShown.Kind);
         Assert.True(secondShown.RequestId > RequestId);
 
         queue.Complete(secondShown.RequestId, granted: false);
-        Assert.Equal(PermissionPromptResult.Denied, await second);
+        Assert.Equal(PermissionPromptResult.Denied, await second.ConfigureAwait(false));
         Assert.Equal(2, host.Shown.Count);
     }
 
@@ -93,7 +93,7 @@ public sealed class PermissionRequestQueueTests
 
         queue.Close();
 
-        Assert.Equal(PermissionPromptResult.Abandoned, await request);
+        Assert.Equal(PermissionPromptResult.Abandoned, await request.ConfigureAwait(false));
         Assert.Null(queue.PendingRequestId);
         Assert.False(queue.Complete(RequestId, granted: true));
     }
@@ -191,7 +191,7 @@ public sealed class PermissionRequestQueueTests
         public async Task<(PermissionKind Kind, int RequestId)> NextShownAsync()
         {
             Task<(PermissionKind Kind, int RequestId)> reading = _shown.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask();
-            return await reading.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            return await reading.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

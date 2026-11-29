@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Factories.Packets;
+using AetherAprs.Localization;
 using AetherAprs.Models;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Modems.Aprs;
@@ -395,6 +396,12 @@ public sealed record BeaconModeChoice(DynamicBeaconMode Mode, string DisplayName
 /// <summary>
 /// ViewModel for a single beacon configuration that can be edited.
 /// </summary>
+/// <remarks>
+/// Every edit is validated before it reaches <see cref="Configuration"/>, so the
+/// record that the page saves and previews always satisfies the rules the
+/// persistence boundary enforces. An invalid edit stays on screen with a message
+/// instead of reaching the radio.
+/// </remarks>
 public partial class BeaconConfigurationItemViewModel(BeaconConfig configuration) : ViewModelBase
 {
     [ObservableProperty]
@@ -427,6 +434,24 @@ public partial class BeaconConfigurationItemViewModel(BeaconConfig configuration
     [ObservableProperty]
     public partial string BeaconComment { get; set; } = configuration.BeaconComment ?? string.Empty;
 
+    /// <summary>
+    /// Gets the localized validation messages for the fields on this card, or an
+    /// empty string while every edited value is acceptable.
+    /// </summary>
+    public string ValidationMessage => string.Join(
+        " ",
+        new[]
+        {
+            nameof(SlowIntervalSeconds),
+            nameof(NormalIntervalSeconds),
+            nameof(FastIntervalSeconds),
+            nameof(SlowSpeedThresholdKmh),
+            nameof(FastSpeedThresholdKmh),
+            nameof(CourseChangeThresholdDegrees),
+            nameof(MinimumDistanceMeters),
+            nameof(BeaconComment),
+        }.SelectMany(property => GetErrors(property).Cast<string>()));
+
     partial void OnDisplayNameChanged(string value) => UpdateConfiguration();
     partial void OnSlowIntervalSecondsChanged(int value) => UpdateConfiguration();
     partial void OnNormalIntervalSecondsChanged(int value) => UpdateConfiguration();
@@ -437,16 +462,112 @@ public partial class BeaconConfigurationItemViewModel(BeaconConfig configuration
     partial void OnMinimumDistanceMetersChanged(int value) => UpdateConfiguration();
     partial void OnBeaconCommentChanged(string value) => UpdateConfiguration();
 
-    private void UpdateConfiguration() => Configuration = Configuration with
+    private void UpdateConfiguration()
     {
-        DisplayName = DisplayName,
-        SlowIntervalSeconds = SlowIntervalSeconds,
-        NormalIntervalSeconds = NormalIntervalSeconds,
-        FastIntervalSeconds = FastIntervalSeconds,
-        FastSpeedThresholdKmh = FastSpeedThresholdKmh,
-        SlowSpeedThresholdKmh = SlowSpeedThresholdKmh,
-        CourseChangeThresholdDegrees = CourseChangeThresholdDegrees,
-        MinimumDistanceMeters = MinimumDistanceMeters,
-        BeaconComment = string.IsNullOrWhiteSpace(BeaconComment) ? null : BeaconComment
-    };
+        SetErrors(
+            nameof(SlowIntervalSeconds),
+            BeaconConfigValidation.IsValidInterval(SlowIntervalSeconds)
+                ? []
+                : [Strings.Format(
+                    "ValidationBeaconIntervalRange",
+                    BeaconConfigValidation.MinIntervalSeconds,
+                    BeaconConfigValidation.MaxIntervalSeconds)]);
+
+        SetErrors(
+            nameof(NormalIntervalSeconds),
+            BeaconConfigValidation.IsValidInterval(NormalIntervalSeconds)
+                ? []
+                : [Strings.Format(
+                    "ValidationBeaconIntervalRange",
+                    BeaconConfigValidation.MinIntervalSeconds,
+                    BeaconConfigValidation.MaxIntervalSeconds)]);
+
+        IReadOnlyList<string> intervalErrors = [];
+        if (!BeaconConfigValidation.IsValidInterval(FastIntervalSeconds))
+        {
+            intervalErrors = [Strings.Format(
+                "ValidationBeaconIntervalRange",
+                BeaconConfigValidation.MinIntervalSeconds,
+                BeaconConfigValidation.MaxIntervalSeconds)];
+        }
+        else if (!BeaconConfigValidation.HasOrderedIntervals(
+            SlowIntervalSeconds,
+            NormalIntervalSeconds,
+            FastIntervalSeconds))
+        {
+            intervalErrors = [Strings.Get("ValidationBeaconIntervalOrder")];
+        }
+
+        SetErrors(nameof(FastIntervalSeconds), intervalErrors);
+
+        SetErrors(
+            nameof(SlowSpeedThresholdKmh),
+            BeaconConfigValidation.IsValidSpeedThreshold(SlowSpeedThresholdKmh)
+                ? []
+                : [Strings.Format(
+                    "ValidationBeaconSpeedThresholdRange",
+                    BeaconConfigValidation.MinSpeedThresholdKmh,
+                    BeaconConfigValidation.MaxSpeedThresholdKmh)]);
+
+        IReadOnlyList<string> fastSpeedErrors = [];
+        if (!BeaconConfigValidation.IsValidSpeedThreshold(FastSpeedThresholdKmh))
+        {
+            fastSpeedErrors = [Strings.Format(
+                "ValidationBeaconSpeedThresholdRange",
+                BeaconConfigValidation.MinSpeedThresholdKmh,
+                BeaconConfigValidation.MaxSpeedThresholdKmh)];
+        }
+        else if (!BeaconConfigValidation.HasOrderedSpeedThresholds(
+            SlowSpeedThresholdKmh,
+            FastSpeedThresholdKmh))
+        {
+            fastSpeedErrors = [Strings.Get("ValidationBeaconSpeedThresholdOrder")];
+        }
+
+        SetErrors(nameof(FastSpeedThresholdKmh), fastSpeedErrors);
+
+        SetErrors(
+            nameof(CourseChangeThresholdDegrees),
+            BeaconConfigValidation.IsValidCourseChangeThreshold(CourseChangeThresholdDegrees)
+                ? []
+                : [Strings.Format(
+                    "ValidationBeaconCourseChangeRange",
+                    BeaconConfigValidation.MinCourseChangeThresholdDegrees,
+                    BeaconConfigValidation.MaxCourseChangeThresholdDegrees)]);
+
+        SetErrors(
+            nameof(MinimumDistanceMeters),
+            BeaconConfigValidation.IsValidMinimumDistance(MinimumDistanceMeters)
+                ? []
+                : [Strings.Format(
+                    "ValidationBeaconMinimumDistanceRange",
+                    BeaconConfigValidation.MinMinimumDistanceMeters,
+                    BeaconConfigValidation.MaxMinimumDistanceMeters)]);
+
+        SetErrors(
+            nameof(BeaconComment),
+            BeaconConfigValidation.IsValidComment(BeaconComment)
+                ? []
+                : [Strings.Get("ValidationCommentMaxLength")]);
+
+        OnPropertyChanged(nameof(ValidationMessage));
+
+        if (HasErrors)
+        {
+            return;
+        }
+
+        Configuration = Configuration with
+        {
+            DisplayName = DisplayName,
+            SlowIntervalSeconds = SlowIntervalSeconds,
+            NormalIntervalSeconds = NormalIntervalSeconds,
+            FastIntervalSeconds = FastIntervalSeconds,
+            FastSpeedThresholdKmh = FastSpeedThresholdKmh,
+            SlowSpeedThresholdKmh = SlowSpeedThresholdKmh,
+            CourseChangeThresholdDegrees = CourseChangeThresholdDegrees,
+            MinimumDistanceMeters = MinimumDistanceMeters,
+            BeaconComment = string.IsNullOrWhiteSpace(BeaconComment) ? null : BeaconComment
+        };
+    }
 }

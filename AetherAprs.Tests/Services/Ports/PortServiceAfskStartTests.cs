@@ -131,7 +131,7 @@ public sealed class PortServiceAfskStartTests
         IAudioStreamService audioStream)
     {
         PortService service = CreateService(db, audioStream);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
+        await service.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return service;
     }
 

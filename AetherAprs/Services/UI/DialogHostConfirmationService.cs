@@ -25,7 +25,7 @@ public sealed class DialogHostConfirmationService : IConfirmationDialogService
     public async Task<bool> ShowConfirmationAsync(string title, string message)
     {
         Control content = BuildContent(title, message);
-        object? result = await DialogHost.Show(content, MainDialogHostIdentifier);
+        object? result = await DialogHost.Show(content, MainDialogHostIdentifier).ConfigureAwait(false);
         return result is true;
     }
 

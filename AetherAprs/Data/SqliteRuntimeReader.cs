@@ -25,7 +25,7 @@ internal sealed class SqliteRuntimeReader(IDbContextFactory<AppDbContext> dbCont
         ArgumentNullException.ThrowIfNull(query);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using AppDbContext context = await dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using AppDbContext context = (await dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
         SqliteConnectionStringBuilder connection = new(context.Database.GetConnectionString())
         {
             Mode = SqliteOpenMode.ReadOnly

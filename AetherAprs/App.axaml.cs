@@ -169,7 +169,7 @@ public partial class App : Application, IDisposable
     {
         try
         {
-            StartupReport report = await ServiceProvider.GetRequiredService<IApplicationStartup>().RunAsync(_shutdownCts.Token);
+            StartupReport report = await ServiceProvider.GetRequiredService<IApplicationStartup>().RunAsync(_shutdownCts.Token).ConfigureAwait(false);
 
             if (!report.Succeeded && !report.WasCancelled)
             {

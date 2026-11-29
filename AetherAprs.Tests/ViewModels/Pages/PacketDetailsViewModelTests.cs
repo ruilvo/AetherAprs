@@ -84,7 +84,7 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
         while (!condition() && sw.ElapsedMilliseconds < timeoutMs)
         {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

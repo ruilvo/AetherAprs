@@ -25,7 +25,7 @@ public class KissModemEdgeCaseTests
     public async Task SendAsync_ConcurrentSends_FramesDoNotInterleave()
     {
         using SlowWriteStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         KissFrame frameA = new(0x00, [0x11, 0x11, 0x11]);
         KissFrame frameB = new(0x01, [0x22, 0x22, 0x22]);
@@ -59,7 +59,7 @@ public class KissModemEdgeCaseTests
     public async Task FrameReceived_EscapeSequenceSplitAcrossReads_IsUnescapedCorrectly()
     {
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -79,7 +79,7 @@ public class KissModemEdgeCaseTests
     public async Task FrameReceived_ByteByByteDelivery_ReceivesFrame()
     {
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -104,7 +104,7 @@ public class KissModemEdgeCaseTests
     public async Task OversizedFrame_FiresReceiveError_AndResynchronizesOnNextFrame()
     {
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         TaskCompletionSource<Exception> errorTcs = new();
         modem.ReceiveError += (_, ex) => errorTcs.TrySetResult(ex);
@@ -134,7 +134,7 @@ public class KissModemEdgeCaseTests
     public async Task ReadLoop_StreamClosedByRemote_RaisesReceiveError()
     {
         using CloseAfterDataStream stream = new([0xC0, 0x00, 0x01, 0xC0]);
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);
@@ -160,7 +160,7 @@ public class KissModemEdgeCaseTests
     public async Task StopAsync_AfterRemoteClose_CompletesAndAllowsRestart()
     {
         using ImmediateEofStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         modem.Start();
         // Let the read loop hit EOF and exit.
@@ -180,7 +180,7 @@ public class KissModemEdgeCaseTests
     public async Task SendAsync_CancelledBeforeWrite_ThrowsOperationCanceled()
     {
         using BlockingWriteStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         using CancellationTokenSource cts = new();
         cts.Cancel();
@@ -265,7 +265,7 @@ public class KissModemEdgeCaseTests
         // the modem makes of the garbage, it must stay able to resync and
         // dispatch a later valid frame.
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         ConcurrentQueue<KissFrame> received = new();
         ConcurrentQueue<Exception> errors = new();
@@ -303,7 +303,7 @@ public class KissModemEdgeCaseTests
     public async Task Fuzz_RandomFrames_RoundTripThroughWireChunks()
     {
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         Random random = new(20261021);
         (List<KissFrame>? expected, List<byte>? wire) = BuildFuzzWire(random, 300);

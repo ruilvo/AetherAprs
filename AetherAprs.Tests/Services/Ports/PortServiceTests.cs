@@ -406,7 +406,7 @@ public sealed class PortServiceTests
         IKissStreamFactory? kissStreamFactory = null)
     {
         PortService service = CreateService(db, kissStreamFactory);
-        await service.InitializeAsync(TestContext.Current.CancellationToken);
+        await service.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return service;
     }
 

@@ -45,7 +45,6 @@ public class AetherAprsForegroundService : Service
     private const int TimeoutNotificationId = 1002;
     private const string ChannelId = NotificationSpecs.ForegroundChannelId;
     private const string AlertChannelId = NotificationSpecs.AlertChannelId;
-    private const string ActionStart = "START_FOREGROUND";
     private const string ActionStop = "STOP_FOREGROUND";
 
     // Android creates the service itself, so it cannot take an injected logger;

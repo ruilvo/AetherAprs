@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -34,7 +35,7 @@ public class ConfigurationService : IConfigurationService, IDisposable
 {
     private readonly IAppDataDirProviderService _appDataDirProvider;
     private readonly ILogger<ConfigurationService> _logger;
-    private readonly IConfiguration _configuration;
+    private readonly IConfigurationRoot _configuration;
 
     /// <summary>
     /// Serializes writes so two updates can never persist or publish in an
@@ -47,6 +48,9 @@ public class ConfigurationService : IConfigurationService, IDisposable
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+
+        // IConfigurationRoot does not declare IDisposable; the built root does.
+        (_configuration as IDisposable)?.Dispose();
         _updateGate.Dispose();
     }
 
@@ -92,47 +96,7 @@ public class ConfigurationService : IConfigurationService, IDisposable
         _logger = logger;
 
         string configDirectory = _appDataDirProvider.GetAppDataDirectory();
-
-        try
-        {
-            IConfigurationBuilder builder = new ConfigurationBuilder()
-                .SetBasePath(configDirectory)
-                .AddJsonFile(
-                    _appSettingsFileName,
-                    optional: false,
-                    reloadOnChange: false);
-
-#if DEBUG
-            builder.AddJsonFile(
-                _appSettingsDevelopmentFileName,
-                optional: true,
-                reloadOnChange: false);
-#endif
-
-            _configuration = builder.Build();
-        }
-        catch (Exception ex) when (ex is JsonException
-            or InvalidOperationException
-            or FormatException
-            or IOException
-            or System.IO.InvalidDataException)
-        {
-            // A malformed or semantically invalid appsettings.json must not make
-            // the app unstartable: quarantine the corrupt file and fall back to
-            // built-in defaults (H3 fix). Microsoft.Extensions.Configuration's
-            // JSON provider surfaces syntax errors as FormatException wrapped in
-            // InvalidDataException (a SystemException, not an IOException), so
-            // those types must be handled explicitly.
-            _logger.LogError(
-                ex,
-                "Failed to load {FileName}; quarantining it and using default settings.",
-                _appSettingsFileName);
-
-            QuarantineCorruptConfigFile(configDirectory);
-            _configuration = new ConfigurationBuilder()
-                .SetBasePath(configDirectory)
-                .Build();
-        }
+        _configuration = BuildConfiguration(configDirectory);
 
         Dictionary<string, string?> normalizedValues = [with(
             StringComparer.OrdinalIgnoreCase)];
@@ -314,9 +278,19 @@ public class ConfigurationService : IConfigurationService, IDisposable
     {
         try
         {
-            string filePath = GetSettingsFilePath();
-            File.WriteAllText(filePath + ".tmp", SerializeSettings(Current));
-            File.Move(filePath + ".tmp", filePath, overwrite: true);
+            List<(string Path, string TemporaryPath)> pending = [];
+            foreach (string filePath in GetSettingsFilePaths())
+            {
+                string temporaryPath = filePath + ".tmp";
+                File.WriteAllText(temporaryPath, SerializeSettings(Current, filePath));
+                pending.Add((filePath, temporaryPath));
+            }
+
+            foreach ((string filePath, string temporaryPath) in pending)
+            {
+                File.Move(temporaryPath, filePath, overwrite: true);
+            }
+
             _logger.LogInformation(
                 "Persisted settings at schema version {Version}.",
                 SettingsSchema.CurrentVersion);
@@ -333,20 +307,22 @@ public class ConfigurationService : IConfigurationService, IDisposable
     }
 
     /// <summary>
-    /// Serializes a snapshot for the settings file and preserves the sections the
+    /// Serializes a snapshot for one settings file and preserves the sections the
     /// snapshot does not model.
     /// </summary>
     /// <remarks>
     /// The metadata is source-generated, so writing the file works in a trimmed
     /// application. <c>Logging</c> belongs to the host logging configuration: the
-    /// snapshot deliberately does not model it, so the node already on disk is
-    /// carried over instead of being dropped by a settings save.
+    /// snapshot deliberately does not model it, so the node already in that file is
+    /// carried over instead of being dropped by a settings save. Each file keeps its
+    /// own logging node, which is what makes the development file useful for
+    /// overriding debug logging.
     /// </remarks>
-    private string SerializeSettings(AppSettings settings)
+    private string SerializeSettings(AppSettings settings, string filePath)
     {
         JsonObject node = JsonSerializer.SerializeToNode(settings, SettingsJsonContext.Default.AppSettings)!.AsObject();
 
-        if (ReadExistingSection(GetSettingsFilePath(), LoggingSectionName) is { } logging)
+        if (ReadExistingSection(filePath, LoggingSectionName) is { } logging)
         {
             node[LoggingSectionName] = logging;
         }
@@ -404,88 +380,206 @@ public class ConfigurationService : IConfigurationService, IDisposable
     }
 
     /// <summary>
-    /// Copies the settings file aside before an upgrade rewrites it, so a
-    /// migration problem cannot strand the user without their original values.
-    /// At most one backup is kept per source version.
+    /// Builds the layered configuration, quarantining only the files the JSON reader
+    /// cannot parse and falling back to built-in defaults if nothing readable remains.
     /// </summary>
+    /// <remarks>
+    /// A malformed settings file must not make the app unstartable. The base file is
+    /// required while it is readable; once it has been quarantined, a build with no
+    /// providers yields the compiled defaults and the next save writes a fresh file.
+    /// </remarks>
+    private IConfigurationRoot BuildConfiguration(string configDirectory)
+    {
+        try
+        {
+            return CreateBuilder(configDirectory).Build();
+        }
+        catch (Exception ex) when (ex is JsonException
+            or InvalidOperationException
+            or FormatException
+            or IOException
+            or System.IO.InvalidDataException)
+        {
+            // Microsoft.Extensions.Configuration's JSON provider surfaces syntax
+            // errors as FormatException wrapped in InvalidDataException (a
+            // SystemException, not an IOException), so those types are handled.
+            _logger.LogError(
+                ex,
+                "Failed to load the settings files; quarantining the unreadable ones and using default settings.");
+
+            QuarantineCorruptConfigFiles(configDirectory);
+
+            try
+            {
+                return CreateBuilder(configDirectory, requireBaseFile: false).Build();
+            }
+            catch (Exception retryEx) when (retryEx is JsonException
+                or InvalidOperationException
+                or FormatException
+                or IOException
+                or System.IO.InvalidDataException)
+            {
+                _logger.LogError(
+                    retryEx,
+                    "Failed to reload the settings files after quarantine; using built-in defaults.");
+
+                return new ConfigurationBuilder()
+                    .SetBasePath(configDirectory)
+                    .Build();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates the builder that layers the settings files: the base file first, then
+    /// the development file on top, so it can override individual values (its main
+    /// use is the debug logging section).
+    /// </summary>
+    private static IConfigurationBuilder CreateBuilder(
+        string configDirectory,
+        bool requireBaseFile = true)
+    {
+        IConfigurationBuilder builder = new ConfigurationBuilder()
+            .SetBasePath(configDirectory)
+            .AddJsonFile(
+                _appSettingsFileName,
+                optional: !requireBaseFile,
+                reloadOnChange: false);
+
+#if DEBUG
+        builder.AddJsonFile(
+            _appSettingsDevelopmentFileName,
+            optional: true,
+            reloadOnChange: false);
+#endif
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Copies each settings file aside before an upgrade rewrites it, so a
+    /// migration problem cannot strand the user without their original values.
+    /// At most one backup is kept per file and source version.
+    /// </summary>
+    /// <remarks>
+    /// The backup covers every file a save would rewrite, not only the base file:
+    /// in a debug build the development file is part of the effective document too.
+    /// </remarks>
     private void BackupSettingsFile(string configDirectory, int fromVersion)
     {
-        try
+        foreach (string fileName in GetSettingsFileNames())
         {
-            string sourcePath = Path.Combine(configDirectory, _appSettingsFileName);
-            if (!File.Exists(sourcePath))
+            try
             {
-                return;
-            }
+                string sourcePath = Path.Combine(configDirectory, fileName);
+                if (!File.Exists(sourcePath))
+                {
+                    continue;
+                }
 
-            // The unversioned source file can be loaded repeatedly (saves may go
-            // to an overlay file), so only preserve its contents once.
-            string[] existingBackups = Directory.GetFiles(
-                configDirectory,
-                $"{_appSettingsFileName}.v{fromVersion}.*.bak");
-            if (existingBackups.Length > 0)
+                // An unversioned source file can be loaded repeatedly, so only
+                // preserve its contents once.
+                string[] existingBackups = Directory.GetFiles(
+                    configDirectory,
+                    $"{fileName}.v{fromVersion}.*.bak");
+                if (existingBackups.Length > 0)
+                {
+                    continue;
+                }
+
+                string backupPath = Path.Combine(
+                    configDirectory,
+                    $"{fileName}.v{fromVersion}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak");
+                File.Copy(sourcePath, backupPath, overwrite: false);
+                _logger.LogInformation(
+                    "Backed up settings schema version {FromVersion} to {BackupPath}.",
+                    fromVersion,
+                    backupPath);
+            }
+            catch (IOException ioEx)
             {
-                return;
+                _logger.LogError(
+                    ioEx,
+                    "Failed to back up {FileName} before migration.",
+                    fileName);
             }
-
-            string backupPath = Path.Combine(
-                configDirectory,
-                $"{_appSettingsFileName}.v{fromVersion}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak");
-            File.Copy(sourcePath, backupPath, overwrite: false);
-            _logger.LogInformation(
-                "Backed up settings schema version {FromVersion} to {BackupPath}.",
-                fromVersion,
-                backupPath);
-        }
-        catch (IOException ioEx)
-        {
-            _logger.LogError(ioEx, "Failed to back up the settings file before migration.");
         }
     }
 
     /// <summary>
-    /// Renames a corrupt appsettings file out of the way so a subsequent save
-    /// can write a fresh one, preserving the corrupt data for diagnosis.
+    /// Renames a settings file the JSON reader cannot parse out of the way so a
+    /// subsequent save can write a fresh one, preserving the corrupt data for
+    /// diagnosis.
     /// </summary>
-    private void QuarantineCorruptConfigFile(string configDirectory)
+    private void QuarantineCorruptConfigFiles(string configDirectory)
+    {
+        foreach (string fileName in GetSettingsFileNames())
+        {
+            string corruptPath = Path.Combine(configDirectory, fileName);
+            if (!File.Exists(corruptPath) || IsReadableJsonFile(corruptPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                string quarantinedPath = Path.Combine(
+                    configDirectory,
+                    $"{fileName}.corrupt-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}");
+                File.Move(corruptPath, quarantinedPath);
+                _logger.LogWarning(
+                    "Corrupt config file moved to {QuarantinedPath}.",
+                    quarantinedPath);
+            }
+            catch (IOException ioEx)
+            {
+                _logger.LogError(
+                    ioEx,
+                    "Failed to quarantine corrupt config file {FileName}.",
+                    fileName);
+            }
+        }
+    }
+
+    private static bool IsReadableJsonFile(string filePath)
     {
         try
         {
-            string corruptPath = Path.Combine(configDirectory, _appSettingsFileName);
-            if (!File.Exists(corruptPath))
-            {
-                return;
-            }
-
-            string quarantinedPath = Path.Combine(
-                configDirectory,
-                $"{_appSettingsFileName}.corrupt-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}");
-            File.Move(corruptPath, quarantinedPath);
-            _logger.LogWarning(
-                "Corrupt config file moved to {QuarantinedPath}.",
-                quarantinedPath);
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(filePath));
+            return true;
         }
-        catch (IOException ioEx)
+        catch (Exception ex) when (ex is JsonException
+            or IOException
+            or UnauthorizedAccessException)
         {
-            _logger.LogError(ioEx, "Failed to quarantine corrupt config file.");
+            return false;
         }
     }
 
     /// <summary>
-    /// Gets the path of the settings file that saves write to.
+    /// Gets the paths of every settings file a save writes, in load order.
     /// </summary>
-    private string GetSettingsFilePath()
+    /// <remarks>
+    /// The development file is layered over the base file on read, so a save writes
+    /// the same snapshot to both to keep them in sync. Only the base file exists in a
+    /// release build.
+    /// </remarks>
+    private IReadOnlyList<string> GetSettingsFilePaths()
     {
         string configDirectory = _appDataDirProvider.GetAppDataDirectory();
 
+        return
+        [
+            .. GetSettingsFileNames().Select(fileName => Path.Combine(configDirectory, fileName)),
+        ];
+    }
+
+    private static IEnumerable<string> GetSettingsFileNames()
+    {
+        yield return _appSettingsFileName;
+
 #if DEBUG
-        return Path.Combine(
-            configDirectory,
-            _appSettingsDevelopmentFileName);
-#else
-        return Path.Combine(
-            configDirectory,
-            _appSettingsFileName);
+        yield return _appSettingsDevelopmentFileName;
 #endif
     }
 
@@ -514,9 +608,7 @@ public class ConfigurationService : IConfigurationService, IDisposable
             // Persist before publishing: a failed write leaves the previously
             // published snapshot in place, so memory never claims a state the
             // file does not hold.
-            await SaveJsonAsync(
-                SerializeSettings(candidate),
-                cancellationToken).ConfigureAwait(false);
+            await SaveJsonAsync(candidate, cancellationToken).ConfigureAwait(false);
 
             Volatile.Write(ref _current, candidate);
             updated = candidate;
@@ -531,18 +623,34 @@ public class ConfigurationService : IConfigurationService, IDisposable
     }
 
     /// <summary>
-    /// Persists the given JSON with an atomic temp-file write.
-    /// Caller must hold <see cref="_updateGate"/>.
+    /// Persists the snapshot to every settings file with an atomic temp-file write.
     /// </summary>
-    private async Task SaveJsonAsync(string json, CancellationToken cancellationToken)
+    /// <remarks>
+    /// Every temp file is written before any live file is replaced, so a failure
+    /// while serializing one target leaves all of them untouched. The files are
+    /// written from the same snapshot, which keeps the layered read consistent.
+    /// Caller must hold <see cref="_updateGate"/>.
+    /// </remarks>
+    private async Task SaveJsonAsync(AppSettings settings, CancellationToken cancellationToken)
     {
-        string filePath = GetSettingsFilePath();
+        List<(string Path, string TemporaryPath)> pending = [];
 
-        // Atomic write: serialize to a temp file, then replace the live config
-        // so a crash mid-write cannot corrupt it (H4 fix).
-        string tempFilePath = filePath + ".tmp";
-        await File.WriteAllTextAsync(tempFilePath, json, cancellationToken).ConfigureAwait(false);
-        File.Move(tempFilePath, filePath, overwrite: true);
+        foreach (string filePath in GetSettingsFilePaths())
+        {
+            string temporaryPath = filePath + ".tmp";
+            await File.WriteAllTextAsync(
+                temporaryPath,
+                SerializeSettings(settings, filePath),
+                cancellationToken).ConfigureAwait(false);
+            pending.Add((filePath, temporaryPath));
+        }
+
+        // Atomic replace: the live config is only replaced once its complete
+        // replacement exists, so a crash mid-write cannot corrupt it (H4 fix).
+        foreach ((string filePath, string temporaryPath) in pending)
+        {
+            File.Move(temporaryPath, filePath, overwrite: true);
+        }
     }
 
     private void LogReadOnlyWriteRefused(string operation) => _logger.LogWarning(

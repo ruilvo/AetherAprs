@@ -99,7 +99,7 @@ public partial class ConversationViewModel(
         IsSending = true;
         try
         {
-            await messageService.SendAsync(addressee, MessageText);
+            await messageService.SendAsync(addressee, MessageText).ConfigureAwait(false);
             logger?.LogInformation("Message sent to {Addressee}", addressee);
             ConversationThread thread = messageService.GetOrCreateConversation(addressee);
             if (_isNewConversation)

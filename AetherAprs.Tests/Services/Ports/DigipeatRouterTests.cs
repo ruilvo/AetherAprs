@@ -276,7 +276,7 @@ public sealed class DigipeatRouterTests
             sessionManager,
             new PortTransmitPolicy(configuration, sessionManager, Substitute.For<IPortSessionSupervisor>()),
             digipeater,
-            NullLogger<DigipeatRouter>.Instance);
+            NullLogger<DigipeatRouter>.Instance).ConfigureAwait(false);
 
         router.Enqueue(source.Id, CreatePacket());
 
@@ -381,7 +381,7 @@ public sealed class DigipeatRouterTests
             sessionManager,
             transmitPolicy,
             CreateDigipeater(target.Id),
-            NullLogger<DigipeatRouter>.Instance);
+            NullLogger<DigipeatRouter>.Instance).ConfigureAwait(false);
         await router.StartAsync(TestContext.Current.CancellationToken);
 
         router.Enqueue(source.Id, CreatePacket());
@@ -462,7 +462,7 @@ public sealed class DigipeatRouterTests
                 Assert.Fail(because);
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

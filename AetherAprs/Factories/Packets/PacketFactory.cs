@@ -46,8 +46,10 @@ public sealed class PacketFactory(IConfigurationService configurationService) : 
 
         return CreatePacket(callsign, settings, (source, destination, path) =>
         {
-            // Use provided comment or fall back to configured default
-            string? packetComment = string.IsNullOrWhiteSpace(comment)
+            // A caller that owns the comment (a scheduled beacon passes its mode's
+            // comment) always wins. The configured default is only for callers with
+            // no comment of their own, such as a manual position report.
+            string? effectiveComment = string.IsNullOrWhiteSpace(comment)
                 ? settings.BeaconComment
                 : comment;
 
@@ -62,7 +64,7 @@ public sealed class PacketFactory(IConfigurationService configurationService) : 
                 Altitude = location.Altitude.HasValue ? AprsUnits.MetersToFeet(location.Altitude.Value) : null,
                 Course = course,
                 Symbol = new Symbol(symbolTable, symbolCode),
-                Comment = packetComment,
+                Comment = effectiveComment,
                 Format = format,
                 Precision = format == PositionFormat.Compressed ? 3 : 2
             };

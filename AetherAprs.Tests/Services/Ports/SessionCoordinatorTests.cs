@@ -78,7 +78,7 @@ public sealed class SessionCoordinatorTests
 
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         await coordinator.StartAsync([portId], TestContext.Current.CancellationToken);
-        await controller.ConnectStarted.Task;
+        await controller.ConnectStarted.Task.ConfigureAwait(false);
 
         await coordinator.StopAsync();
 
@@ -384,7 +384,7 @@ public sealed class SessionCoordinatorTests
 
             if (BlockConnect)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             }
 
             if (ConnectAttempts <= FailuresBeforeSuccess)
@@ -399,7 +399,7 @@ public sealed class SessionCoordinatorTests
 
             if (BlockDisconnect)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             }
         }
 

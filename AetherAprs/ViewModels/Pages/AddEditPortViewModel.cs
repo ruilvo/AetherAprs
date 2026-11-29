@@ -385,7 +385,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 // Only the fields this form owns are sent. Enablement belongs to the
                 // port card's toggle, so a save cannot revert a change made while the
                 // form was open.
-                await _portService.UpdatePortAsync(_existingConfig.Id, BuildSettings());
+                await _portService.UpdatePortAsync(_existingConfig.Id, BuildSettings()).ConfigureAwait(false);
             }
             else
             {
@@ -394,7 +394,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 // instead of waiting for a second visit to toggle it on.
                 PortConfig added = BuildSettings().ApplyTo(new PortConfig());
                 added.IsEnabled = true;
-                await _portService.AddPortAsync(added);
+                await _portService.AddPortAsync(added).ConfigureAwait(false);
             }
 
             _navigationService.GoBack();

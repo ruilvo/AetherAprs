@@ -772,7 +772,7 @@ public class PacketsViewModelTests : TestFixtureBase
             objectsViewModel,
             searchViewModel);
 
-        await viewModel.LoadAsync(TestContext.Current.CancellationToken);
+        await viewModel.LoadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
 
         return viewModel;
     }

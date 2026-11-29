@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -166,6 +167,63 @@ public sealed class DynamicBeaconingViewModelTests
         // The picker must never show a mode the service did not accept.
         Assert.Equal(DynamicBeaconMode.Walk, vm.ActiveMode);
         Assert.Equal(DynamicBeaconMode.Walk, vm.SelectedModeChoice?.Mode);
+    }
+
+    [Fact]
+    public async Task TooLongBeaconCommentIsRejectedAndTheLastValidValueIsSaved()
+    {
+        RecordingBeaconService beacon = new();
+        DynamicBeaconingViewModel vm = CreateViewModel(beacon, Substitute.For<INavigationService>());
+        BeaconConfigurationItemViewModel custom = vm.CustomConfiguration!;
+
+        custom.BeaconComment = new string('x', 44);
+
+        Assert.Contains(
+            Strings.Get("ValidationCommentMaxLength"),
+            custom.GetErrors(nameof(BeaconConfigurationItemViewModel.BeaconComment)).Cast<string>());
+        Assert.NotEmpty(custom.ValidationMessage);
+        Assert.NotEqual(new string('x', 44), custom.Configuration.BeaconComment);
+
+        // Closing the page saves the configurations it owns; the rejected edit must
+        // not reach the beacon that goes on the air.
+        await ((IAsyncRelayCommand)vm.CloseCommand).ExecuteAsync(null);
+
+        Assert.DoesNotContain(
+            beacon.Updated,
+            config => config.BeaconComment is { Length: > BeaconConfigValidation.MaxBeaconCommentLength });
+    }
+
+    [Fact]
+    public void UnorderedSpeedThresholdsAreRejectedBeforeTheyReachTheConfiguration()
+    {
+        RecordingBeaconService beacon = new();
+        DynamicBeaconingViewModel vm = CreateViewModel(beacon, Substitute.For<INavigationService>());
+        BeaconConfigurationItemViewModel custom = vm.CustomConfiguration!;
+        double savedSlow = custom.Configuration.SlowSpeedThresholdKmh;
+
+        custom.SlowSpeedThresholdKmh = custom.FastSpeedThresholdKmh + 10;
+
+        Assert.Contains(
+            Strings.Get("ValidationBeaconSpeedThresholdOrder"),
+            custom.GetErrors(nameof(BeaconConfigurationItemViewModel.FastSpeedThresholdKmh)).Cast<string>());
+        Assert.NotEmpty(custom.ValidationMessage);
+        Assert.Equal(savedSlow, custom.Configuration.SlowSpeedThresholdKmh);
+    }
+
+    [Fact]
+    public void IntervalsThatGrowWithSpeedAreRejected()
+    {
+        RecordingBeaconService beacon = new();
+        DynamicBeaconingViewModel vm = CreateViewModel(beacon, Substitute.For<INavigationService>());
+        BeaconConfigurationItemViewModel custom = vm.CustomConfiguration!;
+        int savedNormal = custom.Configuration.NormalIntervalSeconds;
+
+        custom.FastIntervalSeconds = custom.NormalIntervalSeconds + 60;
+
+        Assert.Contains(
+            Strings.Get("ValidationBeaconIntervalOrder"),
+            custom.GetErrors(nameof(BeaconConfigurationItemViewModel.FastIntervalSeconds)).Cast<string>());
+        Assert.Equal(savedNormal, custom.Configuration.NormalIntervalSeconds);
     }
 
     private static BeaconModeChoice ChoiceFor(DynamicBeaconingViewModel vm, DynamicBeaconMode mode)

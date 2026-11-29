@@ -23,20 +23,28 @@ internal static class BeaconConfigMapper
         BeaconComment = config.BeaconComment
     };
 
-    public static BeaconConfig ToConfig(BeaconConfigRecord record) => new()
+    /// <summary>
+    /// Reads a row into the domain type, clamping values a hand edit or an older
+    /// build stored outside the accepted range so one bad row cannot stop beaconing.
+    /// </summary>
+    public static BeaconConfig ToConfig(BeaconConfigRecord record) => BeaconConfigValidation.Sanitize(new()
     {
         Mode = record.Mode,
         DisplayName = record.DisplayName,
-        SlowIntervalSeconds = record.SlowIntervalSeconds,
-        NormalIntervalSeconds = record.NormalIntervalSeconds,
-        FastIntervalSeconds = record.FastIntervalSeconds,
-        FastSpeedThresholdKmh = record.FastSpeedThresholdKmh,
-        SlowSpeedThresholdKmh = record.SlowSpeedThresholdKmh,
-        CourseChangeThresholdDegrees = record.CourseChangeThresholdDegrees,
-        MinimumDistanceMeters = record.MinimumDistanceMeters,
-        BeaconComment = record.BeaconComment
-    };
+        SlowIntervalSeconds = BeaconConfigValidation.ClampInterval(record.SlowIntervalSeconds),
+        NormalIntervalSeconds = BeaconConfigValidation.ClampInterval(record.NormalIntervalSeconds),
+        FastIntervalSeconds = BeaconConfigValidation.ClampInterval(record.FastIntervalSeconds),
+        FastSpeedThresholdKmh = BeaconConfigValidation.ClampSpeedThreshold(record.FastSpeedThresholdKmh),
+        SlowSpeedThresholdKmh = BeaconConfigValidation.ClampSpeedThreshold(record.SlowSpeedThresholdKmh),
+        CourseChangeThresholdDegrees = BeaconConfigValidation.ClampCourseChangeThreshold(record.CourseChangeThresholdDegrees),
+        MinimumDistanceMeters = BeaconConfigValidation.ClampMinimumDistance(record.MinimumDistanceMeters),
+        BeaconComment = BeaconConfigValidation.TruncateComment(record.BeaconComment),
+    });
 
+    /// <summary>
+    /// Copies a validated configuration onto its row. Callers validate first, so a
+    /// stored row always satisfies the rules the editors enforce.
+    /// </summary>
     public static void CopyTo(BeaconConfigRecord target, BeaconConfig config)
     {
         target.DisplayName = config.DisplayName;

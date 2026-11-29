@@ -181,7 +181,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
     {
         try
         {
-            await TransmitBeaconAsync(e.Location, e.Decision);
+            await TransmitBeaconAsync(e.Location, e.Decision).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -125,6 +125,44 @@ public sealed class BeaconTransmissionServiceTests
         Assert.Equal(new[] { goodPort.Id }, reached);
     }
 
+    [Fact]
+    public async Task ManualBeacon_SendsTheActiveModesCommentInsteadOfTheGlobalDefault()
+    {
+        PortConfig port = CreatePort("Radio");
+        IPortService portService = Substitute.For<IPortService>();
+        portService.Ports.Returns([port]);
+        List<AprsPacket> sent = [];
+        portService.SendPacketAsync(port.Id, Arg.Do<AprsPacket>(sent.Add))
+            .Returns(Task.CompletedTask);
+
+        IBeaconService beaconService = Substitute.For<IBeaconService>();
+        beaconService.CurrentConfiguration.Returns(
+            BeaconConfig.CreateWalkPreset() with { BeaconComment = "Walking" });
+
+        IConfigurationService configurationService = Substitute.For<IConfigurationService>();
+        configurationService.Current.Returns(new AppSettings
+        {
+            Aprs = new AprsSettings
+            {
+                Callsign = "N0CALL",
+                BeaconComment = "Global default",
+            },
+        });
+
+        // The real factory is used so the comment precedence is exercised end to end:
+        // the settings default must not replace the comment the beacon service owns.
+        using BeaconTransmissionService service = CreateService(
+            portService,
+            beaconService,
+            configurationService,
+            new PacketFactory(configurationService));
+
+        await service.SendManualBeaconAsync(CreateFix(38.7223, -9.1393));
+
+        PositionPacket packet = Assert.IsType<PositionPacket>(Assert.Single(sent));
+        Assert.Equal("Walking", packet.Comment);
+    }
+
     private static BeaconTransmissionService CreateService(IPortService portService)
     {
         IBeaconService beaconService = Substitute.For<IBeaconService>();
@@ -136,9 +174,6 @@ public sealed class BeaconTransmissionServiceTests
             Aprs = new AprsSettings { Callsign = "N0CALL" }
         });
 
-        IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
-        resolver.GetCallsign(Arg.Any<string>()).Returns(call => call.Arg<string>());
-
         IPacketFactory packetFactory = Substitute.For<IPacketFactory>();
         packetFactory.CreatePositionPacket(
             Arg.Any<LocationData>(),
@@ -147,6 +182,18 @@ public sealed class BeaconTransmissionServiceTests
             Arg.Any<SymbolCode>(),
             Arg.Any<double?>(),
             Arg.Any<string?>()).Returns(CreatePacket());
+
+        return CreateService(portService, beaconService, configurationService, packetFactory);
+    }
+
+    private static BeaconTransmissionService CreateService(
+        IPortService portService,
+        IBeaconService beaconService,
+        IConfigurationService configurationService,
+        IPacketFactory packetFactory)
+    {
+        IAprsPortSettingsResolver resolver = Substitute.For<IAprsPortSettingsResolver>();
+        resolver.GetCallsign(Arg.Any<string>()).Returns(call => call.Arg<string>());
 
         return new BeaconTransmissionService(
             beaconService,

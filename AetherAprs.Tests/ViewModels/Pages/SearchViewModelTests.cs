@@ -53,7 +53,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
         Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
         while (!condition() && sw.ElapsedMilliseconds < timeoutMs)
         {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -168,13 +168,13 @@ public sealed class SearchViewModelTests : TestFixtureBase
         // The superseded search completes last, which is the case that used to
         // overwrite the results and cancel the newer spinner.
         oldResult.SetResult([StationPacket("OLD")]);
-        await oldSearch;
+        await oldSearch.ConfigureAwait(false);
 
         Assert.True(vm.IsLoading);
         Assert.Empty(vm.Results);
 
         newResult.SetResult([StationPacket("NEW")]);
-        await newSearch;
+        await newSearch.ConfigureAwait(false);
 
         Assert.False(vm.IsLoading);
         SearchResultItem result = Assert.Single(vm.Results);
@@ -198,7 +198,7 @@ public sealed class SearchViewModelTests : TestFixtureBase
         vm.SearchQuery = string.Empty;
 
         inFlight.SetResult([StationPacket("N0CALL")]);
-        await search;
+        await search.ConfigureAwait(false);
 
         Assert.Empty(vm.Results);
         Assert.False(vm.HasSearched);

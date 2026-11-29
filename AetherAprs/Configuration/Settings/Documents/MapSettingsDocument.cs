@@ -16,9 +16,17 @@ internal sealed class MapSettingsDocument
 {
     private static readonly MapSettings _defaults = new();
 
-    public TileSourceType TileSource { get; set; } = _defaults.TileSource;
+    public TileSourceType TileSource
+    {
+        get;
+        set => field = SettingsValidation.TileSource(value);
+    } = _defaults.TileSource;
 
-    public string MbTilesFilePath { get; set; } = _defaults.MbTilesFilePath;
+    public string MbTilesFilePath
+    {
+        get;
+        set => field = SettingsValidation.MbTilesFilePath(value);
+    } = _defaults.MbTilesFilePath;
 
     public MapSettings ToSettings() => new()
     {

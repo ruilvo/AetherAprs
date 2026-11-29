@@ -291,7 +291,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            await ReconcileInitialBeaconsAsync();
+            await ReconcileInitialBeaconsAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -354,7 +354,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // Permission belongs to the feature: the prompt appears when the operator
         // starts tracking, not on every launch. The coordinator keeps one worker for
         // every page that needs fixes.
-        bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true);
+        bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true).ConfigureAwait(false);
         if (!started)
         {
             // The platform refused, so the page believes nothing about a worker: the
@@ -365,7 +365,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // Beaconing reads the same fixes, so the page holds its own purpose while
         // tracking runs; releasing the map purpose alone would stop the worker under a
         // beacon the operator left on.
-        await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon);
+        await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon).ConfigureAwait(false);
     }
 
     [RelayCommand]
@@ -376,7 +376,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    public async Task SendManualBeaconAsync() => await _beaconTransmissionService.SendManualBeaconAsync(_locationCoordinator.Current?.Location);
+    public async Task SendManualBeaconAsync() => await _beaconTransmissionService.SendManualBeaconAsync(_locationCoordinator.Current?.Location).ConfigureAwait(false);
 
     /// <summary>
     /// Forwards viewport resolution changes to the layer services that size their

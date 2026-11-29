@@ -224,7 +224,7 @@ public partial class PacketDetailsViewModel(
             logger.LogInformation("Loading packets for callsign: {Callsign} before cursor {Cursor}", Callsign, _pageCursor);
 
             IReadOnlyList<PacketRecord> page = await packetQueryService
-                .GetPacketsByCallsignPageAsync(Callsign, _pageCursor, PageSize);
+                .GetPacketsByCallsignPageAsync(Callsign, _pageCursor, PageSize).ConfigureAwait(false);
 
             // The overlay may have been dismissed while the query was running; the
             // collection must not grow after the page stops observing it.

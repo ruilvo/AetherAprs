@@ -46,7 +46,7 @@ public class KissSerializerValidationTests
         // frame with a 0xDB (FESC) command byte must round-trip unchanged.
         // The receive path must therefore unescape only the payload.
         using BlockingDuplexStream stream = new();
-        await using KissModem modem = new(stream);
+        await using KissModem modem = new(stream).ConfigureAwait(false);
 
         TaskCompletionSource<KissFrame> tcs = new();
         modem.FrameReceived += (_, frame) => tcs.TrySetResult(frame);

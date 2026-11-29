@@ -29,9 +29,6 @@ public sealed class AprsSymbolBitmapProvider : IAprsSymbolBitmapProvider
     /// <summary>Number of columns in each sprite sheet.</summary>
     private const int Columns = 16;
 
-    /// <summary>Number of rows in each sprite sheet.</summary>
-    private const int Rows = 6;
-
     /// <summary>Size of each cell in pixels (2x resolution).</summary>
     private const int CellSize = 128;
 

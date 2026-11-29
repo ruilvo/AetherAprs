@@ -111,8 +111,8 @@ public sealed partial class SearchViewModel(
     {
         try
         {
-            await Task.Delay(DebounceMilliseconds, token);
-            await SearchAsync(query, generation, token);
+            await Task.Delay(DebounceMilliseconds, token).ConfigureAwait(false);
+            await SearchAsync(query, generation, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -151,7 +151,7 @@ public sealed partial class SearchViewModel(
                 IsLoading = true;
             }
 
-            IReadOnlyList<StationSearchHit> results = await _packetQueryService.SearchStationsAsync(trimmed, limit: 100, cancellationToken: token);
+            IReadOnlyList<StationSearchHit> results = await _packetQueryService.SearchStationsAsync(trimmed, limit: 100, cancellationToken: token).ConfigureAwait(false);
 
             // A search that was superseded while it was running must not touch the
             // collection: the newer search owns it now.

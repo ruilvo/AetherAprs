@@ -289,14 +289,14 @@ public sealed class LocationTrackingService(
             {
                 try
                 {
-                    LocationData location = await _locationService.GetCurrentLocationAsync(cancellationToken);
+                    LocationData location = await _locationService.GetCurrentLocationAsync(cancellationToken).ConfigureAwait(false);
 
                     CurrentLocation = location;
                     LocationUpdated?.Invoke(this, location);
 
                     _logger.LogDebug("Location update applied.");
 
-                    await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), cancellationToken);
+                    await Task.Delay(TimeSpan.FromSeconds(PollingIntervalSeconds), cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -314,7 +314,7 @@ public sealed class LocationTrackingService(
 
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(ErrorRetryIntervalSeconds), cancellationToken);
+                        await Task.Delay(TimeSpan.FromSeconds(ErrorRetryIntervalSeconds), cancellationToken).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {

@@ -246,7 +246,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
             try
             {
-                await RebuildVisibleLayersAsync(cancellation.Token);
+                await RebuildVisibleLayersAsync(cancellation.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -294,7 +294,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             _ownCallsign = ownCallsign;
 
             IReadOnlyDictionary<string, PacketRecord> allPositionPackets = await _packetQueryService
-                .GetMostRecentPositionPacketsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken);
+                .GetMostRecentPositionPacketsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
             IEnumerable<PacketRecord> filteredPackets = allPositionPackets.Values
@@ -315,7 +315,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
             // Render live objects and items as named markers (killed reports are hidden).
             IEnumerable<PacketRecord> liveObjects = (await _packetQueryService
-                    .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken))
+                    .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false))
                 .Where(r => r.Object is { IsLive: true })
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
@@ -333,7 +333,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             }
 
             IEnumerable<PacketRecord> liveItems = (await _packetQueryService
-                    .GetMostRecentItemsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken))
+                    .GetMostRecentItemsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false))
                 .Where(r => r.Item is { IsLive: true })
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
@@ -354,7 +354,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             // Note: trails intentionally NOT filtered by port (preserves existing behavior
             // where a station's trail includes packets heard on any port).
             IReadOnlyList<PositionTrailPoint> allTrailPoints = await _packetQueryService
-                .GetPositionTrailPointsAsync(cutoffTime, cancellationToken: cancellationToken);
+                .GetPositionTrailPointsAsync(cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
             List<List<PositionTrailPoint>> trailsBySource = [.. allTrailPoints

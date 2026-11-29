@@ -120,7 +120,7 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         _logger.LogDebug("Requesting the notification permission");
-        return await PromptForAsync(PermissionKind.Notifications);
+        return await PromptForAsync(PermissionKind.Notifications).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -155,7 +155,7 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         _logger.LogDebug("Requesting the Bluetooth permissions");
-        return await PromptForAsync(PermissionKind.Bluetooth);
+        return await PromptForAsync(PermissionKind.Bluetooth).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -178,7 +178,7 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         _logger.LogDebug("Requesting the audio permission");
-        return await PromptForAsync(PermissionKind.Audio);
+        return await PromptForAsync(PermissionKind.Audio).ConfigureAwait(false);
     }
 
     private async Task<PermissionPromptResult> PromptForAsync(PermissionKind kind)
@@ -194,7 +194,7 @@ public class MainActivity : AvaloniaMainActivity
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
         try
         {
-            PermissionPromptResult result = await queue.RequestAsync(kind, timeout.Token);
+            PermissionPromptResult result = await queue.RequestAsync(kind, timeout.Token).ConfigureAwait(false);
             _logger.LogDebug("The {Permission} prompt finished with {Outcome}", kind, result);
             return result;
         }
@@ -430,14 +430,14 @@ public class MainActivity : AvaloniaMainActivity
         {
             _logger.LogDebug("Requesting the initial permission burst");
 
-            PermissionPromptResult notificationResult = await RequestNotificationPermissionAsync();
-            PermissionPromptResult bluetoothResult = await RequestBluetoothPermissionAsync();
-            bool locationGranted = await RequestLocationPermissionsAsync();
-            PermissionPromptResult audioResult = await RequestAudioPermissionAsync();
+            PermissionPromptResult notificationResult = await RequestNotificationPermissionAsync().ConfigureAwait(false);
+            PermissionPromptResult bluetoothResult = await RequestBluetoothPermissionAsync().ConfigureAwait(false);
+            bool locationGranted = await RequestLocationPermissionsAsync().ConfigureAwait(false);
+            PermissionPromptResult audioResult = await RequestAudioPermissionAsync().ConfigureAwait(false);
 
             // Request background location (non-fatal when denied; Android 11+
             // routes this to the app settings page)
-            bool backgroundLocationGranted = await RequestBackgroundLocationPermissionAsync();
+            bool backgroundLocationGranted = await RequestBackgroundLocationPermissionAsync().ConfigureAwait(false);
             ReportBackgroundLocation(backgroundLocationGranted);
 
             // One bounded summary instead of a line per step: the individual
@@ -503,7 +503,7 @@ public class MainActivity : AvaloniaMainActivity
         {
             OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(locationTimeoutCts.Token);
-        });
+        }).ConfigureAwait(false);
         void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
         {
             if (requestCode == 1001) // LocationPermissionRequestCode from LocationService
@@ -600,7 +600,7 @@ public class MainActivity : AvaloniaMainActivity
         {
             OnPermissionResult -= OnPermissionResultHandler;
             tcs.TrySetCanceled(backgroundTimeoutCts.Token);
-        });
+        }).ConfigureAwait(false);
         void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
         {
             if (requestCode == backgroundLocationRequestCode)
@@ -679,7 +679,7 @@ public class MainActivity : AvaloniaMainActivity
             if (app?.ServiceProvider.GetService(typeof(IApplicationSessionControl))
                 is IApplicationSessionControl sessionControl)
             {
-                ApplicationSessionStopResult result = await sessionControl.StopAsync();
+                ApplicationSessionStopResult result = await sessionControl.StopAsync().ConfigureAwait(false);
                 foreach (ApplicationSessionStopFailure failure in result.Failures)
                 {
                     _logger.LogWarning(

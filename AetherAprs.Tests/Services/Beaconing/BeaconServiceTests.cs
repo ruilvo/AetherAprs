@@ -441,7 +441,7 @@ public class BeaconServiceTests : TestFixtureBase
             BeaconConfig.CreateCustomPreset(),
             DynamicBeaconMode.Drive));
 
-        await using BeaconService service = new(store, logger: null);
+        await using BeaconService service = new(store, logger: null).ConfigureAwait(false);
         await service.InitializeAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(DynamicBeaconMode.Drive, service.CurrentConfiguration.Mode);

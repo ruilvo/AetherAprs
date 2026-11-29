@@ -100,7 +100,7 @@ public sealed class ApplicationStartupTests
         ApplicationStartup startup = Create(new StartupStep("database", async _ =>
         {
             runs++;
-            await gate.Task;
+            await gate.Task.ConfigureAwait(false);
         }));
 
         Task<StartupReport> first = startup.RunAsync(TestContext.Current.CancellationToken);
@@ -139,7 +139,7 @@ public sealed class ApplicationStartupTests
         ApplicationStartup startup = Create(
             new StartupStep("sessions", async token =>
             {
-                await cancellation.CancelAsync();
+                await cancellation.CancelAsync().ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
             }),
             Step("maintenance", () => ran = true));

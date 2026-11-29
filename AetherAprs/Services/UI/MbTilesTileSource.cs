@@ -91,10 +91,10 @@ public sealed class MbTilesTileSource : ILocalTileSource
 
         try
         {
-            await using SqliteConnection connection = new(_connectionString);
+            await using SqliteConnection connection = new(_connectionString).ConfigureAwait(false);
             await connection.OpenAsync().ConfigureAwait(false);
 
-            await using SqliteCommand command = connection.CreateCommand();
+            await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
             command.CommandText =
                 "SELECT tile_data FROM tiles WHERE zoom_level = $zoom AND tile_column = $column AND tile_row = $row;";
             command.Parameters.AddWithValue("$zoom", index.Level);

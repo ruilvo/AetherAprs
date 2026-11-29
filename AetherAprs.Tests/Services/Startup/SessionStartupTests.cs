@@ -35,7 +35,7 @@ public sealed class SessionStartupTests
         await using PortKeepAliveCoordinator portKeepAlive = new(
             coordinator,
             keepAlive,
-            NullLogger<PortKeepAliveCoordinator>.Instance);
+            NullLogger<PortKeepAliveCoordinator>.Instance).ConfigureAwait(false);
         await using SessionCoordinatorTelemetryBridge bridge = CreateBridge(portService, coordinator);
         SessionStartup startup = new(
             portService,
@@ -65,7 +65,7 @@ public sealed class SessionStartupTests
         await using PortKeepAliveCoordinator portKeepAlive = new(
             coordinator,
             keepAlive,
-            NullLogger<PortKeepAliveCoordinator>.Instance);
+            NullLogger<PortKeepAliveCoordinator>.Instance).ConfigureAwait(false);
         await using SessionCoordinatorTelemetryBridge bridge = CreateBridge(portService, coordinator);
         SessionStartup startup = new(
             portService,

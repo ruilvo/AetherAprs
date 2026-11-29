@@ -113,7 +113,7 @@ public sealed class PortServiceStartGateTests
         {
             Interlocked.Increment(ref _openCount);
             Entered.TrySetResult(true);
-            await _gate.Task.WaitAsync(cancellationToken);
+            await _gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return new IdleStream();
         }
     }
@@ -143,7 +143,7 @@ public sealed class PortServiceStartGateTests
         {
             try
             {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

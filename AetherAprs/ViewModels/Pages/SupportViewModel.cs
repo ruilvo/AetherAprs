@@ -210,7 +210,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
 
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Strings.Get("SupportClearConfirmationTitle"),
-            Strings.Get(confirmationMessageKey));
+            Strings.Get(confirmationMessageKey)).ConfigureAwait(false);
 
         if (!confirmed || IsBusy)
         {
@@ -221,7 +221,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
 
         try
         {
-            LocalDataClearResult result = await clear(CancellationToken.None);
+            LocalDataClearResult result = await clear(CancellationToken.None).ConfigureAwait(false);
             string message = Strings.Format(feedbackKey, result.RemovedRows);
             setStatus(message);
             _transientFeedbackService.Show(message);

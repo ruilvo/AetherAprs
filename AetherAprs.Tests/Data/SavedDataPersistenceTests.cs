@@ -52,7 +52,7 @@ public sealed class SavedDataPersistenceTests
         });
 
         IBeaconStateStore store = StoreFactory.CreateBeaconStateStore(db);
-        await using BeaconService service = new(store, Substitute.For<ILogger<BeaconService>>());
+        await using BeaconService service = new(store, Substitute.For<ILogger<BeaconService>>()).ConfigureAwait(false);
         await service.UpdateConfigurationAsync(
             BeaconConfig.CreateWalkPreset() with { SlowIntervalSeconds = 1111 },
             TestContext.Current.CancellationToken);
@@ -73,13 +73,13 @@ public sealed class SavedDataPersistenceTests
         using TempAppDatabase db = TempAppDatabase.Create();
         await using BeaconService service = new(
             StoreFactory.CreateBeaconStateStore(db),
-            Substitute.For<ILogger<BeaconService>>());
+            Substitute.For<ILogger<BeaconService>>()).ConfigureAwait(false);
         await service.InitializeAsync(TestContext.Current.CancellationToken);
 
         BeaconConfig walk = service.AllConfigurations.Single(config => config.Mode == DynamicBeaconMode.Walk);
 
         // A destroyed schema makes the durable write fail.
-        await using (AppDbContext context = await db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken))
+        await using (AppDbContext context = (await db.Factory.CreateDbContextAsync(TestContext.Current.CancellationToken)).ConfigureAwait(false))
         {
             await context.Database.ExecuteSqlRawAsync("DROP TABLE BeaconConfigs", TestContext.Current.CancellationToken);
         }

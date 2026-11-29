@@ -123,7 +123,7 @@ public sealed class BluetoothAdvertisementBufferTests
 
         Assert.Equal("DEVICE-1", (await ReadAsync(buffer)).Address);
         await Assert.ThrowsAsync<ChannelClosedException>(async () =>
-            await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken));
+            await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class BluetoothAdvertisementBufferTests
         buffer.Complete(failure);
 
         ChannelClosedException thrown = await Assert.ThrowsAsync<ChannelClosedException>(async () =>
-            await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken));
+            await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false));
 
         Assert.Same(failure, thrown.InnerException);
     }
@@ -153,5 +153,5 @@ public sealed class BluetoothAdvertisementBufferTests
         new(address, address, -60, serviceUuids);
 
     private static async Task<BluetoothLeAdvertisement> ReadAsync(BluetoothAdvertisementBuffer buffer) =>
-        await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken);
+        await buffer.Reader.ReadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
 }

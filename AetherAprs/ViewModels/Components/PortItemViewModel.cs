@@ -258,7 +258,7 @@ public partial class PortItemViewModel : ViewModelBase
     {
         try
         {
-            await _onToggle(this, !IsEnabled);
+            await _onToggle(this, !IsEnabled).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -284,7 +284,7 @@ public partial class PortItemViewModel : ViewModelBase
     {
         try
         {
-            await _onShowOnMapToggle(this, !ShowOnMap);
+            await _onShowOnMapToggle(this, !ShowOnMap).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -302,7 +302,7 @@ public partial class PortItemViewModel : ViewModelBase
     private void Edit() => _onEdit(this);
 
     [RelayCommand]
-    private async Task DeleteAsync() => await _onDelete(this);
+    private async Task DeleteAsync() => await _onDelete(this).ConfigureAwait(false);
 
     /// <summary>
     /// The configuration this card represents, including the values the operator

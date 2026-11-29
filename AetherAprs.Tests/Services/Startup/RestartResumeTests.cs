@@ -67,11 +67,11 @@ public sealed class RestartResumeTests
             portService,
             Substitute.For<IRuntimePortTelemetry>(),
             coordinator,
-            NullLogger<SessionCoordinatorTelemetryBridge>.Instance);
+            NullLogger<SessionCoordinatorTelemetryBridge>.Instance).ConfigureAwait(false);
         await using PortKeepAliveCoordinator portKeepAlive = new(
             coordinator,
             Substitute.For<IKeepAliveService>(),
-            NullLogger<PortKeepAliveCoordinator>.Instance);
+            NullLogger<PortKeepAliveCoordinator>.Instance).ConfigureAwait(false);
         SessionStartup startup = new(
             portService,
             coordinator,
@@ -135,7 +135,7 @@ public sealed class RestartResumeTests
                 throw new TimeoutException("The condition was not met before the deadline.");
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

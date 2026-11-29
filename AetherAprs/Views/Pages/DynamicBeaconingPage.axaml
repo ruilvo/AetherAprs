@@ -201,7 +201,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
               <TextBox Text="{Binding WalkConfiguration.BeaconComment}"
                        PlaceholderText="{loc:Loc OptionalBeaconComment}"
                        assists:TextFieldAssist.Label="{loc:Loc BeaconComment}"
-                       UseFloatingPlaceholder="True" />
+                       UseFloatingPlaceholder="True"
+                       MaxLength="43" />
+
+              <TextBlock Classes="Caption"
+                         Text="{Binding WalkConfiguration.ValidationMessage}"
+                         IsVisible="{Binding WalkConfiguration.ValidationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource MaterialValidationErrorBrush}" />
             </StackPanel>
           </StackPanel>
         </controls:Card>
@@ -315,7 +322,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
               <TextBox Text="{Binding DriveConfiguration.BeaconComment}"
                        PlaceholderText="{loc:Loc OptionalBeaconComment}"
                        assists:TextFieldAssist.Label="{loc:Loc BeaconComment}"
-                       UseFloatingPlaceholder="True" />
+                       UseFloatingPlaceholder="True"
+                       MaxLength="43" />
+
+              <TextBlock Classes="Caption"
+                         Text="{Binding DriveConfiguration.ValidationMessage}"
+                         IsVisible="{Binding DriveConfiguration.ValidationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource MaterialValidationErrorBrush}" />
             </StackPanel>
           </StackPanel>
         </controls:Card>
@@ -429,7 +443,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
               <TextBox Text="{Binding CustomConfiguration.BeaconComment}"
                        PlaceholderText="{loc:Loc OptionalBeaconComment}"
                        assists:TextFieldAssist.Label="{loc:Loc BeaconComment}"
-                       UseFloatingPlaceholder="True" />
+                       UseFloatingPlaceholder="True"
+                       MaxLength="43" />
+
+              <TextBlock Classes="Caption"
+                         Text="{Binding CustomConfiguration.ValidationMessage}"
+                         IsVisible="{Binding CustomConfiguration.ValidationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource MaterialValidationErrorBrush}" />
             </StackPanel>
           </StackPanel>
         </controls:Card>

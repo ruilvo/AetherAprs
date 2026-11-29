@@ -223,7 +223,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             item.Name,
             item.Id,
             enable);
-        await _portService.SetPortEnabledAsync(item.Id, enable);
+        await _portService.SetPortEnabledAsync(item.Id, enable).ConfigureAwait(false);
         _transientFeedbackService?.Show(Localization.Strings.Format(
             enable ? "PortStartedFeedback" : "PortStoppedFeedback", item.Name));
     }
@@ -235,14 +235,14 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             item.Name,
             item.Id,
             showOnMap);
-        await _portService.SetPortShowOnMapAsync(item.Id, showOnMap);
+        await _portService.SetPortShowOnMapAsync(item.Id, showOnMap).ConfigureAwait(false);
     }
 
     private async Task OnDeletePortAsync(PortItemViewModel item)
     {
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Localization.Strings.Get("DeletePort"),
-            Localization.Strings.Format("DeletePortConfirmation", item.Name));
+            Localization.Strings.Format("DeletePortConfirmation", item.Name)).ConfigureAwait(false);
 
         if (!confirmed)
         {
@@ -250,7 +250,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         }
 
         _logger.LogInformation("Remove port {PortName} ({PortId})", item.Name, item.Id);
-        await _portService.RemovePortAsync(item.Id);
+        await _portService.RemovePortAsync(item.Id).ConfigureAwait(false);
     }
 
     public void OnEditPort(PortItemViewModel item)

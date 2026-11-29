@@ -67,7 +67,11 @@ internal sealed class AprsSettingsDocument
         set => field = SettingsValidation.PacketRetentionMaxRows(value);
     } = _defaults.PacketRetentionMaxRows;
 
-    public PacketDisplayTimeRange DisplayTimeRange { get; set; } = _defaults.DisplayTimeRange;
+    public PacketDisplayTimeRange DisplayTimeRange
+    {
+        get;
+        set => field = SettingsValidation.DisplayTimeRange(value);
+    } = _defaults.DisplayTimeRange;
 
     public int CustomDisplayTimeRangeHours
     {
@@ -115,7 +119,11 @@ internal sealed class AprsSettingsDocument
 
     public bool EnableRfToAprsIsGate { get; set; } = _defaults.EnableRfToAprsIsGate;
 
-    public string? BeaconComment { get; set; } = _defaults.BeaconComment;
+    public string? BeaconComment
+    {
+        get;
+        set => field = SettingsValidation.BeaconComment(value);
+    } = _defaults.BeaconComment;
 
     public PositionFormat PositionFormat
     {
@@ -123,7 +131,11 @@ internal sealed class AprsSettingsDocument
         set => field = SettingsValidation.PositionFormat(value);
     } = _defaults.PositionFormat;
 
-    public string? DigipeaterPath { get; set; } = _defaults.DigipeaterPath;
+    public string? DigipeaterPath
+    {
+        get;
+        set => field = SettingsValidation.DigipeaterPath(value);
+    } = _defaults.DigipeaterPath;
 
     public AprsSettings ToSettings() => new()
     {

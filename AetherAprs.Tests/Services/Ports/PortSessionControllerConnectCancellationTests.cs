@@ -75,13 +75,13 @@ public sealed class PortSessionControllerConnectCancellationTests
 
         await connector.Entered.Task.WaitAsync(
             TestTimeouts.TestTimeout,
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(false);
         cts.Cancel();
 
         // Cancellation must surface to the supervisor as cancellation so it can tell
         // an operator stop from a rejected transport.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => connect.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken));
+            () => connect.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken)).ConfigureAwait(false);
 
         Assert.True(connector.CapturedToken.CanBeCanceled);
         Assert.True(connector.CapturedToken.IsCancellationRequested);

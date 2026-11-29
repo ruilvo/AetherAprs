@@ -100,7 +100,7 @@ public sealed class AprsRfModem : IAprsModem, IAsyncDisposable
         _kissModem.FrameReceived -= OnKissFrameReceived;
         _kissModem.ReceiveError -= OnKissReceiveError;
 
-        await _kissModem.StopAsync();
+        await _kissModem.StopAsync().ConfigureAwait(false);
 
         _started = false;
         _logger.LogInformation("APRS RF modem stopped.");
@@ -130,7 +130,7 @@ public sealed class AprsRfModem : IAprsModem, IAsyncDisposable
     /// <summary>
     /// Stops the receive loop without disposing the underlying KISS modem.
     /// </summary>
-    public async ValueTask DisposeAsync() => await StopAsync();
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
     private void OnKissFrameReceived(object? sender, KissFrame frame)
     {

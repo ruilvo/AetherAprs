@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System;
+
 namespace AetherAprs.Models;
 
 /// <summary>
@@ -55,44 +57,86 @@ public sealed record BeaconConfig
     /// <summary>
     /// Interval in seconds between beacon transmissions when stationary or moving slowly.
     /// </summary>
-    public int SlowIntervalSeconds { get; init; } = 1800; // 30 minutes default
+    public int SlowIntervalSeconds
+    {
+        get;
+        init => field = BeaconConfigValidation.Interval(value, nameof(SlowIntervalSeconds));
+    } = 1800; // 30 minutes default
 
     /// <summary>
     /// Interval in seconds between beacon transmissions when moving at normal speed.
     /// </summary>
-    public int NormalIntervalSeconds { get; init; } = 600; // 10 minutes default
+    public int NormalIntervalSeconds
+    {
+        get;
+        init => field = BeaconConfigValidation.Interval(value, nameof(NormalIntervalSeconds));
+    } = 600; // 10 minutes default
 
     /// <summary>
     /// Interval in seconds between beacon transmissions when moving at fast speed.
     /// </summary>
-    public int FastIntervalSeconds { get; init; } = 120; // 2 minutes default
+    public int FastIntervalSeconds
+    {
+        get;
+        init => field = BeaconConfigValidation.Interval(value, nameof(FastIntervalSeconds));
+    } = 120; // 2 minutes default
 
     /// <summary>
     /// Speed in km/h above which to use FastIntervalSeconds. Below this uses NormalIntervalSeconds.
     /// </summary>
-    public double FastSpeedThresholdKmh { get; init; } = 40.0;
+    public double FastSpeedThresholdKmh
+    {
+        get;
+        init => field = BeaconConfigValidation.SpeedThreshold(value, nameof(FastSpeedThresholdKmh));
+    } = 40.0;
 
     /// <summary>
     /// Speed in km/h below which to use SlowIntervalSeconds. Between thresholds uses NormalIntervalSeconds.
     /// </summary>
-    public double SlowSpeedThresholdKmh { get; init; } = 5.0;
+    public double SlowSpeedThresholdKmh
+    {
+        get;
+        init => field = BeaconConfigValidation.SpeedThreshold(value, nameof(SlowSpeedThresholdKmh));
+    } = 5.0;
 
     /// <summary>
     /// Course (heading) change in degrees that triggers immediate beacon transmission.
     /// Zero disables course change triggered beaconing.
     /// </summary>
-    public int CourseChangeThresholdDegrees { get; init; } = 10;
+    public int CourseChangeThresholdDegrees
+    {
+        get;
+        init => field = BeaconConfigValidation.CourseChangeThreshold(value);
+    } = 10;
 
     /// <summary>
     /// Minimum distance in meters traveled before considering a position update.
     /// Prevents beacon transmission for minor GPS jitter.
     /// </summary>
-    public int MinimumDistanceMeters { get; init; } = 50;
+    public int MinimumDistanceMeters
+    {
+        get;
+        init => field = BeaconConfigValidation.MinimumDistance(value);
+    } = 50;
 
     /// <summary>
     /// Optional comment/status text to include in beacon transmissions.
+    /// When set, it takes precedence over the global default comment in the
+    /// settings file for this mode's scheduled beacons.
     /// </summary>
-    public string? BeaconComment { get; init; }
+    public string? BeaconComment
+    {
+        get;
+        init => field = BeaconConfigValidation.Comment(value);
+    }
+
+    /// <summary>
+    /// Throws when the cross-field rules (threshold and interval ordering) are broken.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The configuration would make the transmitter report faster movement less often.
+    /// </exception>
+    public void EnsureValid() => BeaconConfigValidation.EnsureValid(this);
 
     /// <summary>
     /// Creates a preset Walk beacon configuration optimized for pedestrian movement.

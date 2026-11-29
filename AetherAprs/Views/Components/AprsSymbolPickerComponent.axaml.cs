@@ -124,7 +124,7 @@ public partial class AprsSymbolPickerComponent : UserControl
 
             try
             {
-                await DialogHost.Show(view, "MainDialogHost");
+                await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(false);
                 // Apply selection after dialog closes (whether by selection or back button)
                 if (selectorViewModel.IsSelected)
                 {
@@ -168,7 +168,7 @@ public partial class AprsSymbolPickerComponent : UserControl
 
             try
             {
-                await DialogHost.Show(view, "MainDialogHost");
+                await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(false);
                 // Apply selection after dialog closes (whether by selection or back button)
                 if (selectorViewModel.IsSelected)
                 {

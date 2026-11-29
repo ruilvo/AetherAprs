@@ -85,7 +85,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
 
         try
         {
-            await using (SqliteConnection connection = await OpenPackageAsync(region, temporaryPath, cancellationToken).ConfigureAwait(false))
+            await using (SqliteConnection connection = (await OpenPackageAsync(region, temporaryPath, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false))
             {
                 for (int zoom = region.MinZoom; zoom <= region.MaxZoom; zoom++)
                 {
@@ -254,7 +254,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         byte[] data,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand();
+        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
         command.CommandText =
             "INSERT INTO tiles (zoom_level, tile_column, tile_row, tile_data) VALUES ($zoom, $column, $row, $data);";
         command.Parameters.AddWithValue("$zoom", zoom);
@@ -270,7 +270,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         string value,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand();
+        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
         command.CommandText = "INSERT INTO metadata (name, value) VALUES ($name, $value);";
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$value", value);
@@ -282,7 +282,7 @@ public sealed class OfflineTilePackageDownloader : IOfflineTilePackageDownloader
         string sql,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand();
+        await using SqliteCommand command = connection.CreateCommand().ConfigureAwait(false);
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }

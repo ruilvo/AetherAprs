@@ -54,7 +54,7 @@ public sealed partial class MessageTemplateService(IConfigurationService configu
             {
                 Templates = [.. settings.MessageTemplates.Templates, messageTemplate],
             },
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task UpdateAsync(string originalName, MessageTemplate messageTemplate, CancellationToken cancellationToken = default)
@@ -82,7 +82,7 @@ public sealed partial class MessageTemplateService(IConfigurationService configu
                     Templates = templates,
                 },
             };
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string name, CancellationToken cancellationToken = default) => await _configurationService.UpdateAsync(settings => settings with
@@ -95,7 +95,7 @@ public sealed partial class MessageTemplateService(IConfigurationService configu
                         !string.Equals(template.Name, name, StringComparison.OrdinalIgnoreCase)),
                 ],
         },
-    }, cancellationToken);
+    }, cancellationToken).ConfigureAwait(false);
 
     public IReadOnlyList<string> GetPlaceholderNames(string body)
     {

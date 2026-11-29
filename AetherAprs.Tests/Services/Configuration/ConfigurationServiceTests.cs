@@ -328,6 +328,149 @@ public sealed class ConfigurationServiceTests
         Assert.Equal(0, changes);
     }
 
+    [Fact]
+    public void Constructor_RejectsAnOverLongBeaconCommentFromTheFile()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.json"),
+                "{\"Aprs\":{\"Callsign\":\"N0CALL\",\"BeaconComment\":\"" + new string('x', 44) + "\"}}");
+            ConfigurationService service = new(
+                new TestAppDataDirProvider(directory),
+                NullLogger<ConfigurationService>.Instance);
+
+            // The same limit the page enforces, applied to a hand-edited file: the
+            // bad value is skipped and the shipped default takes over.
+            Assert.Equal(new AprsSettings().BeaconComment, service.Current.Aprs.BeaconComment);
+            Assert.True(service.Current.Aprs.BeaconComment!.Length <= SettingsValidation.MaxBeaconCommentLength);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Constructor_RejectsAnInvalidDigipeaterPathFromTheFile()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.json"),
+                "{\"Aprs\":{\"Callsign\":\"N0CALL\",\"DigipeaterPath\":\"NOT A HOP\"}}");
+            ConfigurationService service = new(
+                new TestAppDataDirProvider(directory),
+                NullLogger<ConfigurationService>.Instance);
+
+            // A path the AX.25 encoder would throw on never reaches the snapshot.
+            Assert.Equal(new AprsSettings().DigipeaterPath, service.Current.Aprs.DigipeaterPath);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+#if DEBUG
+    [Fact]
+    public void DevelopmentFile_OverridesTheBaseFileOnRead()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.json"),
+                "{\"Aprs\":{\"Callsign\":\"N0CALL\",\"BeaconComment\":\"base\"}}");
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.Development.json"),
+                "{\"Aprs\":{\"BeaconComment\":\"development\"}}");
+
+            ConfigurationService service = new(
+                new TestAppDataDirProvider(directory),
+                NullLogger<ConfigurationService>.Instance);
+
+            // The development file only declares the values it wants to override.
+            Assert.Equal("N0CALL", service.Current.Aprs.Callsign);
+            Assert.Equal("development", service.Current.Aprs.BeaconComment);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SaveInDebugBuild_WritesBothSettingsFilesInSync()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.json"),
+                "{\"Aprs\":{\"Callsign\":\"N0CALL\"},\"Logging\":{\"Base\":\"base\"}}");
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.Development.json"),
+                "{\"Logging\":{\"Debug\":\"development\"}}");
+            TestAppDataDirProvider provider = new(directory);
+            ConfigurationService service = new(provider, NullLogger<ConfigurationService>.Instance);
+
+            await service.UpdateAsync(
+                settings => settings with { Aprs = settings.Aprs with { Callsign = "CT7ALW" } },
+                TestContext.Current.CancellationToken);
+
+            string basePath = Path.Combine(directory, "appsettings.json");
+            string developmentPath = Path.Combine(directory, "appsettings.Development.json");
+
+            // Both files hold the same snapshot, so the layered read cannot resurrect
+            // a value the operator changed.
+            Assert.Contains("\"Callsign\": \"CT7ALW\"", File.ReadAllText(basePath));
+            Assert.Contains("\"Callsign\": \"CT7ALW\"", File.ReadAllText(developmentPath));
+
+            // Each file keeps its own logging section, which is why the development
+            // file exists in a debug build.
+            Assert.Contains("\"Base\": \"base\"", File.ReadAllText(basePath));
+            Assert.Contains("\"Debug\": \"development\"", File.ReadAllText(developmentPath));
+
+            ConfigurationService reloaded = new(provider, NullLogger<ConfigurationService>.Instance);
+            Assert.Equal("CT7ALW", reloaded.Current.Aprs.Callsign);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CorruptDevelopmentFile_IsQuarantinedWithoutTouchingTheBaseFile()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            string basePath = Path.Combine(directory, "appsettings.json");
+            File.WriteAllText(basePath, "{\"Aprs\":{\"Callsign\":\"CT7ALW\"}}");
+            File.WriteAllText(
+                Path.Combine(directory, "appsettings.Development.json"),
+                "{ not json ");
+
+            ConfigurationService service = new(
+                new TestAppDataDirProvider(directory),
+                NullLogger<ConfigurationService>.Instance);
+
+            Assert.Equal("CT7ALW", service.Current.Aprs.Callsign);
+            Assert.True(File.Exists(basePath));
+            Assert.Empty(Directory.GetFiles(directory, "appsettings.json.corrupt-*"));
+            Assert.NotEmpty(Directory.GetFiles(directory, "appsettings.Development.json.corrupt-*"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+#endif
+
     private sealed class ConfigurationFixture : IDisposable
     {
         private readonly string _directory = CreateTemporaryDirectory();

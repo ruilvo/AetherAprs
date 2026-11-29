@@ -75,6 +75,11 @@ internal sealed class BeaconStateStore(SqliteRuntimeWriter writer, SqliteRuntime
         BeaconConfig configuration, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+
+        // Validate before the write is queued so an invalid edit fails at the
+        // persistence boundary even when the ViewModel did not catch it.
+        configuration.EnsureValid();
+
         return writer.EnqueueAsync("beacon.save-config", async (context, token) =>
         {
             BeaconConfigRecord? existing = await context.BeaconConfigs

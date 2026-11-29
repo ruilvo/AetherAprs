@@ -4,6 +4,7 @@
 
 using System;
 
+using AetherAprs.Configuration;
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Models.Aprs;
 
@@ -180,5 +181,65 @@ public sealed class AprsSettingsTests
         Assert.Equal(3, settings.MessageMaxRetries);
         Assert.Equal(30, settings.MessageRetryTimeoutSeconds);
         Assert.Equal(15, settings.MessageExpiryMinutes);
+    }
+
+    [Theory]
+    [InlineData("NOT A HOP")]
+    [InlineData("WIDE1-1,WIDE2-1,WIDE2-1,WIDE2-1,WIDE2-1,WIDE2-1,WIDE2-1,WIDE2-1,WIDE2-1")]
+    public void DigipeaterPath_Invalid_IsRejected(string path)
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentException>(() =>
+        {
+            _ = settings with { DigipeaterPath = path };
+        });
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("WIDE1-1,WIDE2-1")]
+    [InlineData("WIDE1-1*,WIDE2-1")]
+    public void DigipeaterPath_Valid_IsAccepted(string? path)
+    {
+        AprsSettings settings = new();
+
+        AprsSettings updated = settings with { DigipeaterPath = path };
+
+        Assert.Equal(path, updated.DigipeaterPath);
+    }
+
+    [Fact]
+    public void BeaconComment_LongerThanTheAprsLimit_IsRejected()
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentException>(() =>
+        {
+            _ = settings with { BeaconComment = new string('x', 44) };
+        });
+    }
+
+    [Fact]
+    public void BeaconComment_AtTheAprsLimit_IsAccepted()
+    {
+        AprsSettings settings = new();
+        string comment = new('x', 43);
+
+        AprsSettings updated = settings with { BeaconComment = comment };
+
+        Assert.Equal(comment, updated.BeaconComment);
+    }
+
+    [Fact]
+    public void DisplayTimeRange_Undefined_IsRejected()
+    {
+        AprsSettings settings = new();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        {
+            _ = settings with { DisplayTimeRange = (PacketDisplayTimeRange)99 };
+        });
     }
 }

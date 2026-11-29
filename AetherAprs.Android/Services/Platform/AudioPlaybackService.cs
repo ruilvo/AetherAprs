@@ -23,7 +23,6 @@ public sealed class AudioPlaybackService(
     AudioTransmitGate routeGate,
     ILogger<AudioPlaybackService>? logger = null) : IAudioPlaybackService
 {
-    private readonly ILogger<AudioPlaybackService>? _logger = logger;
     private readonly AudioRoutePlatformSource _audioRoute = audioRoute;
     private readonly AudioTransmitGate _routeGate = routeGate;
 

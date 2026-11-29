@@ -214,7 +214,7 @@ public sealed class PortServiceReceivePipelineTests
                 return;
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -228,7 +228,7 @@ public sealed class PortServiceReceivePipelineTests
                 return;
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -453,7 +453,7 @@ public sealed class PortServiceReceivePipelineTests
                 return false;
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
 
         return true;
@@ -591,7 +591,7 @@ public sealed class PortServiceReceivePipelineTests
             if (_storeGate is not null)
             {
                 _storeEntered?.TrySetResult(true);
-                await _storeGate.Task.WaitAsync(cancellationToken);
+                await _storeGate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
                 _storeGate = null;
             }
 

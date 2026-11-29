@@ -162,6 +162,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
                      UseFloatingPlaceholder="True"
                      IsVisible="{Binding TileSource, Converter={x:Static converters:EnumToBoolConverter.Instance}, ConverterParameter={x:Static config:TileSourceType.MbTilesOffline}}" />
 
+            <TextBlock Classes="Caption"
+                       Text="{Binding MbTilesFilePathErrorMessage}"
+                       IsVisible="{Binding MbTilesFilePathErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MaterialValidationErrorBrush}" />
+
             <Button Content="{loc:Loc DownloadOfflineMap}"
                     Command="{Binding OpenDownloadOfflineMapCommand}"
                     MinWidth="120"
@@ -260,10 +266,29 @@ SPDX-License-Identifier: GPL-3.0-or-later
                      UseFloatingPlaceholder="True"
                      MaxLength="43" />
 
+            <TextBlock Classes="Caption"
+                       Text="{Binding BeaconCommentErrorMessage}"
+                       IsVisible="{Binding BeaconCommentErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MaterialValidationErrorBrush}" />
+
+            <TextBlock Classes="Caption"
+                       Text="{Binding BeaconCommentPrecedence}"
+                       IsVisible="{Binding BeaconCommentPrecedence, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MaterialBodyLightBrush}"
+                       Margin="0,-8,0,0" />
+
             <TextBox Text="{Binding DigipeaterPath}"
                      PlaceholderText="{loc:Loc DigipeaterPathPlaceholder}"
                      wpf:TextFieldAssist.Label="{loc:Loc DigipeaterPath}"
                      UseFloatingPlaceholder="True" />
+
+            <TextBlock Classes="Caption"
+                       Text="{Binding DigipeaterPathErrorMessage}"
+                       IsVisible="{Binding DigipeaterPathErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MaterialValidationErrorBrush}" />
 
             <TextBlock Classes="Caption"
                        Text="{loc:Loc DigipeaterPathDescription}"

@@ -315,6 +315,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="MapSourceFallbackCorrupt" xml:space="preserve"><value>Não foi possível ler o pacote de mapa offline ({0}); está a ser mostrado o mapa online.</value></data>
   <data name="DefaultBeaconComment" xml:space="preserve"><value>Comentário Predefinido de Beacon</value></data>
   <data name="DefaultBeaconCommentPlaceholder" xml:space="preserve"><value>Introduzir comentário (opcional)</value></data>
+  <data name="BeaconCommentOverriddenByActiveMode" xml:space="preserve"><value>Os beacons do modo {0} enviam “{1}”, que substitui este valor predefinido.</value></data>
+  <data name="BeaconCommentUsedForActiveMode" xml:space="preserve"><value>Os beacons do modo {0} não têm comentário, por isso os beacons agendados enviam este valor predefinido.</value></data>
   <data name="DigipeaterPath" xml:space="preserve"><value>Caminho de Digipeater</value></data>
   <data name="DigipeaterPathPlaceholder" xml:space="preserve"><value>WIDE1-1,WIDE2-1</value></data>
   <data name="DigipeaterPathDescription" xml:space="preserve"><value>O caminho de digipeater para pacotes transmitidos. Valores comuns: WIDE1-1,WIDE2-1 (recomendado), WIDE2-2, ou deixar vazio para apenas direto.</value></data>
@@ -335,6 +337,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationMaxRetriesRange" xml:space="preserve"><value>Máximo de tentativas deve estar entre 0 e 20</value></data>
   <data name="ValidationRetryTimeoutRange" xml:space="preserve"><value>Timeout de tentativa deve estar entre 5 e 300 segundos</value></data>
   <data name="ValidationCommentMaxLength" xml:space="preserve"><value>Comentário não pode exceder 43 caracteres</value></data>
+  <data name="ValidationMapFilePath" xml:space="preserve"><value>O caminho do ficheiro de mapa não é válido</value></data>
+  <data name="ValidationBeaconIntervalRange" xml:space="preserve"><value>O intervalo do beacon tem de estar entre {0} e {1} segundos</value></data>
+  <data name="ValidationBeaconIntervalOrder" xml:space="preserve"><value>O intervalo rápido não pode exceder o normal, e o normal não pode exceder o lento</value></data>
+  <data name="ValidationBeaconSpeedThresholdRange" xml:space="preserve"><value>O limiar de velocidade tem de estar entre {0} e {1} km/h</value></data>
+  <data name="ValidationBeaconSpeedThresholdOrder" xml:space="preserve"><value>O limiar de velocidade lento tem de ser inferior ao rápido</value></data>
+  <data name="ValidationBeaconCourseChangeRange" xml:space="preserve"><value>O limiar de mudança de rumo tem de estar entre {0} e {1} graus</value></data>
+  <data name="ValidationBeaconMinimumDistanceRange" xml:space="preserve"><value>A distância mínima tem de estar entre {0} e {1} metros</value></data>
   <data name="ValidationAprsIsToRfAllowlistFormat" xml:space="preserve"><value>Utilize indicativos separados por vírgulas, por exemplo N0CALL,N1ABC-9</value></data>
   <data name="ValidationDigipeaterPathFormat" xml:space="preserve"><value>Utilize indicativos separados por vírgulas, por exemplo WIDE1-1,WIDE2-1</value></data>
   <data name="ValidationPortNameRequired" xml:space="preserve"><value>Introduza um nome para esta porta</value></data>

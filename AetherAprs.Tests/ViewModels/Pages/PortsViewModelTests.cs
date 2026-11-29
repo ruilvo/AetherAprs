@@ -149,7 +149,7 @@ public sealed class PortsViewModelTests
 
         // Toggling is a request to the owner; the card renders the answer.
         await item.ToggleEnabledCommand.ExecuteAsync(null);
-        await portService.LastOperation;
+        await portService.LastOperation.ConfigureAwait(false);
 
         Assert.Equal(port.Id, portService.LastPortId);
         Assert.True(portService.LastEnabled);

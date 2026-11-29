@@ -49,7 +49,7 @@ public sealed class SqliteRuntimeTests
     public async Task WritesCommitInAdmissionOrder_QueriesDoNotWaitForUncommittedWriteOrEachOther()
     {
         using TempAppDatabase database = TempAppDatabase.Create();
-        await using SqliteRuntimeWriter writer = new(database.Factory);
+        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
         SqliteRuntimeReader reader = new(database.Factory);
         using Gate activeWrite = new();
         using Gate activeRead = new();
@@ -57,15 +57,15 @@ public sealed class SqliteRuntimeTests
 
         Task<long> first = writer.EnqueueAsync("test.insert", async (context, ct) =>
         {
-            long id = await InsertAsync(context, "N0ONE", ct);
-            await activeWrite.EnterAsync(ct);
+            long id = await InsertAsync(context, "N0ONE", ct).ConfigureAwait(false);
+            await activeWrite.EnterAsync(ct).ConfigureAwait(false);
             return id;
         }, cancellationToken);
         await activeWrite.WaitForEntryAsync(cancellationToken);
         Task<int> heldRead = reader.QueryAsync(async (context, ct) =>
         {
-            int rows = await context.Packets.CountAsync(ct);
-            await activeRead.EnterAsync(ct);
+            int rows = await context.Packets.CountAsync(ct).ConfigureAwait(false);
+            await activeRead.EnterAsync(ct).ConfigureAwait(false);
             return rows;
         }, cancellationToken);
         await activeRead.WaitForEntryAsync(cancellationToken);
@@ -73,8 +73,8 @@ public sealed class SqliteRuntimeTests
         Assert.Empty(await ReadSourcesAsync(reader, cancellationToken).WaitAsync(TestTimeouts.TestTimeout, cancellationToken));
         Task<long> second = writer.EnqueueAsync("test.insert", async (context, ct) =>
         {
-            Assert.Equal("N0ONE", await context.Packets.Select(packet => packet.SourceBase).SingleAsync(ct));
-            return await InsertAsync(context, "N0TWO", ct);
+            Assert.Equal("N0ONE", await context.Packets.Select(packet => packet.SourceBase).SingleAsync(ct).ConfigureAwait(false));
+            return await InsertAsync(context, "N0TWO", ct).ConfigureAwait(false);
         }, cancellationToken);
         Assert.False(second.IsCompleted);
 
@@ -83,21 +83,21 @@ public sealed class SqliteRuntimeTests
         Assert.True(ids[0] < ids[1]);
         Assert.Equal(["N0ONE", "N0TWO"], await ReadSourcesAsync(reader, cancellationToken));
         activeRead.Release();
-        Assert.Equal(0, await heldRead);
+        Assert.Equal(0, await heldRead.ConfigureAwait(false));
     }
 
     [Fact]
     public async Task FullQueueRejectsAndStopDrainsAdmittedWork()
     {
         using TempAppDatabase database = TempAppDatabase.Create();
-        await using SqliteRuntimeWriter writer = new(database.Factory, capacity: 1);
+        await using SqliteRuntimeWriter writer = new(database.Factory, capacity: 1).ConfigureAwait(false);
         using Gate activeWrite = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         Task<long> first = writer.EnqueueAsync("test.insert", async (context, ct) =>
         {
-            await activeWrite.EnterAsync(ct);
-            return await InsertAsync(context, "N0ONE", ct);
+            await activeWrite.EnterAsync(ct).ConfigureAwait(false);
+            return await InsertAsync(context, "N0ONE", ct).ConfigureAwait(false);
         }, cancellationToken);
         await activeWrite.WaitForEntryAsync(cancellationToken);
         Task<long> second = writer.EnqueueAsync("test.insert", (context, ct) => InsertAsync(context, "N0TWO", ct), cancellationToken);
@@ -120,7 +120,7 @@ public sealed class SqliteRuntimeTests
     public async Task CancellationSkipsQueuedCommandsAndRollsBackUncommittedWrites()
     {
         using TempAppDatabase database = TempAppDatabase.Create();
-        await using SqliteRuntimeWriter writer = new(database.Factory);
+        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
         using Gate activeWrite = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         using CancellationTokenSource activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -128,8 +128,8 @@ public sealed class SqliteRuntimeTests
 
         Task<long> first = writer.EnqueueAsync("test.insert", async (context, ct) =>
         {
-            long id = await InsertAsync(context, "N0ONE", ct);
-            await activeWrite.EnterAsync(ct);
+            long id = await InsertAsync(context, "N0ONE", ct).ConfigureAwait(false);
+            await activeWrite.EnterAsync(ct).ConfigureAwait(false);
             return id;
         }, activeCancellation.Token);
         await activeWrite.WaitForEntryAsync(cancellationToken);
@@ -152,7 +152,7 @@ public sealed class SqliteRuntimeTests
         using TempAppDatabase database = TempAppDatabase.Create();
         using Gate committing = new();
         TestTransactionInterceptor interceptor = new() { OnCommitting = committing.EnterAsync };
-        await using SqliteRuntimeWriter writer = new(CreateFactory(database, interceptor));
+        await using SqliteRuntimeWriter writer = new(CreateFactory(database, interceptor)).ConfigureAwait(false);
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         using CancellationTokenSource callerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
@@ -176,13 +176,13 @@ public sealed class SqliteRuntimeTests
         {
             OnCommitted = () => ++commitAttempts == 1 ? Task.FromException(commitError) : Task.CompletedTask
         };
-        await using SqliteRuntimeWriter writer = new(CreateFactory(database, interceptor));
+        await using SqliteRuntimeWriter writer = new(CreateFactory(database, interceptor)).ConfigureAwait(false);
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         InvalidOperationException rollback = await Assert.ThrowsAsync<InvalidOperationException>(() => writer.EnqueueAsync<long>("test.rollback",
             async (context, ct) =>
             {
-                await InsertAsync(context, "N0FAIL", ct);
+                await InsertAsync(context, "N0FAIL", ct).ConfigureAwait(false);
                 throw failed;
             }, cancellationToken));
         Assert.Same(failed, rollback);
@@ -214,7 +214,7 @@ public sealed class SqliteRuntimeTests
             MaxBeginAttempts = 3
         };
         InterceptedContextFactory factory = CreateFactory(database, interceptor, busyTimeoutSeconds: 1);
-        await using SqliteRuntimeWriter writer = new(factory, options: options);
+        await using SqliteRuntimeWriter writer = new(factory, options: options).ConfigureAwait(false);
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
         await using (AppDbContext contendingContext = database.CreateContext())
@@ -239,7 +239,7 @@ public sealed class SqliteRuntimeTests
     public async Task ReaderRejectsDeferredResultsAndCannotMutateTheDatabase()
     {
         using TempAppDatabase database = TempAppDatabase.Create();
-        await using SqliteRuntimeWriter writer = new(database.Factory);
+        await using SqliteRuntimeWriter writer = new(database.Factory).ConfigureAwait(false);
         SqliteRuntimeReader reader = new(database.Factory);
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         await writer.EnqueueAsync("test.insert", (context, ct) => InsertAsync(context, "N0ONE", ct), cancellationToken);
@@ -261,7 +261,7 @@ public sealed class SqliteRuntimeTests
             Timestamp = new DateTime(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc)
         };
         context.Packets.Add(record);
-        await context.SaveChangesAsync(cancellationToken);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return record.Id;
     }
 
@@ -330,7 +330,7 @@ public sealed class SqliteRuntimeTests
         {
             if (OnCommitting is not null)
             {
-                await OnCommitting(cancellationToken);
+                await OnCommitting(cancellationToken).ConfigureAwait(false);
             }
 
             return result;

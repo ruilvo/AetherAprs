@@ -312,7 +312,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         Stopwatch stopwatch = Stopwatch.StartNew();
         while (!condition() && stopwatch.ElapsedMilliseconds < timeoutMs)
         {
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

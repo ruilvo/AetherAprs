@@ -6,11 +6,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Localization;
+using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
+using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.UI;
 using AetherAprs.ViewModels.Components;
@@ -23,7 +26,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.ViewModels.Pages;
 
-public partial class SettingsViewModel : ViewModelBase, IDisposable
+public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposable
 {
     // NOTE: SettingsViewModel is registered as a Singleton in ServiceProviderFactory.
     // IDisposable is implemented to allow proper cleanup during testing or if the registration
@@ -33,9 +36,22 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private readonly INavigationService _navigationService;
     private readonly MessageTemplatesViewModel _messageTemplatesViewModel;
     private readonly IThemeService? _themeService;
+    private readonly IBeaconService? _beaconService;
     private readonly ILogger<SettingsViewModel>? _logger;
     private bool _disposed;
     private readonly bool _isInitializing = true;
+
+    /// <summary>
+    /// Delay between the last keystroke in a text field and the save it triggers, so
+    /// typing a callsign or a comment does not rewrite the settings file per character.
+    /// Toggles and pickers save immediately.
+    /// </summary>
+    private static readonly TimeSpan _textSaveDelay = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
+    /// Cancels the debounced text save that a newer keystroke superseded.
+    /// </summary>
+    private CancellationTokenSource? _pendingTextSave;
 
     // Every field below is populated from the published snapshot in the constructor.
     // They carry no initializer on purpose: a default written here would be a second
@@ -116,6 +132,14 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     public partial string? BeaconComment { get; set; }
 
+    /// <summary>
+    /// Gets the localized description of which comment the next scheduled beacon
+    /// will send, so the default field below cannot be mistaken for the value that
+    /// is actually transmitted.
+    /// </summary>
+    [ObservableProperty]
+    public partial string BeaconCommentPrecedence { get; set; } = string.Empty;
+
     [ObservableProperty]
     public partial string? DigipeaterPath { get; set; }
 
@@ -139,8 +163,19 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     /// <see langword="null"/> while the field is valid. The view binds it next to the
     /// text box so an entry the policy would ignore is shown before it is saved.
     /// </summary>
-    public string? AprsIsToRfAllowlistErrorMessage =>
-        GetErrors(nameof(AprsIsToRfAllowlist))
+    public string? AprsIsToRfAllowlistErrorMessage => FirstError(nameof(AprsIsToRfAllowlist));
+
+    /// <summary>Gets the validation message shown under the default beacon comment field.</summary>
+    public string? BeaconCommentErrorMessage => FirstError(nameof(BeaconComment));
+
+    /// <summary>Gets the validation message shown under the digipeater path field.</summary>
+    public string? DigipeaterPathErrorMessage => FirstError(nameof(DigipeaterPath));
+
+    /// <summary>Gets the validation message shown under the offline map path field.</summary>
+    public string? MbTilesFilePathErrorMessage => FirstError(nameof(MbTilesFilePath));
+
+    private string? FirstError(string propertyName) =>
+        GetErrors(propertyName)
             .Cast<string>()
             .FirstOrDefault(message => !string.IsNullOrWhiteSpace(message));
 
@@ -167,12 +202,14 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         AprsSymbolPickerViewModel aprsSymbolPicker,
         MessageTemplatesViewModel messageTemplatesViewModel,
         IThemeService? themeService = null,
+        IBeaconService? beaconService = null,
         ILogger<SettingsViewModel>? logger = null)
     {
         _configurationService = configurationService;
         _navigationService = navigationService;
         _logger = logger;
         _themeService = themeService;
+        _beaconService = beaconService;
         _messageTemplatesViewModel = messageTemplatesViewModel;
         SymbolPicker = aprsSymbolPicker;
 
@@ -230,8 +267,40 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         // Sync symbol picker changes back to settings (subscribe AFTER initialization)
         SymbolPicker.PropertyChanged += OnSymbolPickerPropertyChanged;
 
+        RefreshBeaconCommentPrecedence();
+
         // Initialization complete - enable auto-save AFTER everything is set up
         _isInitializing = false;
+    }
+
+    /// <summary>
+    /// Refreshes the value the beacon page owns, which may have changed while this
+    /// page was off screen. The shell calls this every time the page becomes current.
+    /// </summary>
+    public Task LoadAsync(CancellationToken cancellationToken = default)
+    {
+        RefreshBeaconCommentPrecedence();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Describes which comment the active beacon mode will transmit, so the default
+    /// field below is visibly a fallback rather than the effective value.
+    /// </summary>
+    private void RefreshBeaconCommentPrecedence()
+    {
+        if (_beaconService is null)
+        {
+            BeaconCommentPrecedence = string.Empty;
+            return;
+        }
+
+        BeaconConfig active = _beaconService.CurrentConfiguration;
+        string modeName = active.GetLocalizedDisplayName();
+
+        BeaconCommentPrecedence = string.IsNullOrWhiteSpace(active.BeaconComment)
+            ? Strings.Format("BeaconCommentUsedForActiveMode", modeName)
+            : Strings.Format("BeaconCommentOverriddenByActiveMode", modeName, active.BeaconComment);
     }
 
     // Expose the current save task for tests to await completion
@@ -262,7 +331,10 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     partial void OnCallsignChanged(string value)
     {
         SetErrors(nameof(Callsign), ValidateCallsign(value));
-        SaveSettings(settings => settings with { Aprs = settings.Aprs with { Callsign = value } }, nameof(Callsign));
+        SaveSettings(
+            settings => settings with { Aprs = settings.Aprs with { Callsign = value } },
+            nameof(Callsign),
+            debounce: true);
     }
 
     partial void OnSsidChanged(AprsSsid value)
@@ -359,7 +431,12 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     partial void OnMbTilesFilePathChanged(string? value)
     {
-        SaveSettings(settings => settings with { Map = settings.Map with { MbTilesFilePath = value ?? string.Empty } });
+        SetErrors(nameof(MbTilesFilePath), ValidateMbTilesFilePath(value));
+        OnPropertyChanged(nameof(MbTilesFilePathErrorMessage));
+        SaveSettings(
+            settings => settings with { Map = settings.Map with { MbTilesFilePath = value ?? string.Empty } },
+            nameof(MbTilesFilePath),
+            debounce: true);
     }
 
     partial void OnThemeChanged(Configuration.ThemeMode value)
@@ -406,7 +483,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                     AprsIsToRfAllowlist = string.IsNullOrWhiteSpace(value) ? null : value,
                 },
             },
-            nameof(AprsIsToRfAllowlist));
+            nameof(AprsIsToRfAllowlist),
+            debounce: true);
     }
 
     partial void OnMessageMaxRetriesChanged(int value)
@@ -458,17 +536,22 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     partial void OnBeaconCommentChanged(string? value)
     {
         SetErrors(nameof(BeaconComment), ValidateBeaconComment(value));
-        SaveSettings(settings => settings with { Aprs = settings.Aprs with { BeaconComment = value } }, nameof(BeaconComment));
+        OnPropertyChanged(nameof(BeaconCommentErrorMessage));
+        SaveSettings(
+            settings => settings with { Aprs = settings.Aprs with { BeaconComment = value } },
+            nameof(BeaconComment),
+            debounce: true);
     }
 
     partial void OnDigipeaterPathChanged(string? value)
     {
         SetErrors(nameof(DigipeaterPath), ValidateDigipeaterPath(value));
-        SaveSettings(settings => settings with { Aprs = settings.Aprs with { DigipeaterPath = value } }, nameof(DigipeaterPath));
+        OnPropertyChanged(nameof(DigipeaterPathErrorMessage));
+        SaveSettings(
+            settings => settings with { Aprs = settings.Aprs with { DigipeaterPath = value } },
+            nameof(DigipeaterPath),
+            debounce: true);
     }
-
-    /// <summary>Longest beacon comment the APRS status/position encoders accept.</summary>
-    private const int BeaconCommentMaxLength = 43;
 
     private static readonly AprsPathAttribute DigipeaterPathRule = new();
 
@@ -500,9 +583,22 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     private static IReadOnlyList<string> ValidateBeaconComment(string? value)
     {
-        return value is null || value.Length <= BeaconCommentMaxLength
+        return value is null || value.Length <= SettingsValidation.MaxBeaconCommentLength
             ? []
             : [Strings.ValidationCommentMaxLength];
+    }
+
+    private static IReadOnlyList<string> ValidateMbTilesFilePath(string? value)
+    {
+        try
+        {
+            _ = SettingsValidation.MbTilesFilePath(value);
+            return [];
+        }
+        catch (ArgumentException)
+        {
+            return [Strings.ValidationMapFilePath];
+        }
     }
 
     private static IReadOnlyList<string> ValidateDigipeaterPath(string? value)
@@ -536,7 +632,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     private void SaveSettings(
         Func<Configuration.Settings.AppSettings, Configuration.Settings.AppSettings> update,
-        string? validatedProperty = null)
+        string? validatedProperty = null,
+        bool debounce = false)
     {
         if (_isInitializing || _disposed ||
             (validatedProperty is not null && GetErrors(validatedProperty).Cast<string>().Any()))
@@ -544,7 +641,37 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        CurrentSaveTask = SaveAfterAsync(CurrentSaveTask, update);
+        if (!debounce)
+        {
+            CurrentSaveTask = SaveAfterAsync(CurrentSaveTask, update);
+            return;
+        }
+
+        // A keystroke supersedes the save it interrupted: each update carries the
+        // whole edited value, so only the newest one has to reach the file.
+        _pendingTextSave?.Cancel();
+        _pendingTextSave?.Dispose();
+        CancellationTokenSource pending = new();
+        _pendingTextSave = pending;
+        CurrentSaveTask = SaveAfterDelayAsync(CurrentSaveTask, update, pending.Token);
+    }
+
+    private async Task SaveAfterDelayAsync(
+        Task previousSave,
+        Func<Configuration.Settings.AppSettings, Configuration.Settings.AppSettings> update,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await previousSave.ConfigureAwait(false);
+            await Task.Delay(_textSaveDelay, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await SaveAfterAsync(Task.CompletedTask, update).ConfigureAwait(false);
     }
 
     private async Task SaveAfterAsync(
@@ -583,6 +710,10 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         }
 
         _disposed = true;
+
+        _pendingTextSave?.Cancel();
+        _pendingTextSave?.Dispose();
+        _pendingTextSave = null;
 
         SymbolPicker?.PropertyChanged -= OnSymbolPickerPropertyChanged;
     }

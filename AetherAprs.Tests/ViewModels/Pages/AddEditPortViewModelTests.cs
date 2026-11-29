@@ -54,7 +54,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.Same(selected, viewModel.SelectedBleDevice);
 
         viewModel.StopBleScanCommand.Execute(null);
-        await scanTask;
+        await scanTask.ConfigureAwait(false);
     }
 
     [Fact]
@@ -766,7 +766,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
                 Assert.Fail($"Timed out waiting for {description}.");
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -780,7 +780,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
             []);
         yield return advertisement;
         yield return advertisement with { Rssi = -60 };
-        await Task.Delay(Timeout.Infinite, cancellationToken);
+        await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
     }
 
     private static AddEditPortViewModel CreateViewModel(

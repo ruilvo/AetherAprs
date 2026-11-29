@@ -49,7 +49,7 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await _writer.DisposeAsync();
+        await _writer.DisposeAsync().ConfigureAwait(false);
         _database.Dispose();
     }
 

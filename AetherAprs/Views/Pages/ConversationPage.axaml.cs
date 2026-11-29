@@ -31,7 +31,7 @@ public partial class ConversationPage : UserControl
 
             MessageTemplateDialogViewModel dialogViewModel = viewModel.CreateTemplateDialog();
             object? result = await DialogHost.Show(
-                new MessageTemplateDialogComponent { DataContext = dialogViewModel }, "MainDialogHost");
+                new MessageTemplateDialogComponent { DataContext = dialogViewModel }, "MainDialogHost").ConfigureAwait(false);
 
             if (result is MessageTemplateDialogResult templateResult)
             {

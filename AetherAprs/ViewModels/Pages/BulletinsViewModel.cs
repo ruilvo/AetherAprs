@@ -80,7 +80,7 @@ public sealed partial class BulletinsViewModel(
         try
         {
             IsLoading = true;
-            IReadOnlyList<BulletinPacket> bulletins = await _bulletinService.GetBulletinsAsync(cancellationToken);
+            IReadOnlyList<BulletinPacket> bulletins = await _bulletinService.GetBulletinsAsync(cancellationToken).ConfigureAwait(false);
 
             Bulletins.Clear();
             foreach (BulletinPacket bulletin in bulletins)
@@ -141,9 +141,9 @@ public sealed partial class BulletinsViewModel(
         IsSending = true;
         try
         {
-            await _bulletinService.SendAsync(name, text);
+            await _bulletinService.SendAsync(name, text).ConfigureAwait(false);
             Text = string.Empty;
-            await LoadAsync();
+            await LoadAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -85,7 +85,7 @@ public partial class MessageTemplatesPage : UserControl
 
         try
         {
-            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(null), originalName: null);
+            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(null), originalName: null).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -107,7 +107,7 @@ public partial class MessageTemplatesPage : UserControl
 
         try
         {
-            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(template), originalName);
+            await ShowEditorAsync(viewModel, viewModel.CreateEditViewModel(template), originalName).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -121,7 +121,7 @@ public partial class MessageTemplatesPage : UserControl
         string? originalName)
     {
         object? result = await DialogHost.Show(
-            new MessageTemplateEditDialogComponent { DataContext = editViewModel }, "MainDialogHost");
+            new MessageTemplateEditDialogComponent { DataContext = editViewModel }, "MainDialogHost").ConfigureAwait(false);
 
         if (result is not MessageTemplate template)
         {
@@ -130,11 +130,11 @@ public partial class MessageTemplatesPage : UserControl
 
         if (originalName is null)
         {
-            await viewModel.AddTemplateAsync(template);
+            await viewModel.AddTemplateAsync(template).ConfigureAwait(false);
         }
         else
         {
-            await viewModel.UpdateTemplateAsync(originalName, template);
+            await viewModel.UpdateTemplateAsync(originalName, template).ConfigureAwait(false);
         }
     }
 }

@@ -193,7 +193,7 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
 
         if (readCts is not null)
         {
-            await readCts.CancelAsync();
+            await readCts.CancelAsync().ConfigureAwait(false);
             readCts.Dispose();
         }
 
@@ -203,7 +203,7 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
         {
             try
             {
-                await readTask;
+                await readTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -384,7 +384,7 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
 
         _disposed = true;
 
-        await StopAsync();
+        await StopAsync().ConfigureAwait(false);
 
         _sendLock.Dispose();
     }
@@ -395,7 +395,7 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
         {
             try
             {
-                await ConnectAndReadAsync(cancellationToken);
+                await ConnectAndReadAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

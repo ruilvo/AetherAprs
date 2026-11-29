@@ -160,7 +160,7 @@ public sealed class StartupLifecycleTests
                 {
                     if (Interlocked.Increment(ref attempts) == 1)
                     {
-                        await cancellation.CancelAsync();
+                        await cancellation.CancelAsync().ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                     }
                 })

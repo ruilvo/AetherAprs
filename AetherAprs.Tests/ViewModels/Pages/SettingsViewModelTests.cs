@@ -12,7 +12,9 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Imaging;
 using AetherAprs.Localization;
+using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
+using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Messaging;
 using AetherAprs.Services.UI;
@@ -499,6 +501,84 @@ public sealed class SettingsViewModelTests
             viewModel.AprsIsToRfAllowlistErrorMessage);
         Assert.Equal(updatesBefore, configuration.UpdateCount);
         Assert.Equal(saved, configuration.Current.Aprs.AprsIsToRfAllowlist);
+    }
+
+    [Fact]
+    public void BeaconCommentDefaultShowsTheActiveModesCommentAsTheEffectiveValue()
+    {
+        TestConfigurationService configuration = new();
+        TestNavigationService navigation = new();
+        IBeaconService beaconService = Substitute.For<IBeaconService>();
+        BeaconConfig walk = BeaconConfig.CreateWalkPreset() with { BeaconComment = "Walking" };
+        beaconService.CurrentConfiguration.Returns(walk);
+
+        using SettingsViewModel viewModel = new(
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
+            CreateMessageTemplatesViewModel(navigation), themeService: null, beaconService);
+
+        Assert.Equal(
+            Strings.Format(
+                "BeaconCommentOverriddenByActiveMode",
+                walk.GetLocalizedDisplayName(),
+                "Walking"),
+            viewModel.BeaconCommentPrecedence);
+    }
+
+    [Fact]
+    public void BeaconCommentDefaultShowsWhenTheActiveModeHasNoComment()
+    {
+        TestConfigurationService configuration = new();
+        TestNavigationService navigation = new();
+        IBeaconService beaconService = Substitute.For<IBeaconService>();
+        BeaconConfig walk = BeaconConfig.CreateWalkPreset() with { BeaconComment = null };
+        beaconService.CurrentConfiguration.Returns(walk);
+
+        using SettingsViewModel viewModel = new(
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
+            CreateMessageTemplatesViewModel(navigation), themeService: null, beaconService);
+
+        Assert.Equal(
+            Strings.Format("BeaconCommentUsedForActiveMode", walk.GetLocalizedDisplayName()),
+            viewModel.BeaconCommentPrecedence);
+    }
+
+    [Fact]
+    public async Task RapidTextEditsAreCoalescedIntoOneSave()
+    {
+        TestConfigurationService configuration = new();
+        TestNavigationService navigation = new();
+        using SettingsViewModel viewModel = new(
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
+            CreateMessageTemplatesViewModel(navigation));
+
+        // Typing must not rewrite the settings file for every character.
+        viewModel.Callsign = "CT7AL";
+        viewModel.Callsign = "CT7ALW";
+        await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, configuration.UpdateCount);
+        Assert.Equal("CT7ALW", configuration.Current.Aprs.Callsign);
+    }
+
+    [Fact]
+    public async Task InvalidMbTilesPathIsRejectedAndLeavesTheSavedPath()
+    {
+        TestConfigurationService configuration = new();
+        TestNavigationService navigation = new();
+        using SettingsViewModel viewModel = new(
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
+            CreateMessageTemplatesViewModel(navigation));
+
+        string saved = configuration.Current.Map.MbTilesFilePath;
+        int updatesBefore = configuration.UpdateCount;
+
+        viewModel.MbTilesFilePath = new string('x', 300);
+        await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+
+        Assert.NotEmpty(viewModel.GetErrors(nameof(SettingsViewModel.MbTilesFilePath)));
+        Assert.Equal(Strings.ValidationMapFilePath, viewModel.MbTilesFilePathErrorMessage);
+        Assert.Equal(updatesBefore, configuration.UpdateCount);
+        Assert.Equal(saved, configuration.Current.Map.MbTilesFilePath);
     }
 
     private static MessageTemplatesViewModel CreateMessageTemplatesViewModel(INavigationService navigation) => new(

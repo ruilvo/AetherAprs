@@ -37,12 +37,12 @@ public sealed class KissStreamFactoryTests
         StubConnector unsupported = new(typeof(TcpKissTransportSettings), isSupported: false);
         KissStreamFactory factory = new([unsupported, supported]);
 
-        await using Stream stream = await factory.OpenAsync(
+        await using Stream stream = (await factory.OpenAsync(
             new KissSettings
             {
                 Transport = new TcpKissTransportSettings()
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken)).ConfigureAwait(false);
 
         Assert.Same(supported.LastOpenedStream, stream);
         Assert.Equal(1, supported.ConnectCount);
@@ -57,22 +57,22 @@ public sealed class KissStreamFactoryTests
         KissStreamFactory factory = new([classic, le]);
         using CancellationTokenSource cts = new();
 
-        await using (Stream stream = await factory.OpenAsync(
+        await using (Stream stream = (await factory.OpenAsync(
             new KissSettings
             {
                 Transport = new BluetoothClassicKissTransportSettings()
             },
-            cts.Token))
+            cts.Token)).ConfigureAwait(false))
         {
             Assert.Equal(cts.Token, classic.CapturedToken);
         }
 
-        await using (Stream stream = await factory.OpenAsync(
+        await using (Stream stream = (await factory.OpenAsync(
             new KissSettings
             {
                 Transport = new BluetoothLeKissTransportSettings()
             },
-            cts.Token))
+            cts.Token)).ConfigureAwait(false))
         {
             Assert.Equal(cts.Token, le.CapturedToken);
         }

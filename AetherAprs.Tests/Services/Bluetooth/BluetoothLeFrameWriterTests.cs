@@ -66,7 +66,7 @@ public sealed class BluetoothLeFrameWriterTests
         BluetoothLeFrameWriter writer = CreateWriter(transport);
 
         IOException thrown = await Assert.ThrowsAsync<IOException>(async () =>
-            await writer.WriteAsync(Frame(10), TestContext.Current.CancellationToken));
+            await writer.WriteAsync(Frame(10), TestContext.Current.CancellationToken).ConfigureAwait(false));
 
         Assert.Contains("Busy", thrown.Message);
         Assert.Equal(BluetoothLeFrameWriter.DefaultMaxAttempts, transport.Attempts);
@@ -80,7 +80,7 @@ public sealed class BluetoothLeFrameWriterTests
         BluetoothLeFrameWriter writer = CreateWriter(transport);
 
         await Assert.ThrowsAsync<IOException>(async () =>
-            await writer.WriteAsync(Frame(10), TestContext.Current.CancellationToken));
+            await writer.WriteAsync(Frame(10), TestContext.Current.CancellationToken).ConfigureAwait(false));
 
         Assert.Equal(1, transport.Attempts);
     }
@@ -110,7 +110,7 @@ public sealed class BluetoothLeFrameWriterTests
         Assert.False(write.IsCompleted);
         await cancellation.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await write);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await write.ConfigureAwait(false));
         Assert.Equal(1, transport.Attempts);
     }
 
@@ -125,7 +125,7 @@ public sealed class BluetoothLeFrameWriterTests
         Assert.False(write.IsCompleted);
 
         transport.Release();
-        await write;
+        await write.ConfigureAwait(false);
 
         Assert.Equal(new[] { 30, 30 }, transport.ChunkLengths());
     }
@@ -199,7 +199,7 @@ public sealed class BluetoothLeFrameWriterTests
             GattWriteOutcome.Busy);
 
         await Assert.ThrowsAsync<IOException>(async () =>
-            await CreateWriter(transport).WriteAsync(Frame(16), TestContext.Current.CancellationToken));
+            await CreateWriter(transport).WriteAsync(Frame(16), TestContext.Current.CancellationToken).ConfigureAwait(false));
 
         // The failing chunk is retried up to the bound; the frame is abandoned there
         // instead of half-writing the remaining chunks over a broken connection.
@@ -226,7 +226,7 @@ public sealed class BluetoothLeFrameWriterTests
         FakeBluetoothLeTransport transport = new(payloadSize: 0);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await CreateWriter(transport).WriteAsync(Frame(4), TestContext.Current.CancellationToken));
+            await CreateWriter(transport).WriteAsync(Frame(4), TestContext.Current.CancellationToken).ConfigureAwait(false));
     }
 
     private static BluetoothLeFrameWriter CreateWriter(FakeBluetoothLeTransport transport) =>
@@ -288,7 +288,7 @@ public sealed class BluetoothLeFrameWriterTests
 
             if (_gate is not null)
             {
-                await _gate.Task.WaitAsync(cancellationToken);
+                await _gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             GattWriteOutcome outcome = _outcomes.Count > 0 ? _outcomes.Dequeue() : GattWriteOutcome.Success;

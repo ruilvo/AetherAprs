@@ -75,7 +75,7 @@ public sealed partial class ObjectsViewModel(
         try
         {
             IsLoading = true;
-            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync(cancellationToken);
+            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync(cancellationToken).ConfigureAwait(false);
 
             Objects.Clear();
             foreach (ObjectPacket obj in objects)
@@ -124,7 +124,7 @@ public sealed partial class ObjectsViewModel(
 
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Strings.Get("KillObjectConfirmationTitle"),
-            Strings.Format("KillObjectConfirmationMessage", obj.Name));
+            Strings.Format("KillObjectConfirmationMessage", obj.Name)).ConfigureAwait(false);
 
         if (!confirmed)
         {
@@ -136,8 +136,8 @@ public sealed partial class ObjectsViewModel(
 
         try
         {
-            await _objectService.KillAsync(obj.Name);
-            await LoadAsync();
+            await _objectService.KillAsync(obj.Name).ConfigureAwait(false);
+            await LoadAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {

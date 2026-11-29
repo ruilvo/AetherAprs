@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.IO;
 
 using AetherAprs.Models.Aprs;
 
@@ -92,6 +93,130 @@ internal static class SettingsValidation
     /// Longest window an outbound message may stay eligible for delivery.
     /// </summary>
     public const int MaxMessageExpiryMinutes = 1440;
+
+    /// <summary>
+    /// Longest beacon comment the APRS position/status encoders accept.
+    /// </summary>
+    public const int MaxBeaconCommentLength = 43;
+
+    /// <summary>
+    /// Longest accepted digipeater path, matching the AX.25 digipeater field limit.
+    /// </summary>
+    public const int MaxDigipeaterPathHops = 8;
+
+    /// <summary>
+    /// Longest accepted offline map file path. Long enough for any platform path,
+    /// short enough to reject a value that is clearly not a path.
+    /// </summary>
+    public const int MaxMbTilesFilePathLength = 260;
+
+    /// <summary>
+    /// Validates a beacon comment.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The value is longer than <see cref="MaxBeaconCommentLength"/>.
+    /// </exception>
+    public static string? BeaconComment(string? value)
+    {
+        if (value is not null && value.Length > MaxBeaconCommentLength)
+        {
+            throw new ArgumentException(
+                $"Beacon comment cannot exceed {MaxBeaconCommentLength} characters.",
+                nameof(value));
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// Validates a digipeater path and returns it unchanged.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// A hop is not a callsign-SSID or the path has too many hops.
+    /// </exception>
+    public static string? DigipeaterPath(string? value) => IsValidDigipeaterPath(value)
+            ? value
+            : throw new ArgumentException(
+                $"Digipeater path must be up to {MaxDigipeaterPathHops} comma-separated callsign-SSID hops.",
+                nameof(value));
+
+    /// <summary>
+    /// Whether a digipeater path is one the AX.25 field can carry.
+    /// An empty path is legal: it means no digipeaters.
+    /// </summary>
+    public static bool IsValidDigipeaterPath(string? value)
+    {
+        if (value is null || string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        string[] hops = value.Split(
+            ',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (hops.Length is 0 or > MaxDigipeaterPathHops)
+        {
+            return false;
+        }
+
+        foreach (string hop in hops)
+        {
+            // A trailing '*' marks a hop that has already been repeated.
+            string candidate = hop.EndsWith('*') ? hop[..^1] : hop;
+            if (!Models.Aprs.Callsign.TryParse(candidate, out _))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Normalizes and validates the offline map package path.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The value is longer than <see cref="MaxMbTilesFilePathLength"/> or contains a
+    /// character the file system cannot accept.
+    /// </exception>
+    public static string MbTilesFilePath(string? value)
+    {
+        string path = value ?? string.Empty;
+
+        if (path.Length > MaxMbTilesFilePathLength)
+        {
+            throw new ArgumentException(
+                $"The map file path cannot exceed {MaxMbTilesFilePathLength} characters.",
+                nameof(value));
+        }
+
+        foreach (char character in path)
+        {
+            if (char.IsControl(character) || Array.IndexOf(InvalidPathCharacters, character) >= 0)
+            {
+                throw new ArgumentException(
+                    "The map file path contains an invalid character.",
+                    nameof(value));
+            }
+        }
+
+        return path;
+    }
+
+    private static readonly char[] InvalidPathCharacters = Path.GetInvalidPathChars();
+
+    /// <summary>
+    /// Validates the packet display window preset.
+    /// </summary>
+    public static PacketDisplayTimeRange DisplayTimeRange(PacketDisplayTimeRange value) =>
+        EnsureDefined(value, "Display time range must be a known preset.");
+
+    /// <summary>
+    /// Validates the base map tile source.
+    /// </summary>
+    public static TileSourceType TileSource(TileSourceType value) =>
+        EnsureDefined(value, "Map tile source must be online OpenStreetMap or offline MBTiles.");
 
     /// <summary>
     /// Validates the custom display window in hours.

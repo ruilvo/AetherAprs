@@ -119,7 +119,7 @@ public sealed class PacketIngestPipelineTests
         await using PacketIngestPipeline pipeline = new(
             storage,
             NullLogger<PacketIngestPipeline>.Instance,
-            options: new PacketIngestOptions { QueueCapacity = 4 });
+            options: new PacketIngestOptions { QueueCapacity = 4 }).ConfigureAwait(false);
 
         pipeline.Accept(Guid.NewGuid(), CreatePacket());
 
@@ -159,7 +159,7 @@ public sealed class PacketIngestPipelineTests
                 Assert.Fail(because);
             }
 
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 
