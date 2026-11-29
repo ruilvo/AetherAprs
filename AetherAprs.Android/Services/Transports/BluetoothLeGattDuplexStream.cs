@@ -221,42 +221,28 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
             return 0;
         }
 
-        int written = 0;
-
-        while (written < buffer.Length)
+        byte next;
+        try
         {
-            byte next;
-            try
-            {
-                if (written == 0)
-                {
-                    next = await _rxChannel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-                }
-                else if (!_rxChannel.Reader.TryRead(out next))
-                {
-                    break;
-                }
-            }
-            catch (ChannelClosedException ex) when (ex.InnerException is not null)
-            {
-                throw ex.InnerException;
-            }
-            catch (ChannelClosedException)
-            {
-                break;
-            }
+            next = await _rxChannel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException ex) when (ex.InnerException is not null)
+        {
+            throw ex.InnerException;
+        }
+        catch (ChannelClosedException)
+        {
+            return 0;
+        }
 
+        buffer.Span[0] = next;
+        int written = 1;
+
+        // Everything already queued is handed over in one call, so a burst does not
+        // cost one channel wait per byte.
+        while (written < buffer.Length && _rxChannel.Reader.TryRead(out next))
+        {
             buffer.Span[written++] = next;
-
-            while (written < buffer.Length && _rxChannel.Reader.TryRead(out next))
-            {
-                buffer.Span[written++] = next;
-            }
-
-            if (written > 0)
-            {
-                break;
-            }
         }
 
         return written;
@@ -388,7 +374,6 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
     /// <returns>The payload size that was applied.</returns>
     internal int ApplyNegotiatedMtu(int mtu)
     {
-        int reported = mtu > GattPayloadSize.AttHeaderSize ? mtu : 0;
         int payloadSize = GattPayloadSize.FromMtu(mtu);
 
         lock (_sync)
@@ -396,9 +381,6 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
             _mtuReported = true;
         }
 
-        // Only a value the stack actually reported is passed on, so the negotiated
-        // detail distinguishes "peer said 23" from "nobody answered".
-        NegotiatedMtu = reported;
         Volatile.Write(ref _payloadSize, payloadSize);
         return payloadSize;
     }
@@ -419,13 +401,9 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
             _mtuReported = true;
         }
 
-        NegotiatedMtu = null;
         Volatile.Write(ref _payloadSize, GattPayloadSize.DefaultPayloadSize);
         return true;
     }
-
-    /// <summary>ATT MTU the stack reported, or null when none arrived.</summary>
-    internal int? NegotiatedMtu { get; private set; }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
@@ -438,25 +416,22 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
         // and must not release the gate or complete a later write.
         GattWriteCallback callback = _writeTracker.Complete();
         TaskCompletionSource<GattStatus>? writeTcs;
+        bool disposed;
         lock (_sync)
         {
             writeTcs = _writeCompletion;
             _writeCompletion = null;
+            disposed = _disposed;
         }
 
-        if (writeTcs is null)
+        if (writeTcs is not null)
         {
-            if (callback.ReleasesGate)
-            {
-                _writeGate.Release();
-            }
-
-            return;
+            writeTcs.TrySetResult(status);
         }
 
-        writeTcs.TrySetResult(status);
-
-        if (callback.ReleasesGate)
+        // A disposed stream owns no gate to release: the semaphore was disposed with
+        // it, and releasing it from the GATT thread would throw there.
+        if (callback.ReleasesGate && !disposed)
         {
             _writeGate.Release();
         }
@@ -480,11 +455,19 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
             return;
         }
 
-        _disposed = true;
+        lock (_sync)
+        {
+            _disposed = true;
+        }
 
         if (disposing)
         {
             _rxChannel.Writer.TryComplete();
+
+            // Any write still awaiting its acknowledgement is dropped here rather than
+            // left for a callback that can no longer release the gate: the stream is
+            // going away and nobody can wait on it again.
+            _writeTracker.Clear();
 
             lock (_sync)
             {
@@ -565,8 +548,7 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
                 case GattConnectionAction.Fail:
                     // Android can report an error status together with Connected
                     // (for example GATT_ERROR 133). Any non-success status must
-                    // fail the pending connect, otherwise it waits forever
-                    //.
+                    // fail the pending connect, otherwise it waits forever.
                     FailConnection(
                         gatt,
                         KissConnectionStage.ConnectingTransport,
@@ -696,17 +678,32 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
         /// Completes the connection with the default payload size when no
         /// <see cref="OnMtuChanged"/> callback arrives within the negotiation window.
         /// </summary>
+        /// <remarks>
+        /// Called without awaiting: the connect is waiting on <paramref name="readyTcs"/>
+        /// and this is only the deadline that keeps it from waiting forever. A throw
+        /// here would surface as an unobserved task exception, so it is contained.
+        /// </remarks>
         private static async Task CompleteReadyAfterMtuTimeoutAsync(
             BluetoothLeGattDuplexStream stream,
             TaskCompletionSource<BluetoothLeGattDuplexStream> readyTcs,
             GattNegotiationProgress progress)
         {
-            await Task.Delay(MtuNegotiationTimeout).ConfigureAwait(false);
-
-            if (stream.TryApplyFallbackMtu())
+            try
             {
-                progress.PayloadNegotiated(null, stream.PayloadSize);
-                readyTcs.TrySetResult(stream);
+                await Task.Delay(MtuNegotiationTimeout).ConfigureAwait(false);
+
+                if (stream.TryApplyFallbackMtu())
+                {
+                    progress.PayloadNegotiated(null, stream.PayloadSize);
+                    readyTcs.TrySetResult(stream);
+                }
+            }
+            catch (Exception exception)
+            {
+                // Nothing observes this task; report through the ready task so the
+                // connect fails instead of waiting for a callback that never comes.
+                progress.Failed(KissConnectionStage.NegotiatingPayload, exception);
+                readyTcs.TrySetException(exception);
             }
         }
 
@@ -794,7 +791,16 @@ internal sealed class BluetoothLeGattDuplexStream : Stream
             _progress.Failed(stage, exception);
             Interlocked.Exchange(ref _aborted, 1);
             _rxChannel.Writer.TryComplete(exception);
-            _readyTcs.TrySetException(exception);
+
+            // The failed report is the only record of what the attempt negotiated, so
+            // it travels on the exception instead of being left behind in the
+            // recorder the session has already dropped.
+            KissConnectionProgress failure = _progress.Latest
+                ?? KissConnectionProgress.Failed(
+                    KissTransportKind.BluetoothLe,
+                    stage,
+                    exception.Message);
+            _readyTcs.TrySetException(new KissConnectionException(failure, exception));
         }
 
         /// <summary>

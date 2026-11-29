@@ -53,11 +53,17 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
         KissConnectionContext context,
         CancellationToken cancellationToken = default)
     {
+        context.Report(Transport, KissConnectionStage.PreparingTransport);
+
         if (settings is not TcpKissTransportSettings tcpSettings)
         {
-            throw new ArgumentException(
-                $"Expected {nameof(TcpKissTransportSettings)}, got {settings?.GetType().Name ?? "null"}.",
-                nameof(settings));
+            string reason = $"Expected {nameof(TcpKissTransportSettings)}, got {settings?.GetType().Name ?? "null"}.";
+            context.Report(KissConnectionProgress.Failed(
+                Transport,
+                KissConnectionStage.PreparingTransport,
+                reason));
+
+            throw new ArgumentException(reason, nameof(settings));
         }
 
         context.Report(Transport, KissConnectionStage.ConnectingTransport);

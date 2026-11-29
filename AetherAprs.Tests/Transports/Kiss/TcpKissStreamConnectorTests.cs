@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -24,6 +25,56 @@ public sealed class TcpKissStreamConnectorTests
             () => connector.ConnectAsync(new BluetoothClassicKissTransportSettings(), TestContext.Current.CancellationToken));
 
         Assert.Equal("settings", exception.ParamName);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_WrongSettingsType_ReportsTheStageThatRejectedIt()
+    {
+        TcpKissStreamConnector connector = new();
+        RecordingObserver observer = new();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => connector.ConnectAsync(
+            new BluetoothClassicKissTransportSettings(),
+            new KissConnectionContext(observer, 1),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(2, observer.Reports.Count);
+        Assert.All(observer.Reports, report => Assert.Equal(KissConnectionStage.PreparingTransport, report.Stage));
+        Assert.True(observer.Latest?.IsFailure);
+        Assert.Equal(KissTransportKind.Tcp, observer.Latest?.Transport);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_ReportsPreparingThenConnectingThenReady()
+    {
+        using System.Net.Sockets.TcpListener listener = new(
+            System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+
+        try
+        {
+            ValueTask<System.Net.Sockets.TcpClient> serverTask = listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken);
+            TcpKissStreamConnector connector = new();
+            RecordingObserver observer = new();
+
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            await using Stream stream = await connector.ConnectAsync(
+                new TcpKissTransportSettings { Host = "127.0.0.1", Port = port },
+                new KissConnectionContext(observer, 2),
+                TestContext.Current.CancellationToken);
+
+            using System.Net.Sockets.TcpClient server = await serverTask.AsTask().WaitAsync(
+                TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            Assert.Equal(
+                new[] { KissConnectionStage.PreparingTransport, KissConnectionStage.ConnectingTransport, KissConnectionStage.Ready },
+                observer.Stages);
+            Assert.All(observer.Reports, report => Assert.Equal(2, report.Attempt));
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 
     [Fact]
@@ -90,5 +141,28 @@ public sealed class TcpKissStreamConnectorTests
             connector.ConnectAsync(
                 new TcpKissTransportSettings { Host = "127.0.0.1", Port = 1 },
                 TestContext.Current.CancellationToken));
+    }
+
+    private sealed class RecordingObserver : IKissConnectionObserver
+    {
+        public List<KissConnectionProgress> Reports { get; } = [];
+
+        public KissConnectionProgress? Latest => Reports.Count > 0 ? Reports[^1] : null;
+
+        public IReadOnlyList<KissConnectionStage> Stages
+        {
+            get
+            {
+                List<KissConnectionStage> stages = [];
+                foreach (KissConnectionProgress report in Reports)
+                {
+                    stages.Add(report.Stage);
+                }
+
+                return stages;
+            }
+        }
+
+        public void Report(KissConnectionProgress progress) => Reports.Add(progress);
     }
 }

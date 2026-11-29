@@ -7,12 +7,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Services.Platform;
+
 using Android;
 using Android.Bluetooth;
 using Android.Content;
 using Android.Content.PM;
 
-using AndroidX.Core.App;
 using AndroidX.Core.Content;
 
 namespace AetherAprs.Android.Services.Bluetooth;
@@ -20,16 +21,23 @@ namespace AetherAprs.Android.Services.Bluetooth;
 /// <summary>
 /// Shared runtime permission helper for Bluetooth Scan/Connect on API 31+.
 /// </summary>
+/// <remarks>
+/// The request itself goes through the activity's permission queue — the same path
+/// every other permission uses — so concurrent port starts cannot lose a prompt,
+/// an unanswered dialog is bounded by that queue's timeout, and "abandoned" stays
+/// distinct from "denied". This helper only decides whether a request is needed and
+/// translates the outcome into the exception a connector reports.
+/// </remarks>
 internal static class BluetoothPermissionHelper
 {
-    private const int BluetoothPermissionRequestCode = 1100;
-
+    /// <summary>The permissions every Bluetooth operation needs on API 31+.</summary>
     private static readonly string[] RequiredPermissions =
     [
         Manifest.Permission.BluetoothScan,
         Manifest.Permission.BluetoothConnect
     ];
 
+    /// <summary>Whether both Bluetooth permissions are currently granted.</summary>
     public static bool HasBluetoothPermissions()
     {
         Context context = global::Android.App.Application.Context;
@@ -37,6 +45,15 @@ internal static class BluetoothPermissionHelper
             ContextCompat.CheckSelfPermission(context, permission) == Permission.Granted);
     }
 
+    /// <summary>
+    /// Ensures both Bluetooth permissions are granted, prompting through the
+    /// activity's permission queue when they are not.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was cancelled while the prompt was open.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">The operator did not grant permission.</exception>
+    /// <exception cref="TimeoutException">No answer arrived for the prompt.</exception>
     public static async Task EnsurePermissionAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -49,33 +66,22 @@ internal static class BluetoothPermissionHelper
         MainActivity activity = MainActivity.Instance
             ?? throw new InvalidOperationException("MainActivity is not available to request Bluetooth permissions.");
 
-        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The activity owns the request id and settles exactly one prompt with it, so
+        // a second request while a dialog is open queues behind this one instead of
+        // being dropped by the platform.
+        PermissionPromptResult result = await activity
+            .RequestBluetoothPermissionAsync()
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
+        switch (result)
         {
-            if (requestCode != BluetoothPermissionRequestCode)
-            {
+            case PermissionPromptResult.Granted:
                 return;
-            }
-
-            MainActivity.OnPermissionResult -= OnPermissionResultHandler;
-            bool granted = grantResults.Length > 0 && grantResults.All(result => result == Permission.Granted);
-            tcs.TrySetResult(granted);
-        }
-
-        await using CancellationTokenRegistration registration = cancellationToken.Register(() =>
-        {
-            MainActivity.OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetCanceled(cancellationToken);
-        });
-
-        MainActivity.OnPermissionResult += OnPermissionResultHandler;
-        ActivityCompat.RequestPermissions(activity, RequiredPermissions, BluetoothPermissionRequestCode);
-
-        bool granted = await tcs.Task.ConfigureAwait(false);
-        if (!granted)
-        {
-            throw new UnauthorizedAccessException("Bluetooth permissions were not granted.");
+            case PermissionPromptResult.Abandoned:
+                throw new TimeoutException("The Bluetooth permission prompt was not answered.");
+            default:
+                throw new UnauthorizedAccessException("Bluetooth permissions were not granted.");
         }
     }
 

@@ -51,78 +51,41 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
 
         if (settings is not BluetoothClassicKissTransportSettings classicSettings)
         {
-            throw new ArgumentException(
-                $"Expected {nameof(BluetoothClassicKissTransportSettings)}, got {settings.GetType().Name}.",
-                nameof(settings));
-        }
-
-        context.Report(Transport, KissConnectionStage.PreparingTransport);
-
-        if (string.IsNullOrWhiteSpace(classicSettings.DeviceAddress))
-        {
+            string reason = $"Expected {nameof(BluetoothClassicKissTransportSettings)}, got {settings.GetType().Name}.";
             context.Report(KissConnectionProgress.Failed(
                 Transport,
                 KissConnectionStage.PreparingTransport,
-                "Bluetooth Classic device address is required."));
+                reason));
 
-            throw new ArgumentException("Bluetooth Classic device address is required.", nameof(settings));
+            throw new ArgumentException(reason, nameof(settings));
         }
 
-        // Validate before requesting permissions or touching the adapter:
-        // GetRemoteDevice throws IllegalArgumentException on a malformed address.
-        string deviceAddress = BluetoothDeviceAddress.Normalize(
-            classicSettings.DeviceAddress,
-            nameof(settings));
+        // Address validation, the permission prompt and device resolution are the
+        // same for every Bluetooth transport, so the shared preamble runs them and
+        // reports the stage that fails.
+        BluetoothKissPrepared<BluetoothAdapter, BluetoothDevice> prepared =
+            await BluetoothKissPreamble.PrepareAsync(
+                new BluetoothKissTarget(
+                    Transport,
+                    "Bluetooth Classic",
+                    classicSettings.DeviceAddress,
+                    nameof(settings)),
+                context,
+                BluetoothPermissionHelper.EnsurePermissionAsync,
+                BluetoothPermissionHelper.GetAdapterOrThrow,
+                static adapter => adapter.IsEnabled,
+                static (adapter, address) => adapter.GetRemoteDevice(address),
+                cancellationToken).ConfigureAwait(false);
 
-        context.Report(Transport, KissConnectionStage.RequestingPermission);
+        BluetoothAdapter adapter = prepared.Adapter;
+        BluetoothDevice device = prepared.Device;
 
+        BluetoothSocket? socket = null;
         try
         {
-            await BluetoothPermissionHelper.EnsurePermissionAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            context.Report(KissConnectionProgress.Cancelled(Transport, KissConnectionStage.RequestingPermission));
-            throw;
-        }
-        catch (Exception ex)
-        {
-            context.Report(KissConnectionProgress.Failed(
-                Transport,
-                KissConnectionStage.RequestingPermission,
-                ex.Message));
-            throw;
-        }
+            socket = device.CreateRfcommSocketToServiceRecord(SppUuid)
+                ?? throw new InvalidOperationException("Failed to create RFCOMM socket for SPP.");
 
-        context.Report(Transport, KissConnectionStage.ResolvingDevice);
-
-        BluetoothDevice device;
-        BluetoothAdapter adapter;
-        try
-        {
-            adapter = BluetoothPermissionHelper.GetAdapterOrThrow();
-
-            if (!adapter.IsEnabled)
-            {
-                throw new InvalidOperationException("Bluetooth is disabled.");
-            }
-
-            device = adapter.GetRemoteDevice(deviceAddress)
-                ?? throw new InvalidOperationException($"Bluetooth device '{deviceAddress}' was not found.");
-        }
-        catch (Exception ex)
-        {
-            context.Report(KissConnectionProgress.Failed(
-                Transport,
-                KissConnectionStage.ResolvingDevice,
-                ex.Message));
-            throw;
-        }
-
-        BluetoothSocket socket = device.CreateRfcommSocketToServiceRecord(SppUuid)
-            ?? throw new InvalidOperationException("Failed to create RFCOMM socket for SPP.");
-        try
-        {
             // Cancel discovery to improve connection reliability.
             if (adapter.IsDiscovering)
             {
@@ -147,7 +110,8 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
 
             if (!socket.IsConnected)
             {
-                throw new IOException($"Failed to connect to Bluetooth Classic device '{deviceAddress}'.");
+                throw new IOException(
+                    $"Failed to connect to Bluetooth Classic device '{classicSettings.DeviceAddress}'.");
             }
 
             context.Report(KissConnectionProgress.Ready(
@@ -161,8 +125,7 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
             // The wait was bounded or cancelled while Connect() may still be
             // blocked; closing the socket releases the native handle and lets
             // the platform call fail instead of leaking a connection attempt.
-            CloseSocket(socket);
-            socket.Dispose();
+            CloseAndDispose(socket);
             context.Report(KissConnectionProgress.Cancelled(
                 Transport,
                 KissConnectionStage.ConnectingTransport,
@@ -171,8 +134,7 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
         }
         catch (Exception ex)
         {
-            CloseSocket(socket);
-            socket.Dispose();
+            CloseAndDispose(socket);
             context.Report(KissConnectionProgress.Failed(
                 Transport,
                 KissConnectionStage.ConnectingTransport,
@@ -181,6 +143,25 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
                 SppLinkState = KissSppLinkState.Connecting
             });
             throw;
+        }
+    }
+
+    private static void CloseAndDispose(BluetoothSocket? socket)
+    {
+        if (socket is null)
+        {
+            return;
+        }
+
+        CloseSocket(socket);
+
+        try
+        {
+            socket.Dispose();
+        }
+        catch
+        {
+            // Ignore dispose failures while propagating the connect failure.
         }
     }
 

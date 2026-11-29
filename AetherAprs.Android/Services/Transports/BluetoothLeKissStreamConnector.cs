@@ -40,79 +40,38 @@ public sealed class BluetoothLeKissStreamConnector : IKissStreamConnector
 
         if (settings is not BluetoothLeKissTransportSettings leSettings)
         {
-            throw new ArgumentException(
-                $"Expected {nameof(BluetoothLeKissTransportSettings)}, got {settings.GetType().Name}.",
-                nameof(settings));
-        }
-
-        context.Report(Transport, KissConnectionStage.PreparingTransport);
-
-        if (string.IsNullOrWhiteSpace(leSettings.DeviceAddress))
-        {
+            string reason = $"Expected {nameof(BluetoothLeKissTransportSettings)}, got {settings.GetType().Name}.";
             context.Report(KissConnectionProgress.Failed(
                 Transport,
                 KissConnectionStage.PreparingTransport,
-                "Bluetooth LE device address is required."));
+                reason));
 
-            throw new ArgumentException("Bluetooth LE device address is required.", nameof(settings));
+            throw new ArgumentException(reason, nameof(settings));
         }
 
-        // GetRemoteDevice throws IllegalArgumentException on a malformed address,
-        // so reject it before requesting permissions or touching the adapter.
-        string deviceAddress = BluetoothDeviceAddress.Normalize(
-            leSettings.DeviceAddress,
-            nameof(settings));
-
-        context.Report(Transport, KissConnectionStage.RequestingPermission);
-
-        try
-        {
-            await BluetoothPermissionHelper.EnsurePermissionAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            context.Report(KissConnectionProgress.Cancelled(Transport, KissConnectionStage.RequestingPermission));
-            throw;
-        }
-        catch (Exception ex)
-        {
-            context.Report(KissConnectionProgress.Failed(
-                Transport,
-                KissConnectionStage.RequestingPermission,
-                ex.Message));
-            throw;
-        }
-
-        context.Report(Transport, KissConnectionStage.ResolvingDevice);
-
-        BluetoothDevice device;
-        try
-        {
-            BluetoothAdapter adapter = BluetoothPermissionHelper.GetAdapterOrThrow();
-
-            if (!adapter.IsEnabled)
-            {
-                throw new InvalidOperationException("Bluetooth is disabled.");
-            }
-
-            device = adapter.GetRemoteDevice(deviceAddress)
-                ?? throw new InvalidOperationException($"Bluetooth LE device '{deviceAddress}' was not found.");
-        }
-        catch (Exception ex)
-        {
-            context.Report(KissConnectionProgress.Failed(
-                Transport,
-                KissConnectionStage.ResolvingDevice,
-                ex.Message));
-            throw;
-        }
+        // Address validation, the permission prompt and device resolution are the
+        // same for every Bluetooth transport, so the shared preamble runs them and
+        // reports the stage that fails.
+        BluetoothKissPrepared<BluetoothAdapter, BluetoothDevice> prepared =
+            await BluetoothKissPreamble.PrepareAsync(
+                new BluetoothKissTarget(
+                    Transport,
+                    "Bluetooth LE",
+                    leSettings.DeviceAddress,
+                    nameof(settings)),
+                context,
+                BluetoothPermissionHelper.EnsurePermissionAsync,
+                BluetoothPermissionHelper.GetAdapterOrThrow,
+                static adapter => adapter.IsEnabled,
+                static (adapter, address) => adapter.GetRemoteDevice(address),
+                cancellationToken).ConfigureAwait(false);
 
         context.Report(Transport, KissConnectionStage.ConnectingTransport);
 
         try
         {
             return await BluetoothLeGattDuplexStream.ConnectAsync(
-                device,
+                prepared.Device,
                 leSettings.ServiceUuid,
                 leSettings.RxCharacteristicUuid,
                 leSettings.TxCharacteristicUuid,
@@ -125,7 +84,9 @@ public sealed class BluetoothLeKissStreamConnector : IKissStreamConnector
         }
         catch (KissConnectionException)
         {
-            // The stream already reported the precise GATT stage it stopped at.
+            // The stream reported the precise GATT stage it stopped at and carries it
+            // on the exception, so the session records that stage rather than a
+            // generic connect failure.
             throw;
         }
         catch (Exception ex)

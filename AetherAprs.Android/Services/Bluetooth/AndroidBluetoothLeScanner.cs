@@ -16,6 +16,9 @@ using Android.Runtime;
 
 using Java.Util;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace AetherAprs.Android.Services.Bluetooth;
 
 /// <summary>
@@ -23,6 +26,21 @@ namespace AetherAprs.Android.Services.Bluetooth;
 /// </summary>
 public sealed class AndroidBluetoothLeScanner : IBluetoothLeScanner
 {
+    private readonly ILogger<AndroidBluetoothLeScanner> _logger;
+
+    /// <summary>Creates a scanner that discards its diagnostics.</summary>
+    public AndroidBluetoothLeScanner()
+        : this(NullLogger<AndroidBluetoothLeScanner>.Instance)
+    {
+    }
+
+    /// <summary>Creates a scanner that reports what a scan dropped and filtered.</summary>
+    /// <param name="logger">Receives the per-scan summary.</param>
+    public AndroidBluetoothLeScanner(ILogger<AndroidBluetoothLeScanner> logger)
+    {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
     public bool IsSupported => true;
 
     public Task EnsurePermissionAsync(CancellationToken cancellationToken = default) =>
@@ -76,6 +94,14 @@ public sealed class AndroidBluetoothLeScanner : IBluetoothLeScanner
 
             callback.Dispose();
             buffer.Complete();
+
+            // The buffer exists to explain a picker that shows fewer devices than are
+            // broadcasting: a full buffer and a service filter both hide entries, and
+            // without this line neither reason is visible anywhere.
+            _logger.LogInformation(
+                "Bluetooth LE scan ended with {Dropped} advertisements dropped and {Filtered} filtered out of the supported services.",
+                buffer.DroppedCount,
+                buffer.RejectedCount);
         }
     }
 
