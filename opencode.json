@@ -26,13 +26,14 @@
         "geo": {
             "repository": "sibartlett/Geo",
             "branch": "master"
+        },
+        "stateless": {
+          "repository": "hablapps/stateless",
+          "branch": "master"
+        },
+        "xaml-behaviors": {
+          "repository": "wieslawsoltes/Xaml.Behaviors",
+          "branch": "master"
         }
-    },
-    "lsp": true,
-    "permission": {
-        "lsp": "allow"
-    },
-    "instructions": [
-        "AGENTS.md"
-    ]
+      }
 }
