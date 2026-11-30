@@ -473,8 +473,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
         MapViewModel mapViewModel = new(userLocationLayer);
 
-        IPacketDetailsViewModelFactory packetDetailsFactory = Substitute.For<IPacketDetailsViewModelFactory>();
-        IObjectDetailsViewModelFactory objectDetailsFactory = Substitute.For<IObjectDetailsViewModelFactory>();
         INavigationService navigationService = Substitute.For<INavigationService>();
 
         locationCoordinator ??= new LocationCoordinator(
@@ -490,8 +488,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
             mapTileSource,
             portService,
             mapViewModel,
-            packetDetailsFactory,
-            objectDetailsFactory,
             navigationService,
             SynchronousUiDispatcher.Instance,
             permissionAttention ?? new PermissionAttentionService(),

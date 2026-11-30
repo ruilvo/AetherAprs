@@ -289,13 +289,8 @@ public static class ServiceProviderFactory
 
         // Register factories
         services.AddSingleton<IPacketFactory, PacketFactory>();
-        services.AddSingleton<IAddEditPortViewModelFactory, AddEditPortViewModelFactory>();
-        services.AddSingleton<IPacketDetailsViewModelFactory, PacketDetailsViewModelFactory>();
-        services.AddSingleton<IObjectDetailsViewModelFactory, ObjectDetailsViewModelFactory>();
-        services.AddSingleton<IConversationViewModelFactory, ConversationViewModelFactory>();
         services.AddSingleton<IMessageTemplateDialogViewModelFactory, MessageTemplateDialogViewModelFactory>();
         services.AddSingleton<IMessageTemplateEditViewModelFactory, MessageTemplateEditViewModelFactory>();
-        services.AddSingleton<IObjectEditorViewModelFactory, ObjectEditorViewModelFactory>();
 
         // Register ViewModels
         services.AddSingleton<MainViewModel>(); // Application-wide navigation state

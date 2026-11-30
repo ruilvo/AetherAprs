@@ -21,8 +21,6 @@ public partial class MessagesViewModel : ViewModelBase, IDisposable
 {
     private readonly IMessageService _messageService;
     private readonly INavigationService _navigationService;
-    private readonly IConversationViewModelFactory _conversationFactory;
-    private readonly BulletinsViewModel _bulletinsViewModel;
 
     [ObservableProperty]
     public partial string Title { get; set; } = Localization.Strings.Get("Messages");
@@ -33,14 +31,10 @@ public partial class MessagesViewModel : ViewModelBase, IDisposable
 
     public MessagesViewModel(
         IMessageService messageService,
-        INavigationService navigationService,
-        IConversationViewModelFactory conversationFactory,
-        BulletinsViewModel bulletinsViewModel)
+        INavigationService navigationService)
     {
         _messageService = messageService;
         _navigationService = navigationService;
-        _conversationFactory = conversationFactory;
-        _bulletinsViewModel = bulletinsViewModel;
         Conversations.CollectionChanged += OnConversationsChanged;
         _messageService.ConversationsChanged += OnServiceConversationsChanged;
         SyncConversations();
@@ -90,11 +84,7 @@ public partial class MessagesViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void NewMessage()
-    {
-        ConversationViewModel vm = _conversationFactory.CreateNew();
-        _navigationService.NavigateTo(vm);
-    }
+    private void NewMessage() => _navigationService.NavigateTo<ConversationViewModel>(vm => vm.InitializeNew());
 
     [RelayCommand]
     private void OpenConversation(ConversationThread? thread)
@@ -104,10 +94,9 @@ public partial class MessagesViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ConversationViewModel vm = _conversationFactory.Create(thread.Peer);
-        _navigationService.NavigateTo(vm);
+        _navigationService.NavigateTo<ConversationViewModel>(vm => vm.Initialize(thread.Peer));
     }
 
     [RelayCommand]
-    private void OpenBulletins() => _navigationService.NavigateTo(_bulletinsViewModel);
+    private void OpenBulletins() => _navigationService.NavigateTo<BulletinsViewModel>();
 }

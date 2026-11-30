@@ -151,9 +151,6 @@ public sealed class MainViewModelTests
         services.AddSingleton(Substitute.For<IMessageTemplateService>());
         services.AddSingleton(Substitute.For<IMessageTemplateDialogViewModelFactory>());
         services.AddTransient<ConversationViewModel>();
-        services.AddSingleton<IConversationViewModelFactory, ConversationViewModelFactory>();
-        ServiceProvider provider = services.BuildServiceProvider();
-        IConversationViewModelFactory conversationFactory = provider.GetRequiredService<IConversationViewModelFactory>();
         _ = Substitute.For<IDbContextFactory<AppDbContext>>();
         TestSymbolBitmapProvider symbolProvider = new();
         packetQuery ??= Substitute.For<IPacketQueryService>();
@@ -167,8 +164,6 @@ public sealed class MainViewModelTests
 
         MapViewModel mapViewModel = new(userLocationLayer);
 
-        IPacketDetailsViewModelFactory packetDetailsFactory = Substitute.For<IPacketDetailsViewModelFactory>();
-        IObjectDetailsViewModelFactory objectDetailsFactory = Substitute.For<IObjectDetailsViewModelFactory>();
         INavigationService navigationService = Substitute.For<INavigationService>();
 
         IMapTileSourceService mapTileSource = Substitute.For<IMapTileSourceService>();
@@ -182,17 +177,12 @@ public sealed class MainViewModelTests
             mapTileSource,
             portService,
             mapViewModel,
-            packetDetailsFactory,
-            objectDetailsFactory,
             navigationService,
             SynchronousUiDispatcher.Instance,
             new PermissionAttentionService(),
             Substitute.For<IPermissionService>(),
             NullLogger<HomeViewModel>.Instance);
-        MessagesViewModel messages = new(messageService, navigation, conversationFactory,
-            new BulletinsViewModel(
-                Substitute.For<IBulletinService>(),
-                navigation));
+        MessagesViewModel messages = new(messageService, navigation);
 
         IPacketViewFilterService filterService = Substitute.For<IPacketViewFilterService>();
         filterService.GetCutoffTime().Returns((DateTimeOffset?)null);
@@ -201,26 +191,13 @@ public sealed class MainViewModelTests
             packetQuery,
             packetStorage,
             navigation,
-            packetDetailsFactory,
-            objectDetailsFactory,
             configuration,
             filterService,
             SynchronousUiDispatcher.Instance,
-            NullLogger<PacketsViewModel>.Instance,
-            new ObjectsViewModel(
-                Substitute.For<IObjectService>(),
-                navigation,
-                Substitute.For<IObjectEditorViewModelFactory>(),
-                Substitute.For<IConfirmationDialogService>()));
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
-        PortsViewModel ports = new(portService, configuration, navigation, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+            NullLogger<PacketsViewModel>.Instance);
+        PortsViewModel ports = new(portService, configuration, navigation, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         AprsSymbolPickerViewModel symbolPicker = new(symbolProvider);
-        SettingsViewModel settings = new(
-            configuration, navigation, symbolPicker, new MessageTemplatesViewModel(
-                Substitute.For<IMessageTemplateService>(),
-                Substitute.For<IConfirmationDialogService>(),
-                navigation,
-                Substitute.For<IMessageTemplateEditViewModelFactory>()));
+        SettingsViewModel settings = new(configuration, navigation, symbolPicker);
 
         return new MainViewModel(
             navigation,
@@ -248,6 +225,11 @@ public sealed class MainViewModelTests
 
         public void NavigateToType(Type viewModelType) => LastNavigatedType = viewModelType;
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => LastNavigatedType = typeof(TViewModel);
+
+        public void NavigateTo<TViewModel>(Action<TViewModel> initialize) where TViewModel : ViewModelBase
+        {
+            ArgumentNullException.ThrowIfNull(initialize);
+        }
 
         public void NavigateTo(ViewModelBase viewModel)
         {

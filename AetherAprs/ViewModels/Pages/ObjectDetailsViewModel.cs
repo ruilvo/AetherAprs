@@ -111,7 +111,7 @@ public partial class ObjectDetailsViewModel(
         try
         {
             IReadOnlyList<PacketRecord> reports = await _packetQueryService
-                .GetPacketsByObjectNamePageAsync(Name, _pageCursor, PageSize).ConfigureAwait(false);
+                .GetPacketsByObjectNamePageAsync(Name, _pageCursor, PageSize).ConfigureAwait(true);
 
             // The current state belongs to the newest report, which is only in the
             // first page; later pages append history and never rewrite the header.

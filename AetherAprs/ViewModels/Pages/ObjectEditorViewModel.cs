@@ -138,7 +138,7 @@ public partial class ObjectEditorViewModel(
         {
             if (KillObject)
             {
-                await _objectService.KillAsync(name).ConfigureAwait(false);
+                await _objectService.KillAsync(name).ConfigureAwait(true);
             }
             else
             {
@@ -159,7 +159,7 @@ public partial class ObjectEditorViewModel(
                     new Coordinate(latitude, longitude),
                     SymbolPicker.TableCharacter[0].ToSymbolTable(),
                     SymbolPicker.CodeCharacter[0].ToSymbolCode(),
-                    Comment).ConfigureAwait(false);
+                    Comment).ConfigureAwait(true);
             }
 
             _navigationService.GoBack();

@@ -38,9 +38,7 @@ public class PacketsViewModelTests : TestFixtureBase
 {
     private readonly IPacketQueryService _packetQueryService;
     private readonly IPacketStorageService _packetStorageService;
-    private readonly INavigationService _navigationService;
-    private readonly IPacketDetailsViewModelFactory _packetDetailsFactory;
-    private readonly IObjectDetailsViewModelFactory _objectDetailsFactory;
+    private readonly RecordingNavigationService _navigationService;
     private readonly IConfigurationService _configurationService;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly ILogger<PacketsViewModel> _logger;
@@ -51,9 +49,7 @@ public class PacketsViewModelTests : TestFixtureBase
     {
         _packetQueryService = Substitute.For<IPacketQueryService>();
         _packetStorageService = Substitute.For<IPacketStorageService>();
-        _navigationService = Substitute.For<INavigationService>();
-        _packetDetailsFactory = Substitute.For<IPacketDetailsViewModelFactory>();
-        _objectDetailsFactory = Substitute.For<IObjectDetailsViewModelFactory>();
+        _navigationService = new RecordingNavigationService();
         _configurationService = Substitute.For<IConfigurationService>();
         _uiDispatcher = new SynchronousUiDispatcher();
         _logger = Substitute.For<ILogger<PacketsViewModel>>();
@@ -557,19 +553,12 @@ public class PacketsViewModelTests : TestFixtureBase
             IsObject = true
         };
 
-        ObjectDetailsViewModel objectDetailsVm = Substitute.For<ObjectDetailsViewModel>(
-            _packetQueryService,
-            Substitute.For<ILogger<ObjectDetailsViewModel>>());
-
-        _objectDetailsFactory.Create("CMA1").Returns(objectDetailsVm);
-
         // Act
         viewModel.OpenPacketDetailsCommand.Execute(summary);
 
-        // Assert
-        _objectDetailsFactory.Received(1).Create("CMA1");
-        _navigationService.Received(1).NavigateTo(objectDetailsVm);
-        _packetDetailsFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        // Assert: the page names the destination; the navigation service owns building
+        // and initialising it.
+        Assert.Equal(typeof(ObjectDetailsViewModel), _navigationService.LastDestination);
 
         viewModel.Dispose();
     }
@@ -718,24 +707,11 @@ public class PacketsViewModelTests : TestFixtureBase
             Preview = "Test preview"
         };
 
-        PacketDetailsViewModel detailsVm = Substitute.For<PacketDetailsViewModel>(
-            _packetQueryService,
-            _navigationService,
-            Substitute.For<IConversationViewModelFactory>(),
-            Substitute.For<ILocationCoordinator>(),
-            Substitute.For<ICompassService>(),
-            Substitute.For<IPortService>(),
-            SynchronousUiDispatcher.Instance,
-            Substitute.For<ILogger<PacketDetailsViewModel>>());
-
-        _packetDetailsFactory.Create("N0CALL-1").Returns(detailsVm);
-
         // Act
         viewModel.OpenPacketDetailsCommand.Execute(summary);
 
         // Assert
-        _packetDetailsFactory.Received(1).Create("N0CALL-1");
-        _navigationService.Received(1).NavigateTo(detailsVm);
+        Assert.Equal(typeof(PacketDetailsViewModel), _navigationService.LastDestination);
 
         viewModel.Dispose();
     }
@@ -750,8 +726,7 @@ public class PacketsViewModelTests : TestFixtureBase
         viewModel.OpenPacketDetailsCommand.Execute(null);
 
         // Assert
-        _packetDetailsFactory.DidNotReceiveWithAnyArgs().Create(default!);
-        _navigationService.DidNotReceiveWithAnyArgs().NavigateTo(default!);
+        Assert.Empty(_navigationService.Navigations);
 
         viewModel.Dispose();
     }
@@ -843,12 +818,6 @@ public class PacketsViewModelTests : TestFixtureBase
 
     private async Task<PacketsViewModel> CreateViewModelAsync()
     {
-        ObjectsViewModel objectsViewModel = new(
-            Substitute.For<IObjectService>(),
-            _navigationService,
-            Substitute.For<IObjectEditorViewModelFactory>(),
-            Substitute.For<IConfirmationDialogService>());
-
         // The real filter service: what the page reads (the display cutoff and the
         // filter text) is exactly what the map reads, so a test that narrows the page
         // must be able to narrow the map through the same object.
@@ -860,13 +829,10 @@ public class PacketsViewModelTests : TestFixtureBase
             _packetQueryService,
             _packetStorageService,
             _navigationService,
-            _packetDetailsFactory,
-            _objectDetailsFactory,
             _configurationService,
             _filterService,
             _uiDispatcher,
-            _logger,
-            objectsViewModel);
+            _logger);
 
         await viewModel.LoadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
 

@@ -182,7 +182,7 @@ public partial class DownloadOfflineMapViewModel(
             });
 
             await _downloader.DownloadRegionAsync(region, outputPath, progress, _downloadCts.Token)
-                .ConfigureAwait(false);
+                .ConfigureAwait(true);
 
             await _configurationService.UpdateAsync(settings => settings with
             {
@@ -191,7 +191,7 @@ public partial class DownloadOfflineMapViewModel(
                     TileSource = Configuration.TileSourceType.MbTilesOffline,
                     MbTilesFilePath = outputPath,
                 },
-            }).ConfigureAwait(false);
+            }).ConfigureAwait(true);
 
             ProgressPercent = 100;
             StatusMessage = Strings.Format("OfflineMapDownloadComplete", outputPath);

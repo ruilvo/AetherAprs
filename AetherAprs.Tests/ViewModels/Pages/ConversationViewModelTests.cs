@@ -12,6 +12,7 @@ using AetherAprs.Factories.ViewModels;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Messaging;
 using AetherAprs.Services.Messaging;
+using AetherAprs.Tests.Helpers;
 using AetherAprs.ViewModels;
 using AetherAprs.ViewModels.Components;
 using AetherAprs.ViewModels.Pages;
@@ -81,6 +82,46 @@ public sealed class ConversationViewModelTests : TestFixtureBase
 
         Assert.NotNull(vm.ErrorMessage);
         Assert.Contains("valid destination", vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SendCommand_WhenTheMessageServiceCompletesOnAPoolThread_StaysOnTheCallingThread()
+    {
+        // The send writes the bound state of the page (title, destination, composer) and
+        // then tells the button its command can run again. Avalonia's Button reads the
+        // command whenever that notification arrives and refuses to do so from any other
+        // thread, so a continuation on the pool aborted the app after the message had
+        // already been queued for transmission.
+        using UiThreadPump pump = UiThreadPump.Install();
+        int callingThreadId = pump.ThreadId;
+
+        IMessageService messageService = Substitute.For<IMessageService>();
+        ConversationThread thread = new(new AprsAddress("CT2IWW", 5));
+        messageService.GetOrCreateConversation(Arg.Any<AprsAddress>()).Returns(thread);
+        messageService
+            .SendAsync(Arg.Any<AprsAddress>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.Run(() => { }));
+
+        ConversationViewModel viewModel = CreateViewModel(messageService);
+        viewModel.InitializeNew();
+        viewModel.DestinationAddress = "CT2IWW-5";
+        viewModel.MessageText = "Teste";
+
+        List<int> notifiedThreads = [];
+        viewModel.SendCommand.CanExecuteChanged += (_, _) =>
+            notifiedThreads.Add(Environment.CurrentManagedThreadId);
+        viewModel.PropertyChanged += (_, _) =>
+            notifiedThreads.Add(Environment.CurrentManagedThreadId);
+
+        Task sendTask = viewModel.SendCommand.ExecuteAsync(null);
+        pump.Drain(sendTask);
+        await sendTask;
+
+        Assert.NotEmpty(notifiedThreads);
+        Assert.All(notifiedThreads, threadId => Assert.Equal(callingThreadId, threadId));
+        Assert.False(viewModel.IsSending);
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Equal(string.Empty, viewModel.MessageText);
     }
 
     [Fact]

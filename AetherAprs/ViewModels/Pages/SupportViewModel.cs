@@ -151,7 +151,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
             return;
         }
 
-        await _storageHealthMonitor.RefreshAsync(CancellationToken.None).ConfigureAwait(false);
+        await _storageHealthMonitor.RefreshAsync(CancellationToken.None).ConfigureAwait(true);
     }
 
     private bool CanClear() => !IsBusy;
@@ -210,7 +210,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
 
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Strings.Get("SupportClearConfirmationTitle"),
-            Strings.Get(confirmationMessageKey)).ConfigureAwait(false);
+            Strings.Get(confirmationMessageKey)).ConfigureAwait(true);
 
         if (!confirmed || IsBusy)
         {
@@ -221,7 +221,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
 
         try
         {
-            LocalDataClearResult result = await clear(CancellationToken.None).ConfigureAwait(false);
+            LocalDataClearResult result = await clear(CancellationToken.None).ConfigureAwait(true);
             string message = Strings.Format(feedbackKey, result.RemovedRows);
             setStatus(message);
             _transientFeedbackService.Show(message);

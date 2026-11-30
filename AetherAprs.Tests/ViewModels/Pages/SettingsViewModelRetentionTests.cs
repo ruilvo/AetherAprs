@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -138,12 +139,7 @@ public sealed class SettingsViewModelRetentionTests
         return new SettingsViewModel(
             configuration,
             navigation,
-            new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            new MessageTemplatesViewModel(
-                Substitute.For<IMessageTemplateService>(),
-                Substitute.For<IConfirmationDialogService>(),
-                navigation,
-                Substitute.For<IMessageTemplateEditViewModelFactory>()));
+            new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
     }
 
     private sealed class TestSymbolBitmapProvider : IAprsSymbolBitmapProvider
@@ -189,8 +185,15 @@ public sealed class SettingsViewModelRetentionTests
 
         public bool CanGoBack => false;
         public void NavigateToType(Type viewModelType) { }
-        public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase { }
-        public void NavigateTo(ViewModelBase viewModel) { }
+        public List<Type> Navigations { get; } = [];
+
+        public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => Navigations.Add(typeof(TViewModel));
+
+        public void NavigateTo<TViewModel>(Action<TViewModel> initialize) where TViewModel : ViewModelBase
+        {
+            ArgumentNullException.ThrowIfNull(initialize);
+            Navigations.Add(typeof(TViewModel));
+        }
         public void GoBack() { }
     }
 }

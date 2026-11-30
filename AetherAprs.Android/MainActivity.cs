@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Android.Services.Platform;
-using AetherAprs.Factories.ViewModels;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Lifecycle;
 using AetherAprs.Services.Messaging;
@@ -405,23 +404,12 @@ public class MainActivity : AvaloniaMainActivity
         // Clear the extra so a subsequent plain resume does not re-navigate.
         Intent?.RemoveExtra(AndroidNotificationService.ConversationCallsignExtra);
 
-        if (peer is not { } target)
+        if (peer is not { } target || navigationService is null)
         {
             return;
         }
 
-        App? app = (App?)Avalonia.Application.Current;
-        if (app == null)
-        {
-            return;
-        }
-
-        IConversationViewModelFactory? factory = app.ServiceProvider.GetService<IConversationViewModelFactory>();
-        ConversationViewModel? conversation = factory?.Create(target);
-        if (conversation != null)
-        {
-            navigationService?.NavigateTo(conversation);
-        }
+        navigationService.NavigateTo<ConversationViewModel>(conversation => conversation.Initialize(target));
     }
 
     private async Task RequestInitialPermissionsAsync()

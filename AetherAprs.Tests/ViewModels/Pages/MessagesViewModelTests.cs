@@ -12,6 +12,7 @@ using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Messaging;
 using AetherAprs.Services.Messaging;
 using AetherAprs.Services.UI;
+using AetherAprs.Tests.Helpers;
 using AetherAprs.ViewModels;
 using AetherAprs.ViewModels.Pages;
 
@@ -87,15 +88,18 @@ public sealed class MessagesViewModelTests : TestFixtureBase
     [Fact]
     public void NewMessage_NavigatesToInitializedConversation()
     {
-        INavigationService navigation = Substitute.For<INavigationService>();
-        ViewModelBase? navigated = null;
-        navigation.When(n => n.NavigateTo(Arg.Any<ViewModelBase>()))
-            .Do(ci => navigated = ci.Arg<ViewModelBase>());
+        FakeMessageService messageService = new();
+        RecordingNavigationService navigation = new();
+        MessagesViewModel vm = CreateViewModel(messageService, navigation);
 
-        MessagesViewModel vm = CreateViewModel(new FakeMessageService(), navigation);
         vm.NewMessageCommand.Execute(null);
 
-        ConversationViewModel conversation = Assert.IsType<ConversationViewModel>(navigated);
+        Assert.Equal(typeof(ConversationViewModel), navigation.LastDestination);
+        ConversationViewModel conversation = new(
+            messageService,
+            Substitute.For<IMessageTemplateService>(),
+            Substitute.For<IMessageTemplateDialogViewModelFactory>());
+        navigation.InitializeRecorded(conversation);
         Assert.True(conversation.IsDestinationEditable);
         Assert.Equal("New Message", conversation.Title);
     }
@@ -103,12 +107,12 @@ public sealed class MessagesViewModelTests : TestFixtureBase
     [Fact]
     public void OpenConversation_Null_DoesNothing()
     {
-        INavigationService navigation = Substitute.For<INavigationService>();
+        RecordingNavigationService navigation = new();
         MessagesViewModel vm = CreateViewModel(new FakeMessageService(), navigation);
 
         vm.OpenConversationCommand.Execute(null);
 
-        navigation.DidNotReceive().NavigateTo(Arg.Any<ViewModelBase>());
+        Assert.Empty(navigation.Navigations);
     }
 
     [Fact]
@@ -116,15 +120,18 @@ public sealed class MessagesViewModelTests : TestFixtureBase
     {
         AprsAddress peer = AprsAddress.FromCallsign(new Callsign("K0PEER", 1));
         ConversationThread thread = new(peer);
-        INavigationService navigation = Substitute.For<INavigationService>();
-        ViewModelBase? navigated = null;
-        navigation.When(n => n.NavigateTo(Arg.Any<ViewModelBase>()))
-            .Do(ci => navigated = ci.Arg<ViewModelBase>());
+        FakeMessageService messageService = new();
+        RecordingNavigationService navigation = new();
+        MessagesViewModel vm = CreateViewModel(messageService, navigation);
 
-        MessagesViewModel vm = CreateViewModel(new FakeMessageService(), navigation);
         vm.OpenConversationCommand.Execute(thread);
 
-        ConversationViewModel conversation = Assert.IsType<ConversationViewModel>(navigated);
+        Assert.Equal(typeof(ConversationViewModel), navigation.LastDestination);
+        ConversationViewModel conversation = new(
+            messageService,
+            Substitute.For<IMessageTemplateService>(),
+            Substitute.For<IMessageTemplateDialogViewModelFactory>());
+        navigation.InitializeRecorded(conversation);
         Assert.False(conversation.IsDestinationEditable);
         Assert.Equal("K0PEER-1", conversation.Title);
         Assert.Equal("K0PEER-1", conversation.DestinationAddress);
@@ -134,20 +141,7 @@ public sealed class MessagesViewModelTests : TestFixtureBase
         IMessageService messageService,
         INavigationService navigation)
     {
-        ServiceCollection services = new();
-        services.AddSingleton(messageService);
-        services.AddSingleton(navigation);
-        services.AddLogging();
-        services.AddSingleton(Substitute.For<IMessageTemplateService>());
-        services.AddSingleton(Substitute.For<IMessageTemplateDialogViewModelFactory>());
-        services.AddTransient<ConversationViewModel>();
-        services.AddSingleton<IConversationViewModelFactory, ConversationViewModelFactory>();
-        ServiceProvider provider = services.BuildServiceProvider();
-        IConversationViewModelFactory factory = provider.GetRequiredService<IConversationViewModelFactory>();
-        BulletinsViewModel bulletinsViewModel = new(
-            Substitute.For<IBulletinService>(),
-            navigation);
-        return new MessagesViewModel(messageService, navigation, factory, bulletinsViewModel);
+        return new MessagesViewModel(messageService, navigation);
     }
 
     private sealed class FakeMessageService : IMessageService

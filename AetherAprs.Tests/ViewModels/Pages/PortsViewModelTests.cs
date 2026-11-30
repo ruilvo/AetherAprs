@@ -36,8 +36,7 @@ public sealed class PortsViewModelTests
         PortConfig second = CreatePort(new KissSettings { Transport = new TcpKissTransportSettings() }, "Second");
         TestPortService portService = new(first, second);
         INavigationService navService = Substitute.For<INavigationService>();
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
-        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
 
         Assert.Collection(
             viewModel.PortItems,
@@ -64,7 +63,6 @@ public sealed class PortsViewModelTests
             portService,
             new TestConfigurationService(),
             Substitute.For<INavigationService>(),
-            Substitute.For<IAddEditPortViewModelFactory>(),
             new TestConfirmationDialogService(),
             NullLogger<PortsViewModel>.Instance,
             NullLoggerFactory.Instance);
@@ -87,7 +85,6 @@ public sealed class PortsViewModelTests
             portService,
             new TestConfigurationService(),
             Substitute.For<INavigationService>(),
-            Substitute.For<IAddEditPortViewModelFactory>(),
             new TestConfirmationDialogService(),
             NullLogger<PortsViewModel>.Instance,
             NullLoggerFactory.Instance);
@@ -102,8 +99,7 @@ public sealed class PortsViewModelTests
         PortConfig replacement = CreatePort(new AprsIsSettings(), "Replacement");
         TestPortService portService = new(original);
         INavigationService navService = Substitute.For<INavigationService>();
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
-        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
 
         portService.ReplacePorts(replacement);
 
@@ -117,7 +113,7 @@ public sealed class PortsViewModelTests
         TestPortService portService = new();
         using PortsViewModel viewModel = new(
             portService, new TestConfigurationService(), Substitute.For<INavigationService>(),
-            Substitute.For<IAddEditPortViewModelFactory>(), new TestConfirmationDialogService(),
+            new TestConfirmationDialogService(),
             NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         int changes = 0;
         viewModel.PropertyChanged += (_, e) =>
@@ -142,8 +138,7 @@ public sealed class PortsViewModelTests
         PortConfig port = CreatePort(new AprsIsSettings(), "Port");
         TestPortService portService = new(port);
         INavigationService navService = Substitute.For<INavigationService>();
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
-        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         PortItemViewModel item = Assert.Single(viewModel.PortItems);
         Assert.False(item.IsEnabled);
 
@@ -161,9 +156,8 @@ public sealed class PortsViewModelTests
         PortConfig port = CreatePort(new AprsIsSettings(), "Port");
         TestPortService portService = new(port);
         INavigationService navService = Substitute.For<INavigationService>();
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
         TestConfirmationDialogService dialogService = new() { Confirmed = true };
-        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, dialogService, NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, dialogService, NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         PortItemViewModel item = Assert.Single(viewModel.PortItems);
 
         await item.DeleteCommand.ExecuteAsync(null);
@@ -183,7 +177,6 @@ public sealed class PortsViewModelTests
             portService,
             new TestConfigurationService(),
             Substitute.For<INavigationService>(),
-            Substitute.For<IAddEditPortViewModelFactory>(),
             new TestConfirmationDialogService(),
             NullLogger<PortsViewModel>.Instance,
             NullLoggerFactory.Instance,
@@ -214,7 +207,6 @@ public sealed class PortsViewModelTests
             portService,
             new TestConfigurationService(),
             Substitute.For<INavigationService>(),
-            Substitute.For<IAddEditPortViewModelFactory>(),
             new TestConfirmationDialogService(),
             NullLogger<PortsViewModel>.Instance,
             NullLoggerFactory.Instance,
@@ -229,9 +221,8 @@ public sealed class PortsViewModelTests
         PortConfig port = CreatePort(new AprsIsSettings(), "Port");
         TestPortService portService = new(port);
         INavigationService navService = Substitute.For<INavigationService>();
-        IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
         TestConfirmationDialogService dialogService = new() { Confirmed = false };
-        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, factory, dialogService, NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
+        PortsViewModel viewModel = new(portService, new TestConfigurationService(), navService, dialogService, NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         PortItemViewModel item = Assert.Single(viewModel.PortItems);
 
         await item.DeleteCommand.ExecuteAsync(null);

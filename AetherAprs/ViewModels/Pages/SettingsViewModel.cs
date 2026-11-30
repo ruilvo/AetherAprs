@@ -34,7 +34,6 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
     // the DI container until app shutdown, so Dispose() is primarily for testing scenarios.
     private readonly IConfigurationService _configurationService;
     private readonly INavigationService _navigationService;
-    private readonly MessageTemplatesViewModel _messageTemplatesViewModel;
     private readonly IThemeService? _themeService;
     private readonly IBeaconService? _beaconService;
     private readonly ILogger<SettingsViewModel>? _logger;
@@ -200,7 +199,6 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
         IConfigurationService configurationService,
         INavigationService navigationService,
         AprsSymbolPickerViewModel aprsSymbolPicker,
-        MessageTemplatesViewModel messageTemplatesViewModel,
         IThemeService? themeService = null,
         IBeaconService? beaconService = null,
         ILogger<SettingsViewModel>? logger = null)
@@ -210,7 +208,6 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
         _logger = logger;
         _themeService = themeService;
         _beaconService = beaconService;
-        _messageTemplatesViewModel = messageTemplatesViewModel;
         SymbolPicker = aprsSymbolPicker;
 
         AppSettings settings = _configurationService.Current;
@@ -663,15 +660,15 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
     {
         try
         {
-            await previousSave.ConfigureAwait(false);
-            await Task.Delay(_textSaveDelay, cancellationToken).ConfigureAwait(false);
+            await previousSave.ConfigureAwait(true);
+            await Task.Delay(_textSaveDelay, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
             return;
         }
 
-        await SaveAfterAsync(Task.CompletedTask, update).ConfigureAwait(false);
+        await SaveAfterAsync(Task.CompletedTask, update).ConfigureAwait(true);
     }
 
     private async Task SaveAfterAsync(
@@ -680,8 +677,8 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
     {
         try
         {
-            await previousSave.ConfigureAwait(false);
-            await _configurationService.UpdateAsync(update).ConfigureAwait(false);
+            await previousSave.ConfigureAwait(true);
+            await _configurationService.UpdateAsync(update).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -699,7 +696,7 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
     private void OpenSupport() => _navigationService.NavigateTo<SupportViewModel>();
 
     [RelayCommand]
-    private void OpenMessageTemplates() => _navigationService.NavigateTo(_messageTemplatesViewModel);
+    private void OpenMessageTemplates() => _navigationService.NavigateTo<MessageTemplatesViewModel>();
 
     public void Dispose()
     {

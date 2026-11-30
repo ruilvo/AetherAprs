@@ -48,13 +48,10 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     private readonly IPacketQueryService _packetQueryService;
     private readonly IPacketStorageService _packetStorageService;
     private readonly INavigationService _navigationService;
-    private readonly IPacketDetailsViewModelFactory _packetDetailsFactory;
-    private readonly IObjectDetailsViewModelFactory _objectDetailsFactory;
     private readonly IConfigurationService _configurationService;
     private readonly IPacketViewFilterService _filterService;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly ILogger<PacketsViewModel> _logger;
-    private readonly ObjectsViewModel _objectsViewModel;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
     private readonly List<PacketSummary> _loadedSummaries = [];
@@ -124,24 +121,18 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         IPacketQueryService packetQueryService,
         IPacketStorageService packetStorageService,
         INavigationService navigationService,
-        IPacketDetailsViewModelFactory packetDetailsFactory,
-        IObjectDetailsViewModelFactory objectDetailsFactory,
         IConfigurationService configurationService,
         IPacketViewFilterService filterService,
         IUiDispatcher uiDispatcher,
-        ILogger<PacketsViewModel> logger,
-        ObjectsViewModel objectsViewModel)
+        ILogger<PacketsViewModel> logger)
     {
         _packetQueryService = packetQueryService;
         _packetStorageService = packetStorageService;
         _navigationService = navigationService;
-        _packetDetailsFactory = packetDetailsFactory;
-        _objectDetailsFactory = objectDetailsFactory;
         _configurationService = configurationService;
         _filterService = filterService;
         _uiDispatcher = uiDispatcher;
         _logger = logger;
-        _objectsViewModel = objectsViewModel;
 
         // Subscribe to filter changes (from filter service) and packet storage events
         _filterService.FiltersChanged += OnFiltersChanged;
@@ -216,7 +207,7 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     {
         try
         {
-            await Task.Delay(delayMilliseconds, _lifetime.Token).ConfigureAwait(false);
+            await Task.Delay(delayMilliseconds, _lifetime.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -230,7 +221,7 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         // await one pending reload instead of sleeping through the delay.
         TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _uiDispatcher.Post(() => _ = RunReloadAndSignalAsync(completion));
-        await completion.Task.ConfigureAwait(false);
+        await completion.Task.ConfigureAwait(true);
     }
 
     private async Task RunReloadAndSignalAsync(TaskCompletionSource completion)
@@ -267,15 +258,15 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
             // of each query, so what is read is what is shown.
             IEnumerable<PacketRecord> stationPackets = (await _packetQueryService
                     .GetMostRecentPacketsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
-                    .ConfigureAwait(false))
+                    .ConfigureAwait(true))
                 .Values
                 .Where(r => r.Object == null && r.Item == null);
             IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService
                 .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
-                .ConfigureAwait(false);
+                .ConfigureAwait(true);
             IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService
                 .GetMostRecentItemsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
-                .ConfigureAwait(false);
+                .ConfigureAwait(true);
 
             List<PacketRecord> all = [.. stationPackets];
             all.AddRange(objectPackets);
@@ -422,17 +413,15 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         // details. Both are keyed by the summary's Source (object name or callsign).
         if (summary.IsObject)
         {
-            ObjectDetailsViewModel objectVm = _objectDetailsFactory.Create(summary.Source);
-            _navigationService.NavigateTo(objectVm);
+            _navigationService.NavigateTo<ObjectDetailsViewModel>(vm => vm.Initialize(summary.Source));
             return;
         }
 
-        PacketDetailsViewModel vm = _packetDetailsFactory.Create(summary.Source);
-        _navigationService.NavigateTo(vm);
+        _navigationService.NavigateTo<PacketDetailsViewModel>(vm => vm.Initialize(summary.Source));
     }
 
     [RelayCommand]
-    private void OpenObjects() => _navigationService.NavigateTo(_objectsViewModel);
+    private void OpenObjects() => _navigationService.NavigateTo<ObjectsViewModel>();
 
     public void Dispose()
     {

@@ -39,7 +39,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation))
+            configuration, navigation, symbolPicker)
         {
             Callsign = "CT7ALW"
         };
@@ -59,7 +59,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation))
+            configuration, navigation, symbolPicker)
         {
             Callsign = "CT7ALW"
         };
@@ -92,7 +92,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation))
+            configuration, navigation, symbolPicker)
         {
             TileSource = TileSourceType.MbTilesOffline
         };
@@ -112,8 +112,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         await configuration.UpdateAsync(settings => settings with
         {
@@ -139,7 +138,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         // Defaults to the configured value
         Assert.Equal(AetherAprs.Configuration.Settings.AprsSettings.DefaultPositionFormat, viewModel.PositionFormat);
@@ -156,7 +155,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            new TestConfigurationService(), navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            new TestConfigurationService(), navigation, symbolPicker);
 
         Assert.Equal(
             [PositionFormat.Uncompressed, PositionFormat.Compressed, PositionFormat.MicE],
@@ -169,7 +168,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         SettingsViewModel viewModel = new(
-            new TestConfigurationService(), navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            new TestConfigurationService(), navigation, symbolPicker);
 
         viewModel.OpenBeaconingSettingsCommand.Execute(null);
 
@@ -181,9 +180,7 @@ public sealed class SettingsViewModelTests
     {
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
-        MessageTemplatesViewModel messageTemplates = CreateMessageTemplatesViewModel(navigation);
-        SettingsViewModel viewModel = new(
-            new TestConfigurationService(), navigation, symbolPicker, messageTemplates);
+        SettingsViewModel viewModel = new(new TestConfigurationService(), navigation, symbolPicker);
 
         viewModel.OpenMessageTemplatesCommand.Execute(null);
 
@@ -198,7 +195,7 @@ public sealed class SettingsViewModelTests
         RecordingThemeService themeService = new();
         using SettingsViewModel viewModel = new(
             configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation), themeService);
+            themeService);
 
         viewModel.Theme = ThemeMode.Dark;
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -214,7 +211,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         viewModel.DigipeaterPath = "WIDE1-1,WIDE2-1,WIDE2-2";
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -230,7 +227,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         string? saved = configuration.Current.Aprs.DigipeaterPath;
         int updatesBefore = configuration.UpdateCount;
@@ -253,7 +250,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         viewModel.DigipeaterPath = "WIDE1-1*,WIDE2-1";
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -279,7 +276,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         string saved = configuration.Current.Aprs.Callsign;
         int updatesBefore = configuration.UpdateCount;
@@ -299,7 +296,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         viewModel.Callsign = "not a callsign";
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -322,7 +319,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         int saved = configuration.Current.Aprs.CustomDisplayTimeRangeHours;
         int updatesBefore = configuration.UpdateCount;
@@ -344,7 +341,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         int updatesBefore = configuration.UpdateCount;
 
@@ -362,7 +359,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         string? saved = configuration.Current.Aprs.BeaconComment;
         int updatesBefore = configuration.UpdateCount;
@@ -382,7 +379,7 @@ public sealed class SettingsViewModelTests
         TestNavigationService navigation = new();
         AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
         using SettingsViewModel viewModel = new(
-            configuration, navigation, symbolPicker, CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, symbolPicker);
 
         string comment = new('x', 43);
 
@@ -399,8 +396,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         // Nothing may cross the RF/APRS-IS boundary until the operator turns the
         // relevant direction on: both gates, and the digipeater itself, start off.
@@ -429,8 +425,7 @@ public sealed class SettingsViewModelTests
         };
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         Assert.True(viewModel.EnableDigipeater);
         Assert.True(viewModel.EnableAprsIsToRfGate);
@@ -444,8 +439,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         viewModel.EnableDigipeater = true;
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -467,8 +461,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         viewModel.AprsIsToRfAllowlist = "N0CALL, N1ABC-9;W1AW";
         await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
@@ -484,8 +477,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         string? saved = configuration.Current.Aprs.AprsIsToRfAllowlist;
         int updatesBefore = configuration.UpdateCount;
@@ -514,7 +506,7 @@ public sealed class SettingsViewModelTests
 
         using SettingsViewModel viewModel = new(
             configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation), themeService: null, beaconService);
+            themeService: null, beaconService);
 
         Assert.Equal(
             Strings.Format(
@@ -535,7 +527,7 @@ public sealed class SettingsViewModelTests
 
         using SettingsViewModel viewModel = new(
             configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation), themeService: null, beaconService);
+            themeService: null, beaconService);
 
         Assert.Equal(
             Strings.Format("BeaconCommentUsedForActiveMode", walk.GetLocalizedDisplayName()),
@@ -548,8 +540,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         // Typing must not rewrite the settings file for every character.
         viewModel.Callsign = "CT7AL";
@@ -566,8 +557,7 @@ public sealed class SettingsViewModelTests
         TestConfigurationService configuration = new();
         TestNavigationService navigation = new();
         using SettingsViewModel viewModel = new(
-            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()),
-            CreateMessageTemplatesViewModel(navigation));
+            configuration, navigation, new AprsSymbolPickerViewModel(new TestSymbolBitmapProvider()));
 
         string saved = configuration.Current.Map.MbTilesFilePath;
         int updatesBefore = configuration.UpdateCount;
@@ -640,6 +630,11 @@ public sealed class SettingsViewModelTests
         public bool CanGoBack => false;
         public void NavigateToType(Type viewModelType) => LastNavigatedType = viewModelType;
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => LastNavigatedType = typeof(TViewModel);
+
+        public void NavigateTo<TViewModel>(Action<TViewModel> initialize) where TViewModel : ViewModelBase
+        {
+            ArgumentNullException.ThrowIfNull(initialize);
+        }
         public void NavigateTo(ViewModelBase viewModel)
         {
             LastNavigatedType = viewModel.GetType();

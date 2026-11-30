@@ -14,6 +14,7 @@ using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Objects;
 using AetherAprs.Services.Objects;
 using AetherAprs.Services.UI;
+using AetherAprs.Tests.Helpers;
 using AetherAprs.ViewModels.Components;
 using AetherAprs.ViewModels.Pages;
 
@@ -123,48 +124,42 @@ public sealed class ObjectsViewModelTests
     [Fact]
     public void Add_NavigatesToNewEditor()
     {
-        INavigationService navigation = Substitute.For<INavigationService>();
-        IObjectEditorViewModelFactory factory = Substitute.For<IObjectEditorViewModelFactory>();
-        ObjectEditorViewModel editor = CreateEditor(navigation);
-        factory.Create().Returns(editor);
-
-        ObjectsViewModel vm = CreateViewModel(navigationService: navigation, editorFactory: factory);
+        RecordingNavigationService navigation = new();
+        ObjectsViewModel vm = CreateViewModel(navigationService: navigation);
 
         vm.AddCommand.Execute(null);
 
-        factory.Received(1).Create();
-        navigation.Received(1).NavigateTo(editor);
+        Assert.Equal(typeof(ObjectEditorViewModel), navigation.LastDestination);
+        ObjectEditorViewModel editor = CreateEditor(navigation);
+        navigation.InitializeRecorded(editor);
+        Assert.Equal(string.Empty, editor.Name);
     }
 
     [Fact]
     public void Edit_Null_DoesNothing()
     {
-        INavigationService navigation = Substitute.For<INavigationService>();
-        IObjectEditorViewModelFactory factory = Substitute.For<IObjectEditorViewModelFactory>();
-
-        ObjectsViewModel vm = CreateViewModel(navigationService: navigation, editorFactory: factory);
+        RecordingNavigationService navigation = new();
+        ObjectsViewModel vm = CreateViewModel(navigationService: navigation);
 
         vm.EditCommand.Execute(null);
 
-        factory.DidNotReceive().Create(Arg.Any<ObjectPacket?>());
-        navigation.DidNotReceive().NavigateTo(Arg.Any<AetherAprs.ViewModels.ViewModelBase>());
+        Assert.Empty(navigation.Navigations);
     }
 
     [Fact]
     public void Edit_NavigatesToInitializedEditor()
     {
-        INavigationService navigation = Substitute.For<INavigationService>();
-        IObjectEditorViewModelFactory factory = Substitute.For<IObjectEditorViewModelFactory>();
-        ObjectEditorViewModel editor = CreateEditor(navigation);
+        RecordingNavigationService navigation = new();
         ObjectPacket existing = new() { Name = "SHELTER1", IsLive = true };
-        factory.Create(existing).Returns(editor);
 
-        ObjectsViewModel vm = CreateViewModel(navigationService: navigation, editorFactory: factory);
+        ObjectsViewModel vm = CreateViewModel(navigationService: navigation);
 
         vm.EditCommand.Execute(existing);
 
-        factory.Received(1).Create(existing);
-        navigation.Received(1).NavigateTo(editor);
+        Assert.Equal(typeof(ObjectEditorViewModel), navigation.LastDestination);
+        ObjectEditorViewModel editor = CreateEditor(navigation);
+        navigation.InitializeRecorded(editor);
+        Assert.Equal("SHELTER1", editor.Name);
     }
 
     [Fact]
@@ -230,11 +225,9 @@ public sealed class ObjectsViewModelTests
     private static ObjectsViewModel CreateViewModel(
         IObjectService? objectService = null,
         INavigationService? navigationService = null,
-        IObjectEditorViewModelFactory? editorFactory = null,
         IConfirmationDialogService? confirmationDialogService = null) => new(
             objectService ?? Substitute.For<IObjectService>(),
             navigationService ?? Substitute.For<INavigationService>(),
-            editorFactory ?? Substitute.For<IObjectEditorViewModelFactory>(),
             confirmationDialogService ?? Substitute.For<IConfirmationDialogService>());
 
     private static ObjectEditorViewModel CreateEditor(INavigationService navigation) => new(

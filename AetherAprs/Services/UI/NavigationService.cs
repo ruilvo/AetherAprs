@@ -32,15 +32,29 @@ public class NavigationService(IServiceProvider serviceProvider) : INavigationSe
     public event EventHandler<ViewModelBase?>? CurrentViewModelChanged;
     public event EventHandler? RequestAppExit;
 
-    public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase => NavigateTo(serviceProvider.GetRequiredService<TViewModel>());
+    public void NavigateTo<TViewModel>()
+        where TViewModel : ViewModelBase =>
+        Show(serviceProvider.GetRequiredService<TViewModel>());
+
+    public void NavigateTo<TViewModel>(Action<TViewModel> initialize)
+        where TViewModel : ViewModelBase
+    {
+        ArgumentNullException.ThrowIfNull(initialize);
+
+        // The page is filled in before it is shown, so a destination that needs a
+        // subject can never become current without one.
+        TViewModel viewModel = serviceProvider.GetRequiredService<TViewModel>();
+        initialize(viewModel);
+        Show(viewModel);
+    }
 
     public void NavigateToType(Type viewModelType)
     {
         ArgumentNullException.ThrowIfNull(viewModelType);
-        NavigateTo((ViewModelBase)serviceProvider.GetRequiredService(viewModelType));
+        Show((ViewModelBase)serviceProvider.GetRequiredService(viewModelType));
     }
 
-    public void NavigateTo(ViewModelBase viewModel)
+    private void Show(ViewModelBase viewModel)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
 

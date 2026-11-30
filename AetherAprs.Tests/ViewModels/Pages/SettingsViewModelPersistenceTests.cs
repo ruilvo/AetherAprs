@@ -52,7 +52,7 @@ public sealed class SettingsViewModelPersistenceTests
 
             // Create SettingsViewModel - this should load settings from config
             SettingsViewModel viewModel = new(
-                configService, navService, symbolPicker, CreateMessageTemplatesViewModel(navService));
+                configService, navService, symbolPicker);
 
             // Verify all settings were loaded correctly
             Assert.Equal("CT7ALW", viewModel.Callsign);
@@ -91,7 +91,7 @@ public sealed class SettingsViewModelPersistenceTests
             AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
 
             SettingsViewModel viewModel = new(
-                configService, navService, symbolPicker, CreateMessageTemplatesViewModel(navService));
+                configService, navService, symbolPicker);
 
             // Verify SSID = 0 is loaded correctly
             Assert.Equal(AprsSsid.PrimaryStation, viewModel.Ssid);
@@ -129,6 +129,11 @@ public sealed class SettingsViewModelPersistenceTests
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase
         {
             // No-op for tests
+        }
+
+        public void NavigateTo<TViewModel>(Action<TViewModel> initialize) where TViewModel : ViewModelBase
+        {
+            ArgumentNullException.ThrowIfNull(initialize);
         }
 
         public void NavigateTo(ViewModelBase viewModel)

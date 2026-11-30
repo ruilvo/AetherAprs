@@ -38,7 +38,6 @@ namespace AetherAprs.ViewModels.Pages;
 public partial class PacketDetailsViewModel(
     IPacketQueryService packetQueryService,
     INavigationService navigationService,
-    IConversationViewModelFactory conversationFactory,
     ILocationCoordinator locationCoordinator,
     ICompassService compassService,
     IPortService portService,
@@ -224,7 +223,7 @@ public partial class PacketDetailsViewModel(
             logger.LogInformation("Loading packets for callsign: {Callsign} before cursor {Cursor}", Callsign, _pageCursor);
 
             IReadOnlyList<PacketRecord> page = await packetQueryService
-                .GetPacketsByCallsignPageAsync(Callsign, _pageCursor, PageSize).ConfigureAwait(false);
+                .GetPacketsByCallsignPageAsync(Callsign, _pageCursor, PageSize).ConfigureAwait(true);
 
             // The overlay may have been dismissed while the query was running; the
             // collection must not grow after the page stops observing it.
@@ -406,12 +405,12 @@ public partial class PacketDetailsViewModel(
         navigationService.NavigateTo<MessagesViewModel>();
 
         // The message is addressed to the station, so the SSID is part of the
-        // destination; dropping it would deliver to N0CALL instead of N0CALL-7.
-        if (Models.Aprs.Callsign.TryParse(Callsign, out Callsign callsign))
+        // destination; dropping it would deliver to N0CALL instead of N0CALL-7. The
+        // address is the one the packet carried, not an AX.25 subset of it, because a
+        // station heard through APRS-IS can have an identifier a frame cannot hold.
+        if (AprsAddress.TryParse(Callsign, out AprsAddress address))
         {
-            AprsAddress address = AprsAddress.FromCallsign(callsign);
-            ConversationViewModel conversationVm = conversationFactory.Create(address);
-            navigationService.NavigateTo(conversationVm);
+            navigationService.NavigateTo<ConversationViewModel>(vm => vm.Initialize(address));
         }
         else
         {

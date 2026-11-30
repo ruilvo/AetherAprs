@@ -15,6 +15,7 @@ using AetherAprs.Services.Bluetooth;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
+using AetherAprs.Tests.Helpers;
 using AetherAprs.Transports.Kiss;
 using AetherAprs.ViewModels.Components;
 using AetherAprs.ViewModels.Pages;
@@ -237,43 +238,34 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         // the command raises CanExecuteChanged and refuses to do so from any other
         // thread. A save that resumed on the pool thread therefore aborted the app
         // right after the port had already been written.
-        SynchronizationContext? previous = SynchronizationContext.Current;
-        PumpingSynchronizationContext context = new();
-        SynchronizationContext.SetSynchronizationContext(context);
-        try
-        {
-            int callingThreadId = Environment.CurrentManagedThreadId;
-            INavigationService nav = Substitute.For<INavigationService>();
-            IPortService portService = Substitute.For<IPortService>();
-            portService
-                .AddPortAsync(Arg.Any<PortConfig>())
-                .Returns(_ => Task.Run(() => { }));
-            AddEditPortViewModel viewModel = new(
-                nav,
-                portService,
-                Substitute.For<IRuntimePortTelemetry>(),
-                new KissStreamFactory([]),
-                Substitute.For<IBluetoothLeScanner>(),
-                Substitute.For<IBluetoothClassicDeviceProvider>(),
-                new AprsIsFilterBuilderViewModel());
-            viewModel.Initialize("N0CALL", 1);
-            List<int> notifiedThreads = [];
-            viewModel.SaveCommand.CanExecuteChanged += (_, _) =>
-                notifiedThreads.Add(Environment.CurrentManagedThreadId);
+        using UiThreadPump pump = UiThreadPump.Install();
+        int callingThreadId = pump.ThreadId;
+        INavigationService nav = Substitute.For<INavigationService>();
+        IPortService portService = Substitute.For<IPortService>();
+        portService
+            .AddPortAsync(Arg.Any<PortConfig>())
+            .Returns(_ => Task.Run(() => { }));
+        AddEditPortViewModel viewModel = new(
+            nav,
+            portService,
+            Substitute.For<IRuntimePortTelemetry>(),
+            new KissStreamFactory([]),
+            Substitute.For<IBluetoothLeScanner>(),
+            Substitute.For<IBluetoothClassicDeviceProvider>(),
+            new AprsIsFilterBuilderViewModel());
+        viewModel.Initialize("N0CALL", 1);
+        List<int> notifiedThreads = [];
+        viewModel.SaveCommand.CanExecuteChanged += (_, _) =>
+            notifiedThreads.Add(Environment.CurrentManagedThreadId);
 
-            Task saveTask = viewModel.SaveCommand.ExecuteAsync(null);
-            DrainUntilCompleted(saveTask, context);
-            await saveTask;
+        Task saveTask = viewModel.SaveCommand.ExecuteAsync(null);
+        pump.Drain(saveTask);
+        await saveTask;
 
-            Assert.NotEmpty(notifiedThreads);
-            Assert.All(notifiedThreads, threadId => Assert.Equal(callingThreadId, threadId));
-            Assert.False(viewModel.IsSaving);
-            nav.Received(1).GoBack();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previous);
-        }
+        Assert.NotEmpty(notifiedThreads);
+        Assert.All(notifiedThreads, threadId => Assert.Equal(callingThreadId, threadId));
+        Assert.False(viewModel.IsSaving);
+        nav.Received(1).GoBack();
     }
 
     [Fact]
@@ -814,44 +806,6 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
             }
 
             await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    private static void DrainUntilCompleted(Task task, PumpingSynchronizationContext context)
-    {
-        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-        while (!task.IsCompleted)
-        {
-            if (DateTime.UtcNow >= deadline)
-            {
-                Assert.Fail("Timed out waiting for the save to finish.");
-            }
-
-            // Running the queued continuations here is what keeps them on this
-            // thread, the way the UI dispatcher does on the device.
-            context.RunPending();
-            Thread.Sleep(1);
-        }
-
-        context.RunPending();
-    }
-
-    /// <summary>
-    /// Queues continuations instead of running them on the thread that completed the
-    /// work, so the test decides which thread they resume on.
-    /// </summary>
-    private sealed class PumpingSynchronizationContext : SynchronizationContext
-    {
-        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _pending = new();
-
-        public override void Post(SendOrPostCallback d, object? state) => _pending.Enqueue((d, state));
-
-        public void RunPending()
-        {
-            while (_pending.TryDequeue(out (SendOrPostCallback Callback, object? State) entry))
-            {
-                entry.Callback(entry.State);
-            }
         }
     }
 

@@ -29,13 +29,11 @@ namespace AetherAprs.ViewModels.Pages;
 public sealed partial class ObjectsViewModel(
     IObjectService objectService,
     INavigationService navigationService,
-    IObjectEditorViewModelFactory editorFactory,
     IConfirmationDialogService confirmationDialogService,
     ILogger<ObjectsViewModel>? logger = null) : ViewModelBase, IPageLoadable
 {
     private readonly IObjectService _objectService = objectService ?? throw new ArgumentNullException(nameof(objectService));
     private readonly INavigationService _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
-    private readonly IObjectEditorViewModelFactory _editorFactory = editorFactory ?? throw new ArgumentNullException(nameof(editorFactory));
     private readonly IConfirmationDialogService _confirmationDialogService = confirmationDialogService ?? throw new ArgumentNullException(nameof(confirmationDialogService));
     private readonly ILogger<ObjectsViewModel>? _logger = logger;
 
@@ -75,7 +73,7 @@ public sealed partial class ObjectsViewModel(
         try
         {
             IsLoading = true;
-            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync(cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<ObjectPacket> objects = await _objectService.GetObjectsAsync(cancellationToken).ConfigureAwait(true);
 
             Objects.Clear();
             foreach (ObjectPacket obj in objects)
@@ -96,11 +94,7 @@ public sealed partial class ObjectsViewModel(
     }
 
     [RelayCommand]
-    private void Add()
-    {
-        ObjectEditorViewModel vm = _editorFactory.Create();
-        _navigationService.NavigateTo(vm);
-    }
+    private void Add() => _navigationService.NavigateTo<ObjectEditorViewModel>(vm => vm.Initialize(null));
 
     [RelayCommand]
     private void Edit(ObjectPacket? obj)
@@ -110,8 +104,7 @@ public sealed partial class ObjectsViewModel(
             return;
         }
 
-        ObjectEditorViewModel vm = _editorFactory.Create(obj);
-        _navigationService.NavigateTo(vm);
+        _navigationService.NavigateTo<ObjectEditorViewModel>(vm => vm.Initialize(obj));
     }
 
     [RelayCommand]
@@ -124,7 +117,7 @@ public sealed partial class ObjectsViewModel(
 
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Strings.Get("KillObjectConfirmationTitle"),
-            Strings.Format("KillObjectConfirmationMessage", obj.Name)).ConfigureAwait(false);
+            Strings.Format("KillObjectConfirmationMessage", obj.Name)).ConfigureAwait(true);
 
         if (!confirmed)
         {
@@ -136,8 +129,8 @@ public sealed partial class ObjectsViewModel(
 
         try
         {
-            await _objectService.KillAsync(obj.Name).ConfigureAwait(false);
-            await LoadAsync().ConfigureAwait(false);
+            await _objectService.KillAsync(obj.Name).ConfigureAwait(true);
+            await LoadAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
         {

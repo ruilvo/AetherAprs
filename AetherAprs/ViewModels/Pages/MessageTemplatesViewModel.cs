@@ -127,15 +127,15 @@ public sealed partial class MessageTemplatesViewModel(
     {
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Strings.Get("DeleteTemplateConfirmationTitle"),
-            Strings.Format("DeleteTemplateConfirmationMessage", template.Name)).ConfigureAwait(false);
+            Strings.Format("DeleteTemplateConfirmationMessage", template.Name)).ConfigureAwait(true);
 
         if (!confirmed)
         {
             return;
         }
 
-        await _templateService.DeleteAsync(template.Name).ConfigureAwait(false);
-        await LoadAsync().ConfigureAwait(false);
+        await _templateService.DeleteAsync(template.Name).ConfigureAwait(true);
+        await LoadAsync().ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -147,8 +147,8 @@ public sealed partial class MessageTemplatesViewModel(
     /// </summary>
     public async Task AddTemplateAsync(MessageTemplate template)
     {
-        await _templateService.AddAsync(template).ConfigureAwait(false);
-        await LoadAsync().ConfigureAwait(false);
+        await _templateService.AddAsync(template).ConfigureAwait(true);
+        await LoadAsync().ConfigureAwait(true);
     }
 
     /// <summary>
@@ -158,7 +158,7 @@ public sealed partial class MessageTemplatesViewModel(
     /// </summary>
     public async Task UpdateTemplateAsync(string originalName, MessageTemplate template)
     {
-        await _templateService.UpdateAsync(originalName, template).ConfigureAwait(false);
-        await LoadAsync().ConfigureAwait(false);
+        await _templateService.UpdateAsync(originalName, template).ConfigureAwait(true);
+        await LoadAsync().ConfigureAwait(true);
     }
 }

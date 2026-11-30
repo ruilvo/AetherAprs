@@ -148,7 +148,7 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            await loadable.LoadAsync().ConfigureAwait(false);
+            await loadable.LoadAsync().ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {

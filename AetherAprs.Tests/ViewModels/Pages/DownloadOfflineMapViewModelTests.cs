@@ -273,7 +273,8 @@ public sealed class DownloadOfflineMapViewModelTests
         public void NavigateToType(Type viewModelType) { }
         public void NavigateTo<TViewModel>() where TViewModel : ViewModelBase { }
 
-        public void NavigateTo(ViewModelBase viewModel) { }
+        public void NavigateTo<TViewModel>(Action<TViewModel> initialize) where TViewModel : ViewModelBase =>
+            ArgumentNullException.ThrowIfNull(initialize);
 
         public void GoBack() => GoBackCalled = true;
     }

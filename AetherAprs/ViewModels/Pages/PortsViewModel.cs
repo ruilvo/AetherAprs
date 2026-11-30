@@ -28,7 +28,6 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
     private readonly IPortService _portService;
     private readonly IConfigurationService _configurationService;
     private readonly INavigationService _navigationService;
-    private readonly IAddEditPortViewModelFactory _addEditPortViewModelFactory;
     private readonly IConfirmationDialogService _confirmationDialogService;
     private readonly ITransientFeedbackService? _transientFeedbackService;
     private readonly IUiDispatcher? _uiDispatcher;
@@ -46,7 +45,6 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         IPortService portService,
         IConfigurationService configurationService,
         INavigationService navigationService,
-        IAddEditPortViewModelFactory addEditPortViewModelFactory,
         IConfirmationDialogService confirmationDialogService,
         ILogger<PortsViewModel> logger,
         ILoggerFactory loggerFactory,
@@ -57,7 +55,6 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         _portService = portService;
         _configurationService = configurationService;
         _navigationService = navigationService;
-        _addEditPortViewModelFactory = addEditPortViewModelFactory;
         _confirmationDialogService = confirmationDialogService;
         _transientFeedbackService = transientFeedbackService;
         _uiDispatcher = uiDispatcher;
@@ -223,7 +220,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             item.Name,
             item.Id,
             enable);
-        await _portService.SetPortEnabledAsync(item.Id, enable).ConfigureAwait(false);
+        await _portService.SetPortEnabledAsync(item.Id, enable).ConfigureAwait(true);
         _transientFeedbackService?.Show(Localization.Strings.Format(
             enable ? "PortStartedFeedback" : "PortStoppedFeedback", item.Name));
     }
@@ -235,14 +232,14 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             item.Name,
             item.Id,
             showOnMap);
-        await _portService.SetPortShowOnMapAsync(item.Id, showOnMap).ConfigureAwait(false);
+        await _portService.SetPortShowOnMapAsync(item.Id, showOnMap).ConfigureAwait(true);
     }
 
     private async Task OnDeletePortAsync(PortItemViewModel item)
     {
         bool confirmed = await _confirmationDialogService.ShowConfirmationAsync(
             Localization.Strings.Get("DeletePort"),
-            Localization.Strings.Format("DeletePortConfirmation", item.Name)).ConfigureAwait(false);
+            Localization.Strings.Format("DeletePortConfirmation", item.Name)).ConfigureAwait(true);
 
         if (!confirmed)
         {
@@ -250,7 +247,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         }
 
         _logger.LogInformation("Remove port {PortName} ({PortId})", item.Name, item.Id);
-        await _portService.RemovePortAsync(item.Id).ConfigureAwait(false);
+        await _portService.RemovePortAsync(item.Id).ConfigureAwait(true);
     }
 
     public void OnEditPort(PortItemViewModel item)
@@ -258,21 +255,19 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         ArgumentNullException.ThrowIfNull(item);
         _logger.LogInformation("Edit port {PortName} ({PortId})", item.Name, item.Id);
         PortConfig config = item.BuildConfig();
-        AddEditPortViewModel vm = _addEditPortViewModelFactory.CreateForEdit(
+        _navigationService.NavigateTo<AddEditPortViewModel>(vm => vm.Initialize(
             _configurationService.Current.Aprs.Callsign,
             GetNextPortNumber(),
-            config);
-        _navigationService.NavigateTo(vm);
+            config));
     }
 
     [RelayCommand]
     public void AddPort()
     {
         _logger.LogInformation("Add port requested");
-        AddEditPortViewModel vm = _addEditPortViewModelFactory.CreateForAdd(
+        _navigationService.NavigateTo<AddEditPortViewModel>(vm => vm.Initialize(
             _configurationService.Current.Aprs.Callsign,
-            GetNextPortNumber());
-        _navigationService.NavigateTo(vm);
+            GetNextPortNumber()));
     }
 
     public int GetNextPortNumber()

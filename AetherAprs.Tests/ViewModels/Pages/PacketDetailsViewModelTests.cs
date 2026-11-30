@@ -64,7 +64,6 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         new(
             query,
             Substitute.For<INavigationService>(),
-            Substitute.For<IConversationViewModelFactory>(),
             locationTracking,
             compass,
             portService ?? CreatePortService(),
@@ -485,7 +484,6 @@ public sealed class PacketDetailsViewModelTests : TestFixtureBase
         PacketDetailsViewModel vm = new(
             query,
             Substitute.For<INavigationService>(),
-            Substitute.For<IConversationViewModelFactory>(),
             locationTracking,
             Substitute.For<ICompassService>(),
             CreatePortService(),

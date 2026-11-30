@@ -39,10 +39,9 @@ public sealed class NavigationServiceTests
         navigation.NavigateTo<PortsViewModel>();
         ViewModelBase? ports = navigation.CurrentViewModel;
 
-        OverlayViewModel overlay = new();
-        navigation.NavigateTo(overlay);
+        navigation.NavigateTo<OverlayViewModel>();
 
-        Assert.Same(overlay, navigation.CurrentViewModel);
+        Assert.IsType<OverlayViewModel>(navigation.CurrentViewModel);
         Assert.True(navigation.CanGoBack);
 
         navigation.GoBack();
@@ -54,7 +53,7 @@ public sealed class NavigationServiceTests
     {
         INavigationService navigation = CreateNavigation(out ServiceProvider? provider);
         navigation.NavigateTo<PortsViewModel>();
-        navigation.NavigateTo(new OverlayViewModel());
+        navigation.NavigateTo<OverlayViewModel>();
         navigation.NavigateTo<HomeViewModel>();
 
         Assert.IsType<HomeViewModel>(navigation.CurrentViewModel);
@@ -128,27 +127,18 @@ public sealed class NavigationServiceTests
         services.AddSingleton(Substitute.For<IUserLocationLayerService>());
         services.AddSingleton(Substitute.For<IMapTileSourceService>());
 
-        // Register IAddEditPortViewModelFactory - required by PortsViewModel
-        services.AddSingleton(Substitute.For<IAddEditPortViewModelFactory>());
 
-        // Register IPacketDetailsViewModelFactory - required by HomeViewModel
-        services.AddSingleton(Substitute.For<IPacketDetailsViewModelFactory>());
 
-        // Register IObjectDetailsViewModelFactory - required by HomeViewModel and PacketsViewModel
-        services.AddSingleton(Substitute.For<IObjectDetailsViewModelFactory>());
 
-        // Register IConversationViewModelFactory - required by MessagesViewModel
-        services.AddSingleton(Substitute.For<IConversationViewModelFactory>());
 
         // Register IMessageTemplateService and edit factory - required by MessageTemplatesViewModel
         services.AddSingleton(Substitute.For<IMessageTemplateService>());
         services.AddSingleton(Substitute.For<IMessageTemplateEditViewModelFactory>());
         services.AddSingleton<MessageTemplatesViewModel>();
 
-        // Register object/bulletin services and factory - required by ObjectsViewModel/BulletinsViewModel
+        // Register object/bulletin services - required by ObjectsViewModel/BulletinsViewModel
         services.AddSingleton(Substitute.For<IObjectService>());
         services.AddSingleton(Substitute.For<IBulletinService>());
-        services.AddSingleton(Substitute.For<IObjectEditorViewModelFactory>());
 
         services.AddSingleton<MapViewModel>();
         services.AddTransient<AprsSymbolPickerViewModel>(); // Required by SettingsViewModel
@@ -161,6 +151,7 @@ public sealed class NavigationServiceTests
         services.AddSingleton<ObjectsViewModel>();
         services.AddTransient<ObjectEditorViewModel>();
         services.AddSingleton<BulletinsViewModel>();
+        services.AddTransient<OverlayViewModel>();
 
         provider = services.BuildServiceProvider();
         return provider.GetRequiredService<INavigationService>();

@@ -39,8 +39,6 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     private readonly IReceivedBeaconsMapLayerService _receivedBeaconsLayerService;
     private readonly IMapTileSourceService _mapTileSourceService;
     private readonly IPortService _portService;
-    private readonly IPacketDetailsViewModelFactory _packetDetailsFactory;
-    private readonly IObjectDetailsViewModelFactory _objectDetailsFactory;
     private readonly INavigationService _navigationService;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly IPermissionAttentionReporter _permissionAttention;
@@ -110,8 +108,6 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         IMapTileSourceService mapTileSourceService,
         IPortService portService,
         MapViewModel mapViewModel,
-        IPacketDetailsViewModelFactory packetDetailsFactory,
-        IObjectDetailsViewModelFactory objectDetailsFactory,
         INavigationService navigationService,
         IUiDispatcher uiDispatcher,
         IPermissionAttentionReporter permissionAttention,
@@ -124,8 +120,6 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         _receivedBeaconsLayerService = receivedBeaconsLayerService;
         _mapTileSourceService = mapTileSourceService;
         _portService = portService;
-        _packetDetailsFactory = packetDetailsFactory;
-        _objectDetailsFactory = objectDetailsFactory;
         _navigationService = navigationService;
         _uiDispatcher = uiDispatcher;
         _permissionAttention = permissionAttention;
@@ -233,7 +227,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
 
         try
         {
-            if (!await _permissionService.OpenApplicationSettingsAsync().ConfigureAwait(false))
+            if (!await _permissionService.OpenApplicationSettingsAsync().ConfigureAwait(true))
             {
                 _logger.LogWarning("The platform did not open the application settings");
             }
@@ -291,7 +285,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            await ReconcileInitialBeaconsAsync().ConfigureAwait(false);
+            await ReconcileInitialBeaconsAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -312,7 +306,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // update, where nothing observes the task.
         try
         {
-            await _initialBeaconLock.WaitAsync().ConfigureAwait(false);
+            await _initialBeaconLock.WaitAsync().ConfigureAwait(true);
             try
             {
                 IReadOnlyList<PortConfig> ports = _portService.Ports;
@@ -328,7 +322,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
 
                 IReadOnlyCollection<Guid> beaconed = await _beaconTransmissionService
                     .SendInitialBeaconOnPortActivationAsync(location, portsToBeacon)
-                    .ConfigureAwait(false);
+                    .ConfigureAwait(true);
 
                 // Only a port the beacon actually left on counts as done; a route that
                 // refused it is tried again the next time the port set changes.
@@ -354,7 +348,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // Permission belongs to the feature: the prompt appears when the operator
         // starts tracking, not on every launch. The coordinator keeps one worker for
         // every page that needs fixes.
-        bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true).ConfigureAwait(false);
+        bool started = await _locationCoordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true).ConfigureAwait(true);
         if (!started)
         {
             // The platform refused, so the page believes nothing about a worker: the
@@ -365,7 +359,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // Beaconing reads the same fixes, so the page holds its own purpose while
         // tracking runs; releasing the map purpose alone would stop the worker under a
         // beacon the operator left on.
-        await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon).ConfigureAwait(false);
+        await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon).ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -376,7 +370,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    public async Task SendManualBeaconAsync() => await _beaconTransmissionService.SendManualBeaconAsync(_locationCoordinator.Current?.Location).ConfigureAwait(false);
+    public async Task SendManualBeaconAsync() => await _beaconTransmissionService.SendManualBeaconAsync(_locationCoordinator.Current?.Location).ConfigureAwait(true);
 
     /// <summary>
     /// Forwards viewport resolution changes to the layer services that size their
@@ -405,8 +399,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         // would be lost on the next update.
         _receivedBeaconsLayerService.SelectStation(callsign);
 
-        PacketDetailsViewModel vm = _packetDetailsFactory.Create(callsign);
-        _navigationService.NavigateTo(vm);
+        _navigationService.NavigateTo<PacketDetailsViewModel>(vm => vm.Initialize(callsign));
     }
 
     /// <summary>
@@ -420,8 +413,7 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ObjectDetailsViewModel vm = _objectDetailsFactory.Create(name);
-        _navigationService.NavigateTo(vm);
+        _navigationService.NavigateTo<ObjectDetailsViewModel>(vm => vm.Initialize(name));
     }
 
     public void Dispose()
