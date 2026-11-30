@@ -21,7 +21,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="Messages" xml:space="preserve"><value>Messages</value></data>
   <data name="Ports" xml:space="preserve"><value>Ports</value></data>
   <data name="Settings" xml:space="preserve"><value>Paramètres</value></data>
-  <data name="CenterOnMyLocation" xml:space="preserve"><value>Centrer sur ma position</value></data>
   <data name="ManageYourAprsPorts" xml:space="preserve"><value>Gérez vos ports APRS</value></data>
   <data name="ShowOnMap" xml:space="preserve"><value>Afficher sur la carte</value></data>
   <data name="DeletePort" xml:space="preserve"><value>Supprimer le port</value></data>
@@ -44,8 +43,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortDirection" xml:space="preserve"><value>Sens du port</value></data>
   <data name="ReceiveRx" xml:space="preserve"><value>Réception (Rx)</value></data>
   <data name="TransmitTx" xml:space="preserve"><value>Émission (Tx)</value></data>
-  <data name="DynamicBeaconingMode" xml:space="preserve"><value>Mode de balise dynamique</value></data>
-  <data name="UseDefaultBeaconMode" xml:space="preserve"><value>&lt;Utiliser par défaut&gt;</value></data>
   <data name="BeaconModeWalk" xml:space="preserve"><value>Marche</value></data>
   <data name="BeaconModeDrive" xml:space="preserve"><value>Conduite</value></data>
   <data name="BeaconModeCustom" xml:space="preserve"><value>Personnalisé</value></data>
@@ -58,14 +55,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PasscodePlaceholder" xml:space="preserve"><value>Rempli automatiquement à partir de l'indicatif</value></data>
   <data name="PortCredentialsUnavailableNotice" xml:space="preserve"><value>Le code d'accès enregistré pour ce port n'a pas pu être lu. Saisissez-le à nouveau pour rétablir l'émission ; jusque-là, le port reste en réception seule.</value></data>
   <data name="FilterOptional" xml:space="preserve"><value>Filtre (facultatif)</value></data>
-  <data name="FilterRangeSection" xml:space="preserve"><value>Filtre de portée (autour d'un point)</value></data>
-  <data name="FilterLatitude" xml:space="preserve"><value>Latitude</value></data>
-  <data name="FilterLongitude" xml:space="preserve"><value>Longitude</value></data>
   <data name="FilterDistanceKm" xml:space="preserve"><value>Distance (km)</value></data>
   <data name="FilterPrefixSection" xml:space="preserve"><value>Filtre de préfixe</value></data>
   <data name="FilterPrefixes" xml:space="preserve"><value>Préfixes (séparés par des espaces)</value></data>
-  <data name="FilterBuddySection" xml:space="preserve"><value>Filtre de contacts</value></data>
-  <data name="FilterBuddies" xml:space="preserve"><value>Indicatifs (séparés par des espaces)</value></data>
   <data name="FilterTypeSection" xml:space="preserve"><value>Types de paquets</value></data>
   <data name="PacketTypePosition" xml:space="preserve"><value>Position</value></data>
   <data name="PacketTypeObject" xml:space="preserve"><value>Objet</value></data>
@@ -77,11 +69,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketTypeUserDefined" xml:space="preserve"><value>Défini par l'utilisateur</value></data>
   <data name="PacketTypeNws" xml:space="preserve"><value>NWS</value></data>
   <data name="PacketTypeWeather" xml:space="preserve"><value>Météo</value></data>
-  <data name="FilterAreaSection" xml:space="preserve"><value>Filtre de zone (rectangle englobant)</value></data>
-  <data name="FilterNorthLatitude" xml:space="preserve"><value>Latitude nord</value></data>
-  <data name="FilterWestLongitude" xml:space="preserve"><value>Longitude ouest</value></data>
-  <data name="FilterSouthLatitude" xml:space="preserve"><value>Latitude sud</value></data>
-  <data name="FilterEastLongitude" xml:space="preserve"><value>Longitude est</value></data>
   <data name="FilterMyRangeSection" xml:space="preserve"><value>Mon filtre de portée</value></data>
   <data name="FilterPreview" xml:space="preserve"><value>Filtre généré</value></data>
   <data name="KissSettings" xml:space="preserve"><value>Paramètres KISS</value></data>
@@ -104,7 +91,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="StationSettingsDescription" xml:space="preserve"><value>Configurez l'identité de votre station utilisée pour APRS.</value></data>
   <data name="Callsign" xml:space="preserve"><value>Indicatif</value></data>
   <data name="CallsignPlaceholder" xml:space="preserve"><value>ex. N0CALL</value></data>
-  <data name="DefaultSsid" xml:space="preserve"><value>SSID par défaut</value></data>
   <data name="DynamicBeaconing" xml:space="preserve"><value>Balise dynamique</value></data>
   <data name="DynamicBeaconingDescription" xml:space="preserve"><value>Configurez une émission intelligente de la position avec des intervalles d'émission adaptatifs.</value></data>
   <data name="ConfigureBeaconingModes" xml:space="preserve"><value>Configurer les modes de balise</value></data>
@@ -155,8 +141,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="Tracking" xml:space="preserve"><value>Suivi</value></data>
   <data name="Position" xml:space="preserve"><value>Position :</value></data>
   <data name="Altitude" xml:space="preserve"><value>Altitude :</value></data>
-  <data name="BeaconTransmission" xml:space="preserve"><value>Émission de balise</value></data>
-  <data name="LastDecision" xml:space="preserve"><value>Dernière décision :</value></data>
   <data name="Speed" xml:space="preserve"><value>Vitesse :</value></data>
   <data name="Course" xml:space="preserve"><value>Cap :</value></data>
   <data name="Interval" xml:space="preserve"><value>Intervalle :</value></data>
@@ -181,16 +165,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="AprsSymbol" xml:space="preserve"><value>Symbole APRS</value></data>
   <data name="Table" xml:space="preserve"><value>Table</value></data>
   <data name="Code" xml:space="preserve"><value>Code</value></data>
-  <data name="ChooseASymbol" xml:space="preserve"><value>Choisir un symbole</value></data>
-  <data name="EnterAprsTableAndCode" xml:space="preserve"><value>Saisissez les caractères de table et de code APRS.</value></data>
   <data name="Default" xml:space="preserve"><value>Par défaut</value></data>
-  <data name="SymbolHuman" xml:space="preserve"><value>Personne</value></data>
-  <data name="SymbolAmbulance" xml:space="preserve"><value>Ambulance</value></data>
-  <data name="SymbolCar" xml:space="preserve"><value>Voiture</value></data>
-  <data name="SymbolTruck" xml:space="preserve"><value>Camion</value></data>
-  <data name="SymbolBoat" xml:space="preserve"><value>Bateau</value></data>
-  <data name="SymbolEmergency" xml:space="preserve"><value>Urgence</value></data>
-  <data name="SymbolHospital" xml:space="preserve"><value>Hôpital</value></data>
   <data name="BaseSymbol" xml:space="preserve"><value>Symbole de base</value></data>
   <data name="Overlay" xml:space="preserve"><value>Superposition</value></data>
   <data name="Result" xml:space="preserve"><value>Résultat</value></data>
@@ -219,11 +194,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="Longitude" xml:space="preserve"><value>Lon</value></data>
   <data name="Comment" xml:space="preserve"><value>Commentaire</value></data>
   <data name="Message" xml:space="preserve"><value>Message</value></data>
-  <data name="BackTooltip" xml:space="preserve"><value>Retour</value></data>
   <data name="CenterOnMyLocationTooltip" xml:space="preserve"><value>Centrer sur ma position</value></data>
   <data name="ShowOnMapTooltip" xml:space="preserve"><value>Afficher sur la carte</value></data>
-  <data name="ZoomInTooltip" xml:space="preserve"><value>Zoom avant</value></data>
-  <data name="ZoomOutTooltip" xml:space="preserve"><value>Zoom arrière</value></data>
   <data name="PreviewLatLon" xml:space="preserve"><value>Lat : {0}, Lon : {1}</value></data>
   <data name="PreviewMessageTo" xml:space="preserve"><value>À {0} : {1}</value></data>
   <data name="PreviewTemperature" xml:space="preserve"><value>Temp : {0} F</value></data>
@@ -233,12 +205,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="CustomTimeRangeHoursLabel" xml:space="preserve"><value>Plage horaire personnalisée (heures)</value></data>
   <data name="LoadHistoryOnStartup" xml:space="preserve"><value>Charger l'historique au démarrage</value></data>
   <data name="LoadHistoryOnStartupDescription" xml:space="preserve"><value>Lorsque cette option est désactivée, la carte et la liste des paquets démarrent vides à chaque session et n'affichent que les données reçues pendant que l'application est ouverte.</value></data>
-  <data name="CustomTimeRangeHoursDescription" xml:space="preserve"><value>Utilisé lorsque « Personnalisé » est sélectionné</value></data>
   <data name="RssiFormat" xml:space="preserve"><value>RSSI : {0} dBm</value></data>
   <data name="DeletePortTooltip" xml:space="preserve"><value>Supprimer le port</value></data>
   <data name="PortPlaceholder" xml:space="preserve"><value>14580</value></data>
   <data name="HostPlaceholder" xml:space="preserve"><value>127.0.0.1</value></data>
-  <data name="SerialPortPlaceholder" xml:space="preserve"><value>8001</value></data>
   <data name="DefaultSsidLabel" xml:space="preserve"><value>SSID par défaut</value></data>
   <data name="MessageTextPlaceholder" xml:space="preserve"><value>Texte du message</value></data>
   <data name="AllowDigipeating" xml:space="preserve"><value>Autoriser le digipeating</value></data>
@@ -288,7 +258,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="MbTilesFilePathPlaceholder" xml:space="preserve"><value>/path/to/map.mbtiles</value></data>
   <data name="DownloadOfflineMap" xml:space="preserve"><value>Télécharger une carte hors ligne</value></data>
   <data name="DownloadOfflineMapDescription" xml:space="preserve"><value>Pré-téléchargez une région de tuiles OpenStreetMap dans un paquet hors ligne à utiliser sans connexion Internet.</value></data>
-  <data name="DownloadRegion" xml:space="preserve"><value>Région</value></data>
   <data name="MinLatitude" xml:space="preserve"><value>Latitude minimale</value></data>
   <data name="MaxLatitude" xml:space="preserve"><value>Latitude maximale</value></data>
   <data name="MinLongitude" xml:space="preserve"><value>Longitude minimale</value></data>
@@ -413,15 +382,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTemplateNameRequired" xml:space="preserve"><value>Le nom est obligatoire</value></data>
   <data name="ValidationTemplateNameDuplicate" xml:space="preserve"><value>Un modèle portant ce nom existe déjà</value></data>
   <data name="ValidationTemplateBodyMaxLength" xml:space="preserve"><value>Le message ne peut pas dépasser {0} caractères</value></data>
-  <data name="TemplateField_summit" xml:space="preserve"><value>Sommet</value></data>
-  <data name="TemplateField_freq" xml:space="preserve"><value>Fréquence</value></data>
-  <data name="TemplateField_mode" xml:space="preserve"><value>Mode</value></data>
-  <data name="TemplateField_comment" xml:space="preserve"><value>Commentaire</value></data>
-  <data name="TemplateField_call" xml:space="preserve"><value>Indicatif</value></data>
-  <data name="TemplateField_name" xml:space="preserve"><value>Nom</value></data>
-  <data name="TemplateField_qth" xml:space="preserve"><value>Lieu</value></data>
-  <data name="TemplateField_power" xml:space="preserve"><value>Puissance</value></data>
-  <data name="TemplateField_antenna" xml:space="preserve"><value>Antenne</value></data>
   <data name="ObjectsPageTitle" xml:space="preserve"><value>Objets</value></data>
   <data name="ObjectsEmptyState" xml:space="preserve"><value>Aucun objet pour le moment. Appuyez sur + pour en ajouter un.</value></data>
   <data name="KilledObjectBadge" xml:space="preserve"><value>Supprimé</value></data>
@@ -441,8 +401,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="BulletinNamePlaceholder" xml:space="preserve"><value>ex. BLN0SPCL</value></data>
   <data name="BulletinText" xml:space="preserve"><value>Texte du bulletin</value></data>
   <data name="BulletinTextPlaceholder" xml:space="preserve"><value>Texte du bulletin</value></data>
-  <data name="ObjectsAndBulletins" xml:space="preserve"><value>Objets et bulletins</value></data>
-  <data name="ObjectsAndBulletinsDescription" xml:space="preserve"><value>Gérez les objets APRS et diffusez des bulletins.</value></data>
   <data name="ObjectsSectionEntry" xml:space="preserve"><value>Objets</value></data>
   <data name="ObjectsSectionEntryDescription" xml:space="preserve"><value>Créez, modifiez et supprimez des objets APRS.</value></data>
   <data name="BulletinsSectionEntry" xml:space="preserve"><value>Bulletins</value></data>
@@ -499,7 +457,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ObjectReportsFrom" xml:space="preserve"><value>Rapports de {0}</value></data>
   <data name="ObjectReportHistory" xml:space="preserve"><value>Historique des rapports</value></data>
   <data name="ObjectSymbol" xml:space="preserve"><value>Symbole</value></data>
-  <data name="PacketsSearchPlaceholder" xml:space="preserve"><value>Rechercher des paquets</value></data>
   <data name="SupportPageTitle" xml:space="preserve"><value>Assistance</value></data>
   <data name="SupportPageDescription" xml:space="preserve"><value>Effacez des données locales et consultez le rapport de diagnostic que vous pouvez partager avec l'assistance.</value></data>
   <data name="SupportSectionEntry" xml:space="preserve"><value>Assistance et données locales</value></data>

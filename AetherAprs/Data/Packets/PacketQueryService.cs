@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -144,18 +145,14 @@ internal sealed class PacketQueryService(
         string? filterText = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentObjectsAsync), async (context, ct) =>
-        {
-            IQueryable<PacketRecord> applicable = FilterByObjectText(
-                ApplyCutoff(context.Packets.Where(packet => packet.Object != null), cutoffTime),
-                filterText);
-
-            List<long> maxIds = await applicable
-                .GroupBy(packet => packet.Object!.Name)
-                .Select(group => group.Max(packet => packet.Id))
-                .ToListAsync(ct).ConfigureAwait(false);
-
-            return await GetLatestByIdsAsync(context, maxIds, limit, ct).ConfigureAwait(false);
-        }, cancellationToken);
+            await GetLatestPerOwnedNameAsync(
+                context,
+                FilterByObjectText(
+                    ApplyCutoff(context.Packets.Where(packet => packet.Object != null), cutoffTime),
+                    filterText),
+                packet => packet.Object!.Name,
+                limit,
+                ct).ConfigureAwait(false), cancellationToken);
 
     public Task<IReadOnlyList<PacketRecord>> GetMostRecentItemsAsync(
         int limit = 1000,
@@ -163,18 +160,14 @@ internal sealed class PacketQueryService(
         string? filterText = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentItemsAsync), async (context, ct) =>
-        {
-            IQueryable<PacketRecord> applicable = FilterByItemText(
-                ApplyCutoff(context.Packets.Where(packet => packet.Item != null), cutoffTime),
-                filterText);
-
-            List<long> maxIds = await applicable
-                .GroupBy(packet => packet.Item!.Name)
-                .Select(group => group.Max(packet => packet.Id))
-                .ToListAsync(ct).ConfigureAwait(false);
-
-            return await GetLatestByIdsAsync(context, maxIds, limit, ct).ConfigureAwait(false);
-        }, cancellationToken);
+            await GetLatestPerOwnedNameAsync(
+                context,
+                FilterByItemText(
+                    ApplyCutoff(context.Packets.Where(packet => packet.Item != null), cutoffTime),
+                    filterText),
+                packet => packet.Item!.Name,
+                limit,
+                ct).ConfigureAwait(false), cancellationToken);
 
     public async Task<IReadOnlyList<PacketRecord>> GetPacketsByObjectNameAsync(
         string name,
@@ -397,6 +390,25 @@ internal sealed class PacketQueryService(
     private static Task<List<PacketRecord>> GetLatestAsync(
         IQueryable<PacketRecord> query, int limit, CancellationToken cancellationToken) =>
         query.OrderByDescending(packet => packet.Id).Take(limit).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The newest report per object or item name. Both owned tables carry a name, so
+    /// the two callers differ only in which table they read.
+    /// </summary>
+    private static async Task<IReadOnlyList<PacketRecord>> GetLatestPerOwnedNameAsync(
+        AppDbContext context,
+        IQueryable<PacketRecord> applicable,
+        Expression<Func<PacketRecord, string>> nameOf,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        List<long> maxIds = await applicable
+            .GroupBy(nameOf)
+            .Select(group => group.Max(packet => packet.Id))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return await GetLatestByIdsAsync(context, maxIds, limit, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Applies a stable <c>(timestamp, id)</c> cursor: rows older than the cursor
