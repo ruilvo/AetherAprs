@@ -41,6 +41,9 @@ public enum DeliveryTrigger
 
     /// <summary>The message passed its deadline before it was delivered.</summary>
     Expire,
+
+    /// <summary>The operator cancelled the send before it was acknowledged.</summary>
+    Cancel,
 }
 
 /// <summary>
@@ -83,7 +86,8 @@ public static class MessageDelivery
             or MessageDeliveryStatus.Rejected
             or MessageDeliveryStatus.Timeout
             or MessageDeliveryStatus.Failed
-            or MessageDeliveryStatus.Expired;
+            or MessageDeliveryStatus.Expired
+            or MessageDeliveryStatus.Canceled;
 
     /// <summary>Whether <paramref name="trigger"/> is legal from <paramref name="status"/>.</summary>
     public static bool CanFire(MessageDeliveryStatus status, DeliveryTrigger trigger) =>
@@ -147,6 +151,7 @@ public static class MessageDelivery
             MessageDeliveryStatus.Timeout => DeliveryTrigger.Timeout,
             MessageDeliveryStatus.Failed => DeliveryTrigger.Fail,
             MessageDeliveryStatus.Expired => DeliveryTrigger.Expire,
+            MessageDeliveryStatus.Canceled => DeliveryTrigger.Cancel,
             _ => throw new ArgumentOutOfRangeException(
                 nameof(outcome),
                 outcome,
@@ -162,10 +167,12 @@ public static class MessageDelivery
     {
         StateMachine<MessageDeliveryStatus, DeliveryTrigger> machine = new(status);
 
-        // Waiting for a free wire number. Only expiry can end it without one.
+        // Waiting for a free wire number. Only expiry or the operator can end it
+        // without one.
         _ = machine.Configure(MessageDeliveryStatus.Queued)
             .Permit(DeliveryTrigger.ReserveWireNumber, MessageDeliveryStatus.Pending)
-            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired);
+            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired)
+            .Permit(DeliveryTrigger.Cancel, MessageDeliveryStatus.Canceled);
 
         // A number is held. Every outcome is legal from here, including expiry.
         _ = machine.Configure(MessageDeliveryStatus.Pending)
@@ -174,7 +181,8 @@ public static class MessageDelivery
             .Permit(DeliveryTrigger.Reject, MessageDeliveryStatus.Rejected)
             .Permit(DeliveryTrigger.Timeout, MessageDeliveryStatus.Timeout)
             .Permit(DeliveryTrigger.Fail, MessageDeliveryStatus.Failed)
-            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired);
+            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired)
+            .Permit(DeliveryTrigger.Cancel, MessageDeliveryStatus.Canceled);
 
         // The wire is in use. An outcome can still arrive while the attempt runs,
         // so the terminal transitions stay available.
@@ -184,7 +192,8 @@ public static class MessageDelivery
             .Permit(DeliveryTrigger.Reject, MessageDeliveryStatus.Rejected)
             .Permit(DeliveryTrigger.Timeout, MessageDeliveryStatus.Timeout)
             .Permit(DeliveryTrigger.Fail, MessageDeliveryStatus.Failed)
-            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired);
+            .Permit(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired)
+            .Permit(DeliveryTrigger.Cancel, MessageDeliveryStatus.Canceled);
 
         // Terminal states accept nothing: a late or duplicate event cannot resurrect
         // a message that already resolved.
@@ -193,6 +202,7 @@ public static class MessageDelivery
         _ = machine.Configure(MessageDeliveryStatus.Timeout);
         _ = machine.Configure(MessageDeliveryStatus.Failed);
         _ = machine.Configure(MessageDeliveryStatus.Expired);
+        _ = machine.Configure(MessageDeliveryStatus.Canceled);
 
         return machine;
     }

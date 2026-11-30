@@ -54,11 +54,13 @@ public sealed class PacketQueryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task QueryService_RunsWithoutAnAvaloniaApplication()
+    public async Task QueryService_DoesNotRequireOrTouchTheAvaloniaApplication()
     {
-        // The read capability is an application service: a plain host with no
-        // Avalonia application instance must be able to construct it and query.
-        Assert.Null(Avalonia.Application.Current);
+        // The read capability is an application service: a plain host must be able to
+        // construct it and query, and querying must not reach into the UI host. The
+        // headless UI tests start an application in this process, so the guard is that
+        // a query neither creates nor replaces one.
+        Avalonia.Application? existing = Avalonia.Application.Current;
 
         using PacketQueryService service = new(_reader, _logger);
 
@@ -66,7 +68,7 @@ public sealed class PacketQueryServiceTests : IDisposable
             limit: 10, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
-        Assert.Null(Avalonia.Application.Current);
+        Assert.Same(existing, Avalonia.Application.Current);
     }
 
     [Fact]

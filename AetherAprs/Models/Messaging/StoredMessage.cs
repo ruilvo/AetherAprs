@@ -59,9 +59,10 @@ public sealed class StoredMessage
     public bool NoRoute { get; set; }
 
     /// <summary>
-    /// Name of the port that last carried the message, when known.
+    /// Names of the ports that carried the message, in transmission order. A
+    /// message is broadcast on every enabled TX route, so this is a set.
     /// </summary>
-    public string? RouteName { get; set; }
+    public IReadOnlyList<string> RouteNames { get; set; } = [];
 
     /// <summary>
     /// Ports that carried the same inbound message. A duplicate heard on another
@@ -73,8 +74,18 @@ public sealed class StoredMessage
     public int ReceivedPortCount => ReceivedPortIds.Count;
 
     /// <summary>
+    /// True while the operator can still stop the send: the message is outbound,
+    /// still in its delivery lifecycle, and still has a durable record to cancel.
+    /// </summary>
+    public bool IsCancelable => IsOutbound
+        && LogicalId is not null
+        && DeliveryStatus is MessageDeliveryStatus.Pending
+            or MessageDeliveryStatus.Queued
+            or MessageDeliveryStatus.Sending;
+
+    /// <summary>
     /// Route and attempt detail for outbound messages: how many attempts were
-    /// made, and which port carried them. Empty for inbound messages.
+    /// made, and which ports carried them. Empty for inbound messages.
     /// </summary>
     public string DeliveryDetailText
     {
@@ -109,9 +120,9 @@ public sealed class StoredMessage
                     break;
             }
 
-            if (!string.IsNullOrEmpty(RouteName))
+            if (RouteNames.Count > 0)
             {
-                parts.Add(Localization.Strings.Format("MessageDetailRoute", RouteName));
+                parts.Add(Localization.Strings.Format("MessageDetailRoute", string.Join(", ", RouteNames)));
             }
 
             if (NoRoute)
@@ -145,6 +156,7 @@ public sealed class StoredMessage
                 MessageDeliveryStatus.Timeout => $"⌛ {Localization.Strings.Get("Timeout")}",
                 MessageDeliveryStatus.Expired => $"⌛ {Localization.Strings.Get("Expired")}",
                 MessageDeliveryStatus.Failed => $"✗ {Localization.Strings.Get("Failed")}",
+                MessageDeliveryStatus.Canceled => $"⊘ {Localization.Strings.Get("Canceled")}",
                 _ => string.Empty
             };
         }

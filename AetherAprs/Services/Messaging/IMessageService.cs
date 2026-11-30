@@ -31,5 +31,14 @@ public interface IMessageService
 
     Task SendAsync(AprsAddress addressee, string text, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Cancels an outbound message that has not been acknowledged yet, so it stops
+    /// retrying and stops waiting for an acknowledgment.
+    /// </summary>
+    /// <param name="logicalId">The logical message identity.</param>
+    /// <param name="cancellationToken">Abandons the command.</param>
+    /// <returns><see langword="true"/> when the message was still open and is now cancelled.</returns>
+    Task<bool> CancelAsync(Guid logicalId, CancellationToken cancellationToken = default);
+
     ConversationThread GetOrCreateConversation(AprsAddress peer);
 }

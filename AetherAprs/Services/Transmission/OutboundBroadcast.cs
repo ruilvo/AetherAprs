@@ -23,14 +23,17 @@ namespace AetherAprs.Services.Transmission;
 public sealed record OutboundPortFailure(PortConfig Port, Exception Error);
 
 /// <summary>What one broadcast did on every route it was given.</summary>
-/// <param name="SentPortNames">The ports that accepted the packet, in the order they were tried.</param>
+/// <param name="SentPorts">The ports that accepted the packet, in the order they were tried.</param>
 /// <param name="Failures">The routes that refused it, with the reason.</param>
 public sealed record OutboundBroadcastResult(
-    IReadOnlyList<string> SentPortNames,
+    IReadOnlyList<PortConfig> SentPorts,
     IReadOnlyList<OutboundPortFailure> Failures)
 {
+    /// <summary>Names of the ports that accepted the packet, in the order they were tried.</summary>
+    public IReadOnlyList<string> SentPortNames => [.. SentPorts.Select(port => port.Name)];
+
     /// <summary>True when at least one route accepted the packet.</summary>
-    public bool AnySent => SentPortNames.Count > 0;
+    public bool AnySent => SentPorts.Count > 0;
 }
 
 /// <summary>
@@ -147,7 +150,7 @@ internal sealed class OutboundBroadcast(
         ArgumentNullException.ThrowIfNull(packet);
         ArgumentNullException.ThrowIfNull(ports);
 
-        List<string> sentPortNames = [with(ports.Count)];
+        List<PortConfig> sentPorts = [with(ports.Count)];
         List<OutboundPortFailure> failures = [with(ports.Count)];
 
         foreach (PortConfig port in ports)
@@ -179,7 +182,7 @@ internal sealed class OutboundBroadcast(
                 continue;
             }
 
-            sentPortNames.Add(port.Name);
+            sentPorts.Add(port);
 
             if (recordPerPort)
             {
@@ -187,7 +190,7 @@ internal sealed class OutboundBroadcast(
             }
         }
 
-        return new OutboundBroadcastResult(sentPortNames, failures);
+        return new OutboundBroadcastResult(sentPorts, failures);
     }
 
     /// <summary>

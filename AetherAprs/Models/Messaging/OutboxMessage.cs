@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 
 using AetherAprs.Models.Aprs;
 
@@ -22,6 +23,12 @@ public sealed record OutboxMessageDraft(
     DateTimeOffset? NextAttemptAt = null);
 
 /// <summary>Immutable view of one durable outbound message.</summary>
+/// <remarks>
+/// <see cref="RoutePortIds"/> is the set of ports that carried the last successful
+/// attempt: a message is broadcast on every enabled TX route, so the delivered route
+/// is a set rather than one port. <see cref="PortId"/> is the single port the
+/// attempt was recorded against.
+/// </remarks>
 public sealed record OutboxMessageSnapshot(
     Guid Id,
     AprsAddress Addressee,
@@ -32,7 +39,8 @@ public sealed record OutboxMessageSnapshot(
     DateTimeOffset CreatedAt,
     DateTimeOffset? NextAttemptAt,
     DateTimeOffset ExpiresAt,
-    Guid? PortId);
+    Guid? PortId,
+    IReadOnlyList<Guid> RoutePortIds);
 
 /// <summary>Result of offering a logical message to the outbox.</summary>
 public sealed record OutboxEnqueueResult(

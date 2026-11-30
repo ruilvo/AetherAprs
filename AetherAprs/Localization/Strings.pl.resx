@@ -243,6 +243,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="MessageDetailHeardOn" xml:space="preserve"><value>Odebrano na portach: {0}</value></data>
   <data name="MessageDetailNoRoute" xml:space="preserve"><value>Brak dostępnej trasy TX</value></data>
   <data name="Expired" xml:space="preserve"><value>Wygasła</value></data>
+  <data name="Canceled" xml:space="preserve"><value>Anulowano</value></data>
+  <data name="CancelSending" xml:space="preserve"><value>Anuluj wysyłanie</value></data>
   <data name="DisplaySettings" xml:space="preserve"><value>Ustawienia wyświetlania</value></data>
   <data name="DisplaySettingsDescription" xml:space="preserve"><value>Skonfiguruj zakres czasu pakietów wyświetlanych na liście i na mapie.</value></data>
   <data name="ThemeLabel" xml:space="preserve"><value>Motyw</value></data>

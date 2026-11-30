@@ -501,7 +501,7 @@ public sealed class MessageServiceTests
 
         StoredMessage stored = Assert.Single(Assert.Single(service.Conversations).Messages);
         Assert.Equal(MessageDeliveryStatus.Pending, stored.DeliveryStatus);
-        Assert.Null(stored.RouteName);
+        Assert.Empty(stored.RouteNames);
         Assert.True(stored.NoRoute);
         Assert.Empty(portService.SentPackets);
         Assert.Equal(1, service.PendingOutboundCount);
@@ -765,7 +765,7 @@ public sealed class MessageServiceTests
         ConversationThread thread = Assert.Single(service.Conversations);
         StoredMessage stored = Assert.Single(thread.Messages);
         Assert.NotNull(stored.MessageNumber);
-        Assert.Equal(port.Name, stored.RouteName);
+        Assert.Equal([port.Name], stored.RouteNames);
         Assert.Equal(0, stored.RetryCount);
         Assert.Equal(3, stored.MaxRetries);
         Assert.Equal(
@@ -794,6 +794,88 @@ public sealed class MessageServiceTests
         Assert.Equal(
             Localization.Strings.Format("MessageDetailRoute", port.Name),
             stored.DeliveryDetailText);
+    }
+
+    [Fact]
+    public async Task SendAsync_TwoEnabledTxPorts_ShowsEveryPortThatCarriedTheMessage()
+    {
+        PortConfig first = CreateTxPort();
+        PortConfig second = new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "TX-2",
+            IsEnabled = true,
+            IsTx = true,
+            IsRx = true,
+            TypeSettings = new AprsIsSettings()
+        };
+        FakePortService portService = new(first, second);
+        MessageService service = CreateMessageService(portService);
+
+        await service.SendAsync(
+            AprsAddress.FromCallsign(new Callsign("K0OTH", 7)),
+            "Hello",
+            TestContext.Current.CancellationToken);
+
+        StoredMessage stored = Assert.Single(Assert.Single(service.Conversations).Messages);
+        Assert.Equal([first.Name, second.Name], stored.RouteNames);
+        Assert.Equal(
+            Localization.Strings.Format("MessageDetailAttempts", 1, 4)
+                + " · " + Localization.Strings.Format(
+                    "MessageDetailRoute",
+                    string.Join(", ", first.Name, second.Name)),
+            stored.DeliveryDetailText);
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task CancelAsync_PendingMessage_MarksItCanceledAndLeavesTheRetryLoop()
+    {
+        PortConfig port = CreateTxPort();
+        FakePortService portService = new(port);
+        MessageService service = CreateMessageService(portService);
+
+        await service.SendAsync(
+            AprsAddress.FromCallsign(new Callsign("K0OTH", 7)),
+            "Hello",
+            TestContext.Current.CancellationToken);
+
+        StoredMessage stored = Assert.Single(Assert.Single(service.Conversations).Messages);
+        Assert.Equal(1, service.PendingOutboundCount);
+        Assert.True(stored.IsCancelable);
+
+        bool cancelled = await service.CancelAsync(
+            stored.LogicalId!.Value, TestContext.Current.CancellationToken);
+
+        Assert.True(cancelled);
+        Assert.Equal(MessageDeliveryStatus.Canceled, stored.DeliveryStatus);
+        Assert.Equal(0, service.PendingOutboundCount);
+        Assert.False(stored.IsCancelable);
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task CancelAsync_TheSecondTime_ReportsThatTheMessageAlreadyResolved()
+    {
+        PortConfig port = CreateTxPort();
+        FakePortService portService = new(port);
+        MessageService service = CreateMessageService(portService);
+
+        await service.SendAsync(
+            AprsAddress.FromCallsign(new Callsign("K0OTH", 7)),
+            "Hello",
+            TestContext.Current.CancellationToken);
+        StoredMessage stored = Assert.Single(Assert.Single(service.Conversations).Messages);
+
+        Assert.True(await service.CancelAsync(
+            stored.LogicalId!.Value, TestContext.Current.CancellationToken));
+        Assert.False(await service.CancelAsync(
+            stored.LogicalId!.Value, TestContext.Current.CancellationToken));
+        Assert.Equal(MessageDeliveryStatus.Canceled, stored.DeliveryStatus);
+
+        service.Dispose();
     }
 
     [Fact]

@@ -141,6 +141,66 @@ public sealed class MessageService : IMessageService, IDisposable
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default) => await LoadMessagesAsync(cancellationToken).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async Task<bool> CancelAsync(Guid logicalId, CancellationToken cancellationToken = default)
+    {
+        OutboxTransitionResult result = await _messageCommands
+            .CancelAsync(logicalId, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Outcome != OutboxTransitionOutcome.Applied)
+        {
+            _logger.LogInformation(
+                "Outbound message {MessageId} was already resolved ({Outcome}); nothing to cancel",
+                logicalId,
+                result.Outcome);
+            return false;
+        }
+
+        StoredMessage? message = null;
+        lock (_gate)
+        {
+            // The retry indexes find the message that would have been retried next;
+            // the thread is the fallback for a row that is displayed but no longer
+            // tracked, so the cancel is reflected wherever it is shown.
+            int? pendingNumber = _pendingMessages
+                .Where(pair => pair.Value.LogicalId == logicalId)
+                .Select(pair => (int?)pair.Key)
+                .FirstOrDefault();
+            if (pendingNumber is { } number)
+            {
+                message = _pendingMessages[number];
+                _pendingMessages.Remove(number);
+            }
+            else if (_queuedMessages.Remove(logicalId, out StoredMessage? queued))
+            {
+                message = queued;
+            }
+            else
+            {
+                message = _conversationList
+                    .SelectMany(thread => thread.Messages)
+                    .FirstOrDefault(stored => stored.LogicalId == logicalId);
+            }
+
+            if (message is not null)
+            {
+                message.DeliveryStatus = AdoptOutcome(message.DeliveryStatus, MessageDeliveryStatus.Canceled);
+                message.NextRetryTime = null;
+            }
+        }
+
+        if (message is not null)
+        {
+            _logger.LogInformation(
+                "Cancelled outbound message {MessageId} to {Peer}",
+                logicalId,
+                message.Peer);
+            NotifyConversationUpdated(message.Peer);
+        }
+
+        return true;
+    }
+
     public ConversationThread GetOrCreateConversation(AprsAddress peer)
     {
         ConversationThread thread;
@@ -342,8 +402,17 @@ public sealed class MessageService : IMessageService, IDisposable
 
         lock (_gate)
         {
-            message.RouteName = result.SentPortNames[0];
+            message.RouteNames = result.SentPortNames;
             message.NoRoute = false;
+        }
+
+        if (message.LogicalId is { } routeId)
+        {
+            // The route belongs to the message, not to the one port that happened to
+            // be first: the packet went out on every route the broadcast accepted.
+            await _messageCommands
+                .RecordRouteAsync(routeId, [.. result.SentPorts.Select(port => port.Id)], cancellationToken)
+                .ConfigureAwait(false);
         }
 
         _logger.LogInformation(
@@ -952,6 +1021,36 @@ public sealed class MessageService : IMessageService, IDisposable
         NotifyConversationUpdated(message.Peer);
     }
 
+    /// <summary>
+    /// Resolves the ports a message went out on to their current names. The stored
+    /// route is a set of ids, so a renamed port reads as its current name and a
+    /// removed one simply drops out.
+    /// </summary>
+    /// <param name="portIds">The durable route, when the record holds one.</param>
+    /// <param name="fallbackPortId">The single port recorded before routes were stored.</param>
+    private IReadOnlyList<string> ResolveRouteNames(IReadOnlyList<Guid>? portIds, Guid? fallbackPortId)
+    {
+        IReadOnlyList<Guid> ids = portIds is { Count: > 0 } route
+            ? route
+            : fallbackPortId is { } single ? [single] : [];
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        List<string> names = [with(ids.Count)];
+        foreach (Guid portId in ids)
+        {
+            PortConfig? port = _portService.Ports.FirstOrDefault(candidate => candidate.Id == portId);
+            if (port is not null)
+            {
+                names.Add(port.Name);
+            }
+        }
+
+        return names;
+    }
+
     private ConversationThread GetOrCreateConversationUnlocked(AprsAddress peer)
     {
         ConversationThread? existing = _conversationList.FirstOrDefault(c => c.Peer.Equals(peer));
@@ -1186,9 +1285,9 @@ public sealed class MessageService : IMessageService, IDisposable
                 IsOutbound = record.IsOutbound,
                 MessageNumber = record.Message.Number,
                 PortId = record.PortId,
-                RouteName = record.IsOutbound && record.PortId is { } routeId
-                    ? _portService.Ports.FirstOrDefault(p => p.Id == routeId)?.Name
-                    : null,
+                RouteNames = record.IsOutbound
+                    ? ResolveRouteNames(durable?.RoutePortIds, record.PortId)
+                    : [],
                 DeliveryStatus = durable?.Status,
                 RetryCount = durable is null ? 0 : Math.Max(0, durable.AttemptCount - 1),
                 MaxRetries = settings.MessageMaxRetries,
@@ -1231,9 +1330,7 @@ public sealed class MessageService : IMessageService, IDisposable
                 IsOutbound = true,
                 MessageNumber = snapshot.MessageNumber,
                 PortId = snapshot.PortId,
-                RouteName = snapshot.PortId is { } openRouteId
-                    ? _portService.Ports.FirstOrDefault(p => p.Id == openRouteId)?.Name
-                    : null,
+                RouteNames = ResolveRouteNames(snapshot.RoutePortIds, snapshot.PortId),
                 DeliveryStatus = snapshot.Status,
                 RetryCount = Math.Max(0, snapshot.AttemptCount - 1),
                 MaxRetries = settings.MessageMaxRetries,

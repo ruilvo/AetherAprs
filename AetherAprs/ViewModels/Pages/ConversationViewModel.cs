@@ -136,6 +136,30 @@ public partial class ConversationViewModel(
     private bool CanSend() => !IsSending;
 
     /// <summary>
+    /// Stops an outbound message that is still waiting. The durable record is
+    /// cancelled, so it is not retried and a late acknowledgment cannot revive it.
+    /// </summary>
+    /// <param name="message">The conversation entry the operator tapped on.</param>
+    [RelayCommand]
+    private async Task CancelSendAsync(StoredMessage? message)
+    {
+        if (message?.LogicalId is not { } logicalId)
+        {
+            return;
+        }
+
+        try
+        {
+            await messageService.CancelAsync(logicalId).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Failed to cancel the outbound message");
+            ErrorMessage = UserFacingFailure.Describe(ex);
+        }
+    }
+
+    /// <summary>
     /// Creates a template picker dialog for the current conversation state.
     /// When the destination parses to an address the templates are scoped to
     /// that peer; otherwise all templates are offered. For existing

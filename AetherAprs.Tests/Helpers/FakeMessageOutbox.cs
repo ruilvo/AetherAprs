@@ -94,6 +94,58 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
         }
     }
 
+    public Task<OutboxTransitionResult> RecordRouteAsync(
+        Guid id,
+        IReadOnlyList<Guid> portIds,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            if (!_messages.TryGetValue(id, out Entry? entry))
+            {
+                return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.UnknownMessage, null));
+            }
+
+            if (!IsOpen(entry.Status))
+            {
+                return Task.FromResult(new OutboxTransitionResult(
+                    OutboxTransitionOutcome.AlreadyTerminal,
+                    ToSnapshot(entry)));
+            }
+
+            entry.RoutePortIds = [.. portIds];
+            if (portIds.Count > 0)
+            {
+                entry.PortId = portIds[0];
+            }
+
+            Raise(ToSnapshot(entry));
+            return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.Applied, ToSnapshot(entry)));
+        }
+    }
+
+    public Task<OutboxTransitionResult> CancelAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            if (!_messages.TryGetValue(id, out Entry? entry))
+            {
+                return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.UnknownMessage, null));
+            }
+
+            if (!IsOpen(entry.Status))
+            {
+                return Task.FromResult(new OutboxTransitionResult(
+                    OutboxTransitionOutcome.AlreadyTerminal,
+                    ToSnapshot(entry)));
+            }
+
+            Complete(entry, MessageDeliveryStatus.Canceled);
+            Raise(ToSnapshot(entry));
+            return Task.FromResult(new OutboxTransitionResult(OutboxTransitionOutcome.Applied, ToSnapshot(entry)));
+        }
+    }
+
     public Task<OutboxTransitionResult> TryReserveNumberAsync(
         Guid id,
         DateTimeOffset nextAttemptAt,
@@ -247,7 +299,8 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
 
     private static OutboxMessageSnapshot ToSnapshot(Entry entry) => new(
         entry.Id, entry.Addressee, entry.Text, entry.MessageNumber, entry.Status,
-        entry.AttemptCount, entry.CreatedAt, entry.NextAttemptAt, entry.ExpiresAt, entry.PortId);
+        entry.AttemptCount, entry.CreatedAt, entry.NextAttemptAt, entry.ExpiresAt, entry.PortId,
+        entry.RoutePortIds);
 
     private OutboxMessageSnapshot ToSnapshot(Guid id) =>
         ToSnapshot(_messages[id]);
@@ -267,6 +320,7 @@ internal sealed class FakeMessageOutbox : IMessageCommands, IMessageQueries
         public required DateTimeOffset ExpiresAt { get; init; }
         public DateTimeOffset? NextAttemptAt { get; set; }
         public DateTimeOffset? NumberReleaseAt { get; set; }
-        public Guid? PortId { get; init; }
+        public Guid? PortId { get; set; }
+        public IReadOnlyList<Guid> RoutePortIds { get; set; } = [];
     }
 }

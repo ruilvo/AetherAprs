@@ -28,6 +28,7 @@ public sealed class MessageDeliveryTests
     [InlineData(MessageDeliveryStatus.Timeout)]
     [InlineData(MessageDeliveryStatus.Failed)]
     [InlineData(MessageDeliveryStatus.Expired)]
+    [InlineData(MessageDeliveryStatus.Canceled)]
     public void ResolvedStates_AreTerminal(MessageDeliveryStatus status)
     {
         Assert.False(MessageDelivery.IsOpen(status));
@@ -51,12 +52,21 @@ public sealed class MessageDeliveryTests
             MessageDelivery.Fire(MessageDeliveryStatus.Queued, DeliveryTrigger.ReserveWireNumber));
     }
 
+    [Fact]
+    public void QueuedMessage_CanBeCancelledWithoutANumber()
+    {
+        Assert.Equal(
+            MessageDeliveryStatus.Canceled,
+            MessageDelivery.Fire(MessageDeliveryStatus.Queued, DeliveryTrigger.Cancel));
+    }
+
     [Theory]
     [InlineData(DeliveryTrigger.Acknowledge, MessageDeliveryStatus.Acknowledged)]
     [InlineData(DeliveryTrigger.Reject, MessageDeliveryStatus.Rejected)]
     [InlineData(DeliveryTrigger.Timeout, MessageDeliveryStatus.Timeout)]
     [InlineData(DeliveryTrigger.Fail, MessageDeliveryStatus.Failed)]
     [InlineData(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired)]
+    [InlineData(DeliveryTrigger.Cancel, MessageDeliveryStatus.Canceled)]
     public void PendingMessage_ReachesEveryTerminalOutcome(
         DeliveryTrigger trigger,
         MessageDeliveryStatus expected)
@@ -72,6 +82,7 @@ public sealed class MessageDeliveryTests
     [InlineData(DeliveryTrigger.Timeout, MessageDeliveryStatus.Timeout)]
     [InlineData(DeliveryTrigger.Fail, MessageDeliveryStatus.Failed)]
     [InlineData(DeliveryTrigger.Expire, MessageDeliveryStatus.Expired)]
+    [InlineData(DeliveryTrigger.Cancel, MessageDeliveryStatus.Canceled)]
     public void InFlightMessage_ReachesEveryTerminalOutcome(
         DeliveryTrigger trigger,
         MessageDeliveryStatus expected)
@@ -96,6 +107,7 @@ public sealed class MessageDeliveryTests
     [InlineData(MessageDeliveryStatus.Timeout)]
     [InlineData(MessageDeliveryStatus.Failed)]
     [InlineData(MessageDeliveryStatus.Expired)]
+    [InlineData(MessageDeliveryStatus.Canceled)]
     public void TerminalMessage_RejectsEveryTrigger(MessageDeliveryStatus status)
     {
         // A duplicate ACK or a late retry deadline must never resurrect a message that
@@ -112,6 +124,7 @@ public sealed class MessageDeliveryTests
     [InlineData(MessageDeliveryStatus.Timeout)]
     [InlineData(MessageDeliveryStatus.Failed)]
     [InlineData(MessageDeliveryStatus.Expired)]
+    [InlineData(MessageDeliveryStatus.Canceled)]
     public void TerminalMessage_FireReportsTheIllegalTrigger(MessageDeliveryStatus status)
     {
         Assert.Throws<InvalidOperationException>(
@@ -148,6 +161,7 @@ public sealed class MessageDeliveryTests
     [InlineData(MessageDeliveryStatus.Timeout, DeliveryTrigger.Timeout)]
     [InlineData(MessageDeliveryStatus.Failed, DeliveryTrigger.Fail)]
     [InlineData(MessageDeliveryStatus.Expired, DeliveryTrigger.Expire)]
+    [InlineData(MessageDeliveryStatus.Canceled, DeliveryTrigger.Cancel)]
     public void TriggerForOutcome_RoundTripsEveryTerminalStatus(
         MessageDeliveryStatus outcome,
         DeliveryTrigger expected)

@@ -185,6 +185,9 @@ public sealed class MessagesViewModelTests : TestFixtureBase
         public Task SendAsync(AprsAddress addressee, string text, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        public Task<bool> CancelAsync(Guid logicalId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

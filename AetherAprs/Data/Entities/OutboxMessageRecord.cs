@@ -54,4 +54,11 @@ public sealed class OutboxMessageRecord
 
     /// <summary>Last port used for a transmission attempt.</summary>
     public Guid? PortId { get; set; }
+
+    /// <summary>
+    /// Every port that carried the last successful attempt, as a comma-separated
+    /// list of port ids. A message is broadcast on every enabled TX route, so the
+    /// delivered route is a set rather than one port.
+    /// </summary>
+    public string? RoutePortIds { get; set; }
 }

@@ -243,6 +243,69 @@ public sealed class OutboxMessageStoreTests : IAsyncDisposable
         Assert.Contains(enqueued.Id, delivered);
     }
 
+    [Fact]
+    public async Task CancelAsync_MarksAnOpenMessageCanceledAndDropsItFromOpenWork()
+    {
+        OutboxEnqueueResult enqueued = await _store.EnqueueAsync(
+            CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
+
+        OutboxTransitionResult cancelled = await _store.CancelAsync(
+            enqueued.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutboxTransitionOutcome.Applied, cancelled.Outcome);
+        Assert.Equal(MessageDeliveryStatus.Canceled, cancelled.Message?.Status);
+        Assert.Empty(await _store.GetOpenAsync(500, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CancelAsync_OnAMessageThatAlreadyResolved_ReportsAlreadyTerminal()
+    {
+        OutboxEnqueueResult enqueued = await _store.EnqueueAsync(
+            CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
+        await _store.ApplyDeliveryOutcomeAsync(
+            enqueued.Id, MessageDeliveryStatus.Acknowledged, TestContext.Current.CancellationToken);
+
+        OutboxTransitionResult cancelled = await _store.CancelAsync(
+            enqueued.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutboxTransitionOutcome.AlreadyTerminal, cancelled.Outcome);
+        Assert.Equal(MessageDeliveryStatus.Acknowledged, cancelled.Message?.Status);
+    }
+
+    [Fact]
+    public async Task RecordRouteAsync_KeepsEveryPortTheMessageWentOutOn()
+    {
+        OutboxEnqueueResult enqueued = await _store.EnqueueAsync(
+            CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
+        Guid firstPort = Guid.CreateVersion7();
+        Guid secondPort = Guid.CreateVersion7();
+
+        await _store.RecordRouteAsync(
+            enqueued.Id, [firstPort, secondPort], TestContext.Current.CancellationToken);
+
+        OutboxMessageSnapshot? stored = await _store.GetAsync(
+            enqueued.Id, TestContext.Current.CancellationToken);
+        Assert.NotNull(stored);
+        Assert.Equal([firstPort, secondPort], stored.RoutePortIds);
+    }
+
+    [Fact]
+    public async Task RecordRouteAsync_OnAMessageThatAlreadyResolved_LeavesTheRouteAlone()
+    {
+        OutboxEnqueueResult enqueued = await _store.EnqueueAsync(
+            CreateDraft(Guid.CreateVersion7()), TestContext.Current.CancellationToken);
+        Guid port = Guid.CreateVersion7();
+        await _store.RecordRouteAsync(enqueued.Id, [port], TestContext.Current.CancellationToken);
+        await _store.ApplyDeliveryOutcomeAsync(
+            enqueued.Id, MessageDeliveryStatus.Acknowledged, TestContext.Current.CancellationToken);
+
+        OutboxTransitionResult late = await _store.RecordRouteAsync(
+            enqueued.Id, [Guid.CreateVersion7()], TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutboxTransitionOutcome.AlreadyTerminal, late.Outcome);
+        Assert.Equal([port], late.Message?.RoutePortIds);
+    }
+
     private OutboxMessageDraft CreateDraft(Guid id, DateTimeOffset? expiresAt = null) => new(
         id,
         Peer,

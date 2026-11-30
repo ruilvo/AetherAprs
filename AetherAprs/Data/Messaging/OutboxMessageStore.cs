@@ -167,6 +167,54 @@ internal sealed class OutboxMessageStore(
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Records the ports the last attempt went out on. The message is broadcast on
+    /// every enabled TX route, so the route is a set; it is written after the
+    /// transmission, like every other fact about the wire.
+    /// </summary>
+    /// <param name="id">The logical message identity.</param>
+    /// <param name="portIds">The ports that accepted the packet, in transmission order.</param>
+    /// <param name="cancellationToken">Abandons the write.</param>
+    public Task<OutboxTransitionResult> RecordRouteAsync(
+        Guid id,
+        IReadOnlyList<Guid> portIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(portIds);
+        string? route = FormatRoute(portIds);
+        return TransitionAsync("outbox.record-route", id, (record, now) =>
+        {
+            if (!MessageDelivery.IsOpen(record.Status))
+            {
+                return false;
+            }
+
+            record.RoutePortIds = route;
+            record.PortId = portIds.Count > 0 ? portIds[0] : record.PortId;
+            record.UpdatedAt = now.UtcDateTime;
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Cancels an open message so it stops retrying and stops waiting for an
+    /// acknowledgment. A terminal message is reported as such rather than being
+    /// resurrected.
+    /// </summary>
+    /// <param name="id">The logical message identity.</param>
+    /// <param name="cancellationToken">Abandons the write.</param>
+    public Task<OutboxTransitionResult> CancelAsync(Guid id, CancellationToken cancellationToken = default)
+        => TransitionAsync("outbox.cancel", id, (record, now) =>
+        {
+            if (!MessageDelivery.IsOpen(record.Status))
+            {
+                return false;
+            }
+
+            Complete(record, DeliveryTrigger.Cancel, now);
+            return true;
+        }, cancellationToken);
+
     public async Task<IReadOnlyList<OutboxMessageSnapshot>> ExpireAsync(
         DateTimeOffset asOf,
         CancellationToken cancellationToken = default)
@@ -345,6 +393,18 @@ internal sealed class OutboxMessageStore(
 
     private static AprsSsid ToStoredSsid(AprsAddress address) => (AprsSsid)(address.Ssid ?? 0);
 
+    /// <summary>Stores a route as the port ids the message went out on.</summary>
+    /// <param name="portIds">The ports that accepted the packet.</param>
+    private static string? FormatRoute(IReadOnlyList<Guid> portIds) =>
+        portIds.Count == 0 ? null : string.Join(",", portIds);
+
+    /// <summary>Reads back a stored route, tolerating rows written before it existed.</summary>
+    /// <param name="routePortIds">The stored comma-separated port ids.</param>
+    private static IReadOnlyList<Guid> ParseRoute(string? routePortIds) =>
+        string.IsNullOrEmpty(routePortIds)
+            ? []
+            : [.. routePortIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse)];
+
     private static OutboxMessageSnapshot ToSnapshot(OutboxMessageRecord record) => new(
         record.Id,
         AprsAddress.FromStored(record.AddresseeBase, (int)record.AddresseeSsid),
@@ -355,7 +415,8 @@ internal sealed class OutboxMessageStore(
         new DateTimeOffset(record.CreatedAt, TimeSpan.Zero),
         record.NextAttemptAt.HasValue ? new DateTimeOffset(record.NextAttemptAt.Value, TimeSpan.Zero) : null,
         new DateTimeOffset(record.ExpiresAt, TimeSpan.Zero),
-        record.PortId);
+        record.PortId,
+        ParseRoute(record.RoutePortIds));
 
     private static OutboxEnqueueResult ToEnqueueResult(OutboxMessageRecord record, bool isNew) => new(
         record.Id,

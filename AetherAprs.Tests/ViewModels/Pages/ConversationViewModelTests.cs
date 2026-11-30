@@ -243,6 +243,53 @@ public sealed class ConversationViewModelTests : TestFixtureBase
         Assert.Equal("K0PEER-1", vm.DestinationAddress);
     }
 
+    [Fact]
+    public async Task CancelSend_Command_CancelsTheMessageItWasGiven()
+    {
+        AprsAddress peer = AprsAddress.FromCallsign(new Callsign("K0PEER", 1));
+        IMessageService messageService = Substitute.For<IMessageService>();
+        messageService.GetOrCreateConversation(peer).Returns(new ConversationThread(peer));
+        messageService.CancelAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        ConversationViewModel vm = CreateViewModel(messageService);
+        vm.Initialize(peer);
+        Guid logicalId = Guid.CreateVersion7();
+        StoredMessage message = new()
+        {
+            Peer = peer,
+            Text = "Ping",
+            Timestamp = DateTimeOffset.UtcNow,
+            IsOutbound = true,
+            LogicalId = logicalId,
+            DeliveryStatus = MessageDeliveryStatus.Pending
+        };
+
+        await vm.CancelSendCommand.ExecuteAsync(message);
+
+        await messageService.Received(1).CancelAsync(logicalId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CancelSend_ForAMessageWithoutADurableRecord_DoesNotTouchTheService()
+    {
+        AprsAddress peer = AprsAddress.FromCallsign(new Callsign("K0PEER", 1));
+        IMessageService messageService = Substitute.For<IMessageService>();
+        messageService.GetOrCreateConversation(peer).Returns(new ConversationThread(peer));
+        ConversationViewModel vm = CreateViewModel(messageService);
+        vm.Initialize(peer);
+        StoredMessage message = new()
+        {
+            Peer = peer,
+            Text = "Ping",
+            Timestamp = DateTimeOffset.UtcNow,
+            IsOutbound = true,
+            DeliveryStatus = MessageDeliveryStatus.Pending
+        };
+
+        await vm.CancelSendCommand.ExecuteAsync(message);
+
+        await messageService.DidNotReceive().CancelAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
     private static ConversationViewModel CreateViewModel(
         IMessageService messageService,
         IMessageTemplateService? templateService = null,
@@ -293,6 +340,9 @@ public sealed class ConversationViewModelTests : TestFixtureBase
         }
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<bool> CancelAsync(Guid logicalId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     [Fact]

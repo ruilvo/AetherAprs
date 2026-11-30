@@ -53,4 +53,9 @@ public enum MessageDeliveryStatus
     /// the durable record stays <see cref="Pending"/> while the wire is used.
     /// </summary>
     Sending = 7,
+
+    /// <summary>
+    /// The operator cancelled the send before it was acknowledged.
+    /// </summary>
+    Canceled = 8,
 }

@@ -34,6 +34,21 @@ public interface IMessageCommands
         DateTimeOffset nextAttemptAt,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records the ports the last attempt went out on, so the conversation can show
+    /// every route that carried the message instead of only the first one.
+    /// </summary>
+    Task<OutboxTransitionResult> RecordRouteAsync(
+        Guid id,
+        IReadOnlyList<Guid> portIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Cancels an open message: it stops retrying and stops waiting for an
+    /// acknowledgment. A message that already resolved is reported as such.
+    /// </summary>
+    Task<OutboxTransitionResult> CancelAsync(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Reserves a wire number for a queued message once one is free.</summary>
     /// <param name="id">The logical message identity.</param>
     /// <param name="nextAttemptAt">When the next transmission attempt is due.</param>
