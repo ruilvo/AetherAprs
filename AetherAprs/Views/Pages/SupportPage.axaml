@@ -143,28 +143,38 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <!-- Local storage -->
         <StackPanel Spacing="12">
           <TextBlock Classes="SectionTitle"
-                     Text="{loc:Loc StorageHealthSection}" />
+                     Text="{loc:Loc SupportDatabaseSection}" />
 
           <TextBlock Classes="Body2"
-                     Text="{loc:Loc StorageHealthDescription}"
+                     Text="{loc:Loc SupportDatabaseDescription}"
                      TextWrapping="Wrap"
                      Foreground="{DynamicResource MaterialBodyLightBrush}" />
 
           <controls:Card Classes="StandardCard">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <TextBlock Grid.Column="0"
-                         Text="{Binding StorageHealthDescription}"
-                         TextWrapping="Wrap"
-                         VerticalAlignment="Center"
-                         Classes="Body2" />
-              <Button Grid.Column="1"
-                      Content="{loc:Loc StorageHealthRefresh}"
-                      Command="{Binding RefreshStorageHealthCommand}"
-                      MinWidth="80"
-                      MinHeight="48"
-                      Classes="Outline"
-                      VerticalAlignment="Center" />
-            </Grid>
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="Subtitle1" Text="{loc:Loc SupportDatabaseSizeLabel}" />
+                <TextBlock Classes="Body2"
+                           Text="{Binding DatabaseSizeText}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <Button Grid.Column="0"
+                        Content="{loc:Loc SupportCompact}"
+                        Command="{Binding CompactDatabaseCommand}"
+                        MinHeight="48"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Classes="Outline" />
+                <Button Grid.Column="1"
+                        Content="{loc:Loc SupportClearAllData}"
+                        Command="{Binding ClearAllDataCommand}"
+                        MinHeight="48"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Classes="Outline" />
+              </Grid>
+            </StackPanel>
           </controls:Card>
         </StackPanel>
 

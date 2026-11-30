@@ -13,6 +13,7 @@ using AetherAprs.Data.Entities;
 using AetherAprs.Imaging;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Configuration;
+using AetherAprs.Services.Maintenance;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
 
@@ -77,6 +78,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
     private readonly IPortService _portService;
     private readonly IPacketQueryService _packetQueryService;
     private readonly IPacketStorageService _packetStorageService;
+    private readonly ILocalDataMaintenanceService _maintenanceService;
     private readonly IConfigurationService _configurationService;
     private readonly IPacketViewFilterService _filterService;
     private readonly AprsSymbolMapConverter _symbolConverter;
@@ -104,6 +106,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         IPortService portService,
         IPacketQueryService packetQueryService,
         IPacketStorageService packetStorageService,
+        ILocalDataMaintenanceService maintenanceService,
         IConfigurationService configurationService,
         IPacketViewFilterService filterService,
         AprsSymbolMapConverter symbolConverter,
@@ -113,6 +116,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         _portService = portService ?? throw new ArgumentNullException(nameof(portService));
         _packetQueryService = packetQueryService ?? throw new ArgumentNullException(nameof(packetQueryService));
         _packetStorageService = packetStorageService ?? throw new ArgumentNullException(nameof(packetStorageService));
+        _maintenanceService = maintenanceService ?? throw new ArgumentNullException(nameof(maintenanceService));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
         _filterService = filterService ?? throw new ArgumentNullException(nameof(filterService));
         _symbolConverter = symbolConverter ?? throw new ArgumentNullException(nameof(symbolConverter));
@@ -133,7 +137,22 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
         // Subscribe to events that should trigger map updates
         _packetStorageService.PacketStored += OnPacketStored;
+        _maintenanceService.DataCleared += OnDataCleared;
         _filterService.FiltersChanged += OnFiltersChanged;
+    }
+
+    private void OnDataCleared(object? sender, LocalDataClearResult result)
+    {
+        // Only packet-backed categories change what the map draws; clearing tiles or
+        // diagnostics must not cost a rebuild.
+        if (_disposed
+            || result.Category is not (LocalDataCategory.PacketHistory or LocalDataCategory.Messages
+                or LocalDataCategory.PendingOutbound or LocalDataCategory.AllData))
+        {
+            return;
+        }
+
+        ScheduleRebuild();
     }
 
     private void OnPacketStored(object? sender, EventArgs e)
@@ -816,6 +835,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             // Unsubscribe BEFORE flagging disposed so no event handler can throw
             // into a publisher during the teardown window (M5).
             _packetStorageService.PacketStored -= OnPacketStored;
+            _maintenanceService.DataCleared -= OnDataCleared;
             _filterService.FiltersChanged -= OnFiltersChanged;
             _disposed = true;
             running = _rebuildCancellation;

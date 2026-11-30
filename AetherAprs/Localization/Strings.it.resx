@@ -499,13 +499,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketRetentionMaxRowsDescription" xml:space="preserve"><value>Oltre questo numero vengono rimossi prima i pacchetti più vecchi. I messaggi in uscita in attesa vengono sempre conservati.</value></data>
   <data name="ValidationRetentionDaysRange" xml:space="preserve"><value>La conservazione deve essere compresa tra {0} e {1} giorni</value></data>
   <data name="ValidationRetentionRowsRange" xml:space="preserve"><value>Il numero massimo di pacchetti memorizzati deve essere compreso tra {0} e {1}</value></data>
-  <data name="StorageHealthSection" xml:space="preserve"><value>Spazio locale</value></data>
-  <data name="StorageHealthDescription" xml:space="preserve"><value>Spazio libero sul volume che contiene il database, le cache e i log.</value></data>
-  <data name="StorageHealthUnknown" xml:space="preserve"><value>Questo dispositivo non riporta lo spazio libero.</value></data>
-  <data name="StorageHealthHealthy" xml:space="preserve"><value>{0} disponibili.</value></data>
-  <data name="StorageHealthWarning" xml:space="preserve"><value>Solo {0} disponibili. I pacchetti più vecchi verranno rimossi prima del periodo di conservazione.</value></data>
-  <data name="StorageHealthCritical" xml:space="preserve"><value>Solo {0} disponibili. Non sarà possibile salvare nuovi pacchetti e cache finché non viene liberato spazio.</value></data>
-  <data name="StorageHealthRefresh" xml:space="preserve"><value>Controlla di nuovo</value></data>
+  <data name="SupportDatabaseSection" xml:space="preserve"><value>Database</value></data>
+  <data name="SupportDatabaseDescription" xml:space="preserve"><value>Dimensione del database locale che contiene pacchetti, messaggi e tessere della mappa.</value></data>
+  <data name="SupportDatabaseSizeLabel" xml:space="preserve"><value>Dimensione del database</value></data>
+  <data name="SupportDatabaseSizeUnknown" xml:space="preserve"><value>Dimensione non disponibile.</value></data>
+  <data name="SupportCompact" xml:space="preserve"><value>Compatta</value></data>
+  <data name="SupportClearAllData" xml:space="preserve"><value>Cancella tutti i dati</value></data>
+  <data name="SupportClearConfirmationAllData" xml:space="preserve"><value>Cancellare tutta la cronologia dei pacchetti, i messaggi, i messaggi in uscita in sospeso e le tessere mappa offline, quindi ridurre il database? Impostazioni, porte e beacon vengono mantenuti. L'operazione non può essere annullata.</value></data>
+  <data name="SupportClearedAllDataFeedback" xml:space="preserve"><value>Rimosse {0} righe e database compattato.</value></data>
+  <data name="SupportCompactedFeedback" xml:space="preserve"><value>Database compattato da {0} a {1}.</value></data>
   <data name="FailureNoTransmitRoute" xml:space="preserve"><value>Nessuna porta è abilitata alla trasmissione. Abilita una porta in Porte per inviare questo.</value></data>
   <data name="FailureUnknownObject" xml:space="preserve"><value>Questo oggetto non è stato ricevuto, quindi non c'è una posizione da segnalare.</value></data>
   <data name="FailureTransmissionRejected" xml:space="preserve"><value>Il trasporto non ha accettato la trasmissione.</value></data>

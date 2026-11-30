@@ -183,6 +183,101 @@ public sealed class SupportViewModelTests
     }
 
     [Fact]
+    public async Task LoadAsync_ShowsTheDatabaseSize()
+    {
+        _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(5L * 1024 * 1024));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(StorageSizeFormatter.Format(5L * 1024 * 1024), viewModel.DatabaseSizeText);
+        Assert.NotEqual("0 B", viewModel.DatabaseSizeText);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenSizeReadFails_ShowsUnavailableInsteadOfThrowing()
+    {
+        _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<long>(new System.IO.IOException("locked")));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(AetherAprs.Localization.Strings.Get("SupportDatabaseSizeUnknown"), viewModel.DatabaseSizeText);
+    }
+
+    [Fact]
+    public async Task CompactDatabase_CompactsWithoutConfirmationOrClearing()
+    {
+        _maintenanceService.CompactDatabaseAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new DatabaseCompactionResult(8L * 1024 * 1024, 1L * 1024 * 1024)));
+        _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(1L * 1024 * 1024));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.CompactDatabaseCommand.ExecuteAsync(null);
+
+        await _maintenanceService.Received(1).CompactDatabaseAsync(Arg.Any<CancellationToken>());
+        await _maintenanceService.DidNotReceive().ClearAllDataAsync(Arg.Any<CancellationToken>());
+        await _confirmationDialogService.DidNotReceive()
+            .ShowConfirmationAsync(Arg.Any<string>(), Arg.Any<string>());
+        _transientFeedbackService.Received(1).Show(Arg.Any<string>());
+        Assert.Equal(StorageSizeFormatter.Format(1L * 1024 * 1024), viewModel.DatabaseSizeText);
+        Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
+    public async Task ClearAllData_WhenConfirmed_ClearsThenCompactsAndRefreshesSize()
+    {
+        _maintenanceService.ClearAllDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new LocalDataClearResult(LocalDataCategory.AllData, RemovedRows)));
+        _maintenanceService.CompactDatabaseAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new DatabaseCompactionResult(8L * 1024 * 1024, 100)));
+        _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(100L));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.ClearAllDataCommand.ExecuteAsync(null);
+
+        Received.InOrder(() =>
+        {
+            _maintenanceService.ClearAllDataAsync(Arg.Any<CancellationToken>());
+            _maintenanceService.CompactDatabaseAsync(Arg.Any<CancellationToken>());
+            _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>());
+        });
+        Assert.Equal(StorageSizeFormatter.Format(100L), viewModel.DatabaseSizeText);
+        Assert.Contains("7", viewModel.PacketHistoryStatus);
+        Assert.False(viewModel.IsBusy);
+    }
+
+    [Fact]
+    public async Task ClearAllData_WhenConfirmationIsCancelled_DoesNothing()
+    {
+        _confirmationDialogService.ShowConfirmationAsync(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(Task.FromResult(false));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.ClearAllDataCommand.ExecuteAsync(null);
+
+        await _maintenanceService.DidNotReceive().ClearAllDataAsync(Arg.Any<CancellationToken>());
+        await _maintenanceService.DidNotReceive().CompactDatabaseAsync(Arg.Any<CancellationToken>());
+        _transientFeedbackService.DidNotReceive().Show(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ClearPacketHistory_RefreshesTheDatabaseSize()
+    {
+        _maintenanceService.GetDatabaseSizeBytesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(2048L));
+        SupportViewModel viewModel = CreateViewModel();
+
+        await viewModel.ClearPacketHistoryCommand.ExecuteAsync(null);
+
+        Assert.Equal(StorageSizeFormatter.Format(2048L), viewModel.DatabaseSizeText);
+    }
+
+    [Fact]
     public void GenerateReportPreview_FillsPreviewFromBuilderWithoutClearing()
     {
         const string report = "{\n  \"schemaVersion\": 1\n}";

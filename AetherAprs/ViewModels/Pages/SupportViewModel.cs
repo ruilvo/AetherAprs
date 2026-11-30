@@ -25,15 +25,13 @@ namespace AetherAprs.ViewModels.Pages;
 /// or writes the report; it only renders what the builder produced so the operator
 /// can review it before choosing to share it elsewhere.
 /// </remarks>
-public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadable
+public partial class SupportViewModel : ViewModelBase, IPageLoadable
 {
     private readonly ILocalDataMaintenanceService _maintenanceService;
     private readonly IConfirmationDialogService _confirmationDialogService;
     private readonly ITransientFeedbackService _transientFeedbackService;
     private readonly ISupportReportBuilder _supportReportBuilder;
     private readonly INavigationService _navigationService;
-    private readonly IStorageHealthMonitor? _storageHealthMonitor;
-    private bool _disposed;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ClearPacketHistoryCommand))]
@@ -41,6 +39,8 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
     [NotifyCanExecuteChangedFor(nameof(ClearPendingOutboundCommand))]
     [NotifyCanExecuteChangedFor(nameof(ClearOfflineMapTilesCommand))]
     [NotifyCanExecuteChangedFor(nameof(ClearDiagnosticsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CompactDatabaseCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ClearAllDataCommand))]
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
@@ -62,99 +62,93 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
     public partial string ReportPreview { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial string StorageHealthDescription { get; set; } =
-        Strings.Get("StorageHealthUnknown");
-
-    [ObservableProperty]
-    public partial bool HasStoragePressure { get; set; }
+    public partial string DatabaseSizeText { get; set; } = Strings.Get("SupportDatabaseSizeUnknown");
 
     public SupportViewModel(
         ILocalDataMaintenanceService maintenanceService,
         IConfirmationDialogService confirmationDialogService,
         ITransientFeedbackService transientFeedbackService,
         ISupportReportBuilder supportReportBuilder,
-        INavigationService navigationService,
-        IStorageHealthMonitor? storageHealthMonitor = null)
+        INavigationService navigationService)
     {
         _maintenanceService = maintenanceService;
         _confirmationDialogService = confirmationDialogService;
         _transientFeedbackService = transientFeedbackService;
         _supportReportBuilder = supportReportBuilder;
         _navigationService = navigationService;
-        _storageHealthMonitor = storageHealthMonitor;
-
-        if (_storageHealthMonitor is not null)
-        {
-            _storageHealthMonitor.HealthChanged += OnStorageHealthChanged;
-            ApplyStorageHealth(_storageHealthMonitor.Current);
-        }
-    }
-
-    private void OnStorageHealthChanged(object? sender, StorageHealthSnapshot snapshot) =>
-        ApplyStorageHealth(snapshot);
-
-    /// <summary>
-    /// Detaches from the shared storage monitor. The page is transient while the
-    /// monitor is a singleton, so without this the monitor would keep every page
-    /// it ever reported to alive.
-    /// </summary>
-    public void Dispose()
-    {
-        GC.SuppressFinalize(this);
-
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-
-        if (_storageHealthMonitor is not null)
-        {
-            _storageHealthMonitor.HealthChanged -= OnStorageHealthChanged;
-        }
     }
 
     /// <summary>
-    /// Renders one observation. A missing free-space figure is reported as
-    /// unknown instead of as plenty of room, so an unavailable probe never looks
-    /// like a healthy volume.
-    /// </summary>
-    private void ApplyStorageHealth(StorageHealthSnapshot snapshot)
-    {
-        HasStoragePressure = snapshot.NeedsAttention;
-        StorageHealthDescription = snapshot switch
-        {
-            { Level: StorageHealthLevel.Unknown } => Strings.Get("StorageHealthUnknown"),
-            { Level: StorageHealthLevel.Healthy } =>
-                Strings.Format("StorageHealthHealthy", FormatAvailable(snapshot)),
-            { Level: StorageHealthLevel.Warning } =>
-                Strings.Format("StorageHealthWarning", FormatAvailable(snapshot)),
-            _ => Strings.Format("StorageHealthCritical", FormatAvailable(snapshot)),
-        };
-    }
-
-    private static string FormatAvailable(StorageHealthSnapshot snapshot) =>
-        StorageSizeFormatter.Format(snapshot.AvailableBytes ?? 0);
-
-    /// <summary>
-    /// Re-reads the storage health so the page opens with the current figure. The
+    /// Reads the current database size so the page opens with the real figure. The
     /// shell calls this when the page becomes current.
     /// </summary>
-    public Task LoadAsync(CancellationToken cancellationToken = default) => RefreshStorageHealthAsync();
+    public Task LoadAsync(CancellationToken cancellationToken = default) =>
+        RefreshDatabaseSizeAsync(cancellationToken);
 
-    [RelayCommand]
-    private async Task RefreshStorageHealthAsync()
+    private async Task RefreshDatabaseSizeAsync(CancellationToken cancellationToken)
     {
-        if (_storageHealthMonitor is null)
+        try
         {
-            return;
+            long bytes = await _maintenanceService.GetDatabaseSizeBytesAsync(cancellationToken)
+                .ConfigureAwait(true);
+            DatabaseSizeText = StorageSizeFormatter.Format(bytes);
         }
-
-        await _storageHealthMonitor.RefreshAsync(CancellationToken.None).ConfigureAwait(true);
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            DatabaseSizeText = Strings.Get("SupportDatabaseSizeUnknown");
+        }
     }
 
     private bool CanClear() => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanClear))]
+    private async Task CompactDatabaseAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+
+        try
+        {
+            DatabaseCompactionResult result = await _maintenanceService
+                .CompactDatabaseAsync(CancellationToken.None).ConfigureAwait(true);
+            _transientFeedbackService.Show(Strings.Format(
+                "SupportCompactedFeedback",
+                StorageSizeFormatter.Format(result.SizeBeforeBytes),
+                StorageSizeFormatter.Format(result.SizeAfterBytes)));
+            await RefreshDatabaseSizeAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanClear))]
+    private Task ClearAllDataAsync() => ClearAsync(
+        "SupportClearConfirmationAllData",
+        "SupportClearedAllDataFeedback",
+        async token =>
+        {
+            LocalDataClearResult result = await _maintenanceService.ClearAllDataAsync(token)
+                .ConfigureAwait(true);
+            await _maintenanceService.CompactDatabaseAsync(token).ConfigureAwait(true);
+            return result;
+        },
+        message =>
+        {
+            PacketHistoryStatus = message;
+            MessagesStatus = message;
+            PendingOutboundStatus = message;
+            OfflineMapTilesStatus = message;
+        });
 
     [RelayCommand(CanExecute = nameof(CanClear))]
     private Task ClearPacketHistoryAsync() => ClearAsync(
@@ -225,6 +219,7 @@ public partial class SupportViewModel : ViewModelBase, IDisposable, IPageLoadabl
             string message = Strings.Format(feedbackKey, result.RemovedRows);
             setStatus(message);
             _transientFeedbackService.Show(message);
+            await RefreshDatabaseSizeAsync(CancellationToken.None).ConfigureAwait(true);
         }
         finally
         {

@@ -499,13 +499,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketRetentionMaxRowsDescription" xml:space="preserve"><value>Powyżej tej liczby najpierw usuwane są najstarsze pakiety. Oczekujące wiadomości wychodzące są zawsze zachowywane.</value></data>
   <data name="ValidationRetentionDaysRange" xml:space="preserve"><value>Okres przechowywania musi mieścić się między {0} a {1} dni</value></data>
   <data name="ValidationRetentionRowsRange" xml:space="preserve"><value>Maksymalna liczba przechowywanych pakietów musi mieścić się między {0} a {1}</value></data>
-  <data name="StorageHealthSection" xml:space="preserve"><value>Pamięć lokalna</value></data>
-  <data name="StorageHealthDescription" xml:space="preserve"><value>Wolne miejsce na woluminie z bazą danych, pamięciami podręcznymi i logami.</value></data>
-  <data name="StorageHealthUnknown" xml:space="preserve"><value>To urządzenie nie zgłasza wolnego miejsca.</value></data>
-  <data name="StorageHealthHealthy" xml:space="preserve"><value>Dostępne {0}.</value></data>
-  <data name="StorageHealthWarning" xml:space="preserve"><value>Dostępne tylko {0}. Starsze pakiety zostaną usunięte wcześniej niż wynika z okresu przechowywania.</value></data>
-  <data name="StorageHealthCritical" xml:space="preserve"><value>Dostępne tylko {0}. Nowe pakiety i pamięci podręczne nie zostaną zapisane, dopóki nie zwolnisz miejsca.</value></data>
-  <data name="StorageHealthRefresh" xml:space="preserve"><value>Sprawdź ponownie</value></data>
+  <data name="SupportDatabaseSection" xml:space="preserve"><value>Baza danych</value></data>
+  <data name="SupportDatabaseDescription" xml:space="preserve"><value>Rozmiar lokalnej bazy danych z pakietami, wiadomościami i kafelkami mapy.</value></data>
+  <data name="SupportDatabaseSizeLabel" xml:space="preserve"><value>Rozmiar bazy danych</value></data>
+  <data name="SupportDatabaseSizeUnknown" xml:space="preserve"><value>Rozmiar niedostępny.</value></data>
+  <data name="SupportCompact" xml:space="preserve"><value>Kompaktuj</value></data>
+  <data name="SupportClearAllData" xml:space="preserve"><value>Usuń wszystkie dane</value></data>
+  <data name="SupportClearConfirmationAllData" xml:space="preserve"><value>Usunąć całą historię pakietów, wiadomości, oczekujące wiadomości wychodzące i kafelki map offline, a następnie zmniejszyć bazę danych? Ustawienia, porty i beacony zostaną zachowane. Tej operacji nie można cofnąć.</value></data>
+  <data name="SupportClearedAllDataFeedback" xml:space="preserve"><value>Usunięto {0} wierszy i skompaktowano bazę danych.</value></data>
+  <data name="SupportCompactedFeedback" xml:space="preserve"><value>Baza danych skompaktowana z {0} do {1}.</value></data>
   <data name="FailureNoTransmitRoute" xml:space="preserve"><value>Żaden port nie jest włączony do nadawania. Włącz port w sekcji Porty, aby to wysłać.</value></data>
   <data name="FailureUnknownObject" xml:space="preserve"><value>Ten obiekt nie został odebrany, więc nie ma pozycji do zgłoszenia.</value></data>
   <data name="FailureTransmissionRejected" xml:space="preserve"><value>Transport nie przyjął transmisji.</value></data>

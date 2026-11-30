@@ -499,13 +499,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketRetentionMaxRowsDescription" xml:space="preserve"><value>Au-delà de ce nombre, les paquets les plus anciens sont supprimés en premier. Les messages sortants en attente sont toujours conservés.</value></data>
   <data name="ValidationRetentionDaysRange" xml:space="preserve"><value>La conservation doit être comprise entre {0} et {1} jours</value></data>
   <data name="ValidationRetentionRowsRange" xml:space="preserve"><value>Le nombre maximal de paquets stockés doit être compris entre {0} et {1}</value></data>
-  <data name="StorageHealthSection" xml:space="preserve"><value>Stockage local</value></data>
-  <data name="StorageHealthDescription" xml:space="preserve"><value>Espace libre sur le volume qui contient la base de données, les caches et les journaux.</value></data>
-  <data name="StorageHealthUnknown" xml:space="preserve"><value>Cet appareil ne fournit pas l'espace libre.</value></data>
-  <data name="StorageHealthHealthy" xml:space="preserve"><value>{0} disponibles.</value></data>
-  <data name="StorageHealthWarning" xml:space="preserve"><value>Seulement {0} disponibles. Les anciens paquets seront supprimés avant la fin de la durée de conservation.</value></data>
-  <data name="StorageHealthCritical" xml:space="preserve"><value>Seulement {0} disponibles. Les nouveaux paquets et caches ne pourront pas être enregistrés avant de libérer de l'espace.</value></data>
-  <data name="StorageHealthRefresh" xml:space="preserve"><value>Vérifier à nouveau</value></data>
+  <data name="SupportDatabaseSection" xml:space="preserve"><value>Base de données</value></data>
+  <data name="SupportDatabaseDescription" xml:space="preserve"><value>Taille de la base de données locale qui contient les paquets, les messages et les tuiles de carte.</value></data>
+  <data name="SupportDatabaseSizeLabel" xml:space="preserve"><value>Taille de la base de données</value></data>
+  <data name="SupportDatabaseSizeUnknown" xml:space="preserve"><value>Taille indisponible.</value></data>
+  <data name="SupportCompact" xml:space="preserve"><value>Compacter</value></data>
+  <data name="SupportClearAllData" xml:space="preserve"><value>Effacer toutes les données</value></data>
+  <data name="SupportClearConfirmationAllData" xml:space="preserve"><value>Supprimer tout l'historique des paquets, les messages, les messages sortants en attente et les tuiles de carte hors ligne, puis réduire la base de données ? Les réglages, les ports et les balises sont conservés. Cette action est irréversible.</value></data>
+  <data name="SupportClearedAllDataFeedback" xml:space="preserve"><value>{0} lignes supprimées et base de données compactée.</value></data>
+  <data name="SupportCompactedFeedback" xml:space="preserve"><value>Base de données compactée de {0} à {1}.</value></data>
   <data name="FailureNoTransmitRoute" xml:space="preserve"><value>Aucun port n'est activé pour l'émission. Activez un port dans Ports pour envoyer ceci.</value></data>
   <data name="FailureUnknownObject" xml:space="preserve"><value>Cet objet n'a pas été reçu, il n'y a donc aucune position à signaler.</value></data>
   <data name="FailureTransmissionRejected" xml:space="preserve"><value>Le transport n'a pas accepté la transmission.</value></data>

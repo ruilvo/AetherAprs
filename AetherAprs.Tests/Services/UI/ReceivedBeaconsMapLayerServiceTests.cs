@@ -14,6 +14,7 @@ using AetherAprs.Data.Entities;
 using AetherAprs.Imaging;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Configuration;
+using AetherAprs.Services.Maintenance;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
@@ -366,6 +367,97 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         service.Dispose();
     }
 
+    [Fact]
+    public async Task DataCleared_ForPacketBackedCategories_RebuildsTheLayerFromTheEmptiedStore()
+    {
+        // Arrange - the map showed a station, then the support page deleted the rows
+        // behind it without any packet being stored, so only DataCleared can tell
+        // the layer to redraw.
+        Guid portId = Guid.NewGuid();
+        ConfigureVisiblePort(portId, ownCallsign: "N0CALL");
+        Dictionary<string, PacketRecord> positions = new() { ["K0AAA"] = PositionRecord("K0AAA", portId) };
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(positions));
+        ILocalDataMaintenanceService maintenance = Substitute.For<ILocalDataMaintenanceService>();
+        ReceivedBeaconsMapLayerService service = CreateService(maintenance);
+        _storageService.PacketStored += Raise.Event();
+        Assert.Contains(Features(service), feature => feature["Callsign"] as string == "K0AAA");
+
+        foreach (LocalDataCategory category in new[]
+        {
+            LocalDataCategory.PacketHistory,
+            LocalDataCategory.Messages,
+            LocalDataCategory.PendingOutbound,
+            LocalDataCategory.AllData
+        })
+        {
+            // Restore the markers, then empty the store and announce the clear.
+            _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(positions));
+            _storageService.PacketStored += Raise.Event();
+            Assert.Contains(Features(service), feature => feature["Callsign"] as string == "K0AAA");
+
+            _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(
+                    new Dictionary<string, PacketRecord>()));
+
+            // Act
+            maintenance.DataCleared += Raise.Event<EventHandler<LocalDataClearResult>>(
+                maintenance,
+                new LocalDataClearResult(category, 1));
+            await WaitUntilAsync(() => Features(service).Count == 0);
+
+            // Assert
+            Assert.Empty(Features(service));
+        }
+
+        service.Dispose();
+    }
+
+    [Theory]
+    [InlineData(LocalDataCategory.OfflineMapTiles)]
+    [InlineData(LocalDataCategory.Diagnostics)]
+    public async Task DataCleared_ForCategoriesThatDoNotBackTheMarkers_DoesNotRebuildTheLayer(
+        LocalDataCategory category)
+    {
+        ConfigureVisiblePort(Guid.NewGuid(), ownCallsign: "N0CALL");
+        ILocalDataMaintenanceService maintenance = Substitute.For<ILocalDataMaintenanceService>();
+        ReceivedBeaconsMapLayerService service = CreateService(maintenance);
+        _queryService.ClearReceivedCalls();
+
+        maintenance.DataCleared += Raise.Event<EventHandler<LocalDataClearResult>>(
+            maintenance,
+            new LocalDataClearResult(category, 5));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        await _queryService.DidNotReceive().GetMostRecentPositionPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Any<DateTimeOffset?>(),
+            Arg.Any<CancellationToken>());
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public async Task Dispose_StopsReactingToDataCleared()
+    {
+        ConfigureVisiblePort(Guid.NewGuid(), ownCallsign: "N0CALL");
+        ILocalDataMaintenanceService maintenance = Substitute.For<ILocalDataMaintenanceService>();
+        ReceivedBeaconsMapLayerService service = CreateService(maintenance);
+        service.Dispose();
+        _queryService.ClearReceivedCalls();
+
+        maintenance.DataCleared += Raise.Event<EventHandler<LocalDataClearResult>>(
+            maintenance,
+            new LocalDataClearResult(LocalDataCategory.PacketHistory, 1));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        await _queryService.DidNotReceive().GetMostRecentPositionPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Any<DateTimeOffset?>(),
+            Arg.Any<CancellationToken>());
+    }
+
     private void ConfigureVisiblePort(Guid portId, string ownCallsign)
     {
         _filterService.GetVisiblePortIds().Returns([portId]);
@@ -432,7 +524,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         _converter.Dispose();
     }
 
-    private ReceivedBeaconsMapLayerService CreateService()
+    private ReceivedBeaconsMapLayerService CreateService(ILocalDataMaintenanceService? maintenanceService = null)
     {
         _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
@@ -447,6 +539,7 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
             Substitute.For<IPortService>(),
             _queryService,
             _storageService,
+            maintenanceService ?? Substitute.For<ILocalDataMaintenanceService>(),
             _configurationService,
             _filterService,
             _converter,

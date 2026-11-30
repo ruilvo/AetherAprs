@@ -318,6 +318,110 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
         Assert.Equal(0, await context.MapTiles.CountAsync(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task ClearAllDataAsync_RemovesPacketsOutboxAndTiles_AndKeepsNothingBehind()
+    {
+        await AddPacketsAsync(
+            [
+                CreatePacket(PacketTypes.Position),
+                CreatePacket(PacketTypes.Message),
+                CreatePacket(PacketTypes.Message, isOutbound: true)
+            ]);
+        await AddOutboxAsync([CreateOutbox(Guid.CreateVersion7(), MessageDeliveryStatus.Queued)]);
+        await AddTilesAsync(4);
+
+        LocalDataClearResult result = await _service.ClearAllDataAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LocalDataCategory.AllData, result.Category);
+        Assert.Equal(3 + 1 + 4, result.RemovedRows);
+        Assert.Equal(0, await CountPacketsAsync());
+        Assert.Equal(0, await CountOutboxAsync());
+        await using AppDbContext context = _database.CreateContext();
+        Assert.Equal(0, await context.MapTiles.CountAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ClearAsync_RaisesDataClearedOncePerCategoryWithTheResult()
+    {
+        List<LocalDataClearResult> raised = [];
+        _service.DataCleared += (_, result) => raised.Add(result);
+        await AddPacketsAsync([CreatePacket(PacketTypes.Position)]);
+
+        await _service.ClearPacketHistoryAsync(TestContext.Current.CancellationToken);
+        await _service.ClearMessagesAsync(TestContext.Current.CancellationToken);
+        await _service.ClearPendingOutboundAsync(TestContext.Current.CancellationToken);
+        await _service.ClearOfflineMapTilesAsync(TestContext.Current.CancellationToken);
+        await _service.ClearAllDataAsync(TestContext.Current.CancellationToken);
+        _service.ClearDiagnostics();
+
+        Assert.Equal(
+            [
+                LocalDataCategory.PacketHistory,
+                LocalDataCategory.Messages,
+                LocalDataCategory.PendingOutbound,
+                LocalDataCategory.OfflineMapTiles,
+                LocalDataCategory.AllData,
+                LocalDataCategory.Diagnostics
+            ],
+            raised.Select(result => result.Category));
+        Assert.Equal(1, raised[0].RemovedRows);
+    }
+
+    [Fact]
+    public async Task ClearAsync_WhenASubscriberThrows_StillCompletesAndNotifiesTheOthers()
+    {
+        bool secondNotified = false;
+        _service.DataCleared += (_, _) => throw new InvalidOperationException("subscriber failure");
+        _service.DataCleared += (_, _) => secondNotified = true;
+
+        LocalDataClearResult result = await _service.ClearPacketHistoryAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LocalDataCategory.PacketHistory, result.Category);
+        Assert.True(secondNotified);
+    }
+
+    [Fact]
+    public async Task GetDatabaseSizeBytesAsync_ReportsTheRealFileSize_NotZero()
+    {
+        await AddTilesAsync(2, tileBytes: 64 * 1024);
+
+        long size = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(size >= 2 * 64 * 1024, $"Expected at least the tile payload, got {size} bytes.");
+    }
+
+    [Fact]
+    public async Task CompactDatabaseAsync_AfterClearingLargeData_ShrinksTheFileAndKeepsRemainingRows()
+    {
+        await AddTilesAsync(40, tileBytes: 128 * 1024);
+        await SeedPacketAsync(CreatePacket(PacketTypes.Position));
+        await _service.ClearOfflineMapTilesAsync(TestContext.Current.CancellationToken);
+        long before = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+
+        DatabaseCompactionResult result = await _service.CompactDatabaseAsync(TestContext.Current.CancellationToken);
+        long after = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(result.SizeAfterBytes < result.SizeBeforeBytes);
+        Assert.True(after < before, $"Expected the file to shrink, but {before} became {after} bytes.");
+        Assert.Equal(1, await CountPacketsAsync());
+    }
+
+    [Fact]
+    public async Task ClearAllDataAsync_ThenCompact_ReturnsTheDatabaseToItsEmptySize()
+    {
+        long empty = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+        await AddTilesAsync(40, tileBytes: 128 * 1024);
+        await AddPacketsAsync([.. Enumerable.Range(0, 500).Select(_ => CreatePacket(PacketTypes.Position))]);
+        long full = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+
+        await _service.ClearAllDataAsync(TestContext.Current.CancellationToken);
+        await _service.CompactDatabaseAsync(TestContext.Current.CancellationToken);
+        long compacted = await _service.GetDatabaseSizeBytesAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(full > empty);
+        Assert.True(compacted < full / 4, $"Expected a large reduction from {full}, got {compacted} bytes.");
+    }
+
     private async Task<int> CountPacketsAsync()
     {
         await using AppDbContext context = _database.CreateContext();
@@ -350,7 +454,7 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
         await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
     }
 
-    private async Task AddTilesAsync(int count)
+    private async Task AddTilesAsync(int count, int tileBytes = 3)
     {
         await using AppDbContext context = _database.CreateContext();
         IEnumerable<MapTileRecord> tiles = Enumerable.Range(0, count).Select(index => new MapTileRecord
@@ -358,7 +462,7 @@ public sealed class LocalDataMaintenanceServiceTests : IAsyncDisposable
             ZoomLevel = 10,
             TileColumn = index,
             TileRow = index,
-            Data = [1, 2, 3],
+            Data = new byte[tileBytes],
             UpdatedAt = Now
         });
         context.MapTiles.AddRange(tiles);

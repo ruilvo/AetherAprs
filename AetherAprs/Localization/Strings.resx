@@ -499,13 +499,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketRetentionMaxRowsDescription" xml:space="preserve"><value>Above this count the oldest packets are removed first. Pending outbound messages are always kept.</value></data>
   <data name="ValidationRetentionDaysRange" xml:space="preserve"><value>Retention must be between {0} and {1} days</value></data>
   <data name="ValidationRetentionRowsRange" xml:space="preserve"><value>Maximum stored packets must be between {0} and {1}</value></data>
-  <data name="StorageHealthSection" xml:space="preserve"><value>Local storage</value></data>
-  <data name="StorageHealthDescription" xml:space="preserve"><value>Free space on the volume that holds the database, caches and logs.</value></data>
-  <data name="StorageHealthUnknown" xml:space="preserve"><value>This device does not report free space.</value></data>
-  <data name="StorageHealthHealthy" xml:space="preserve"><value>{0} available.</value></data>
-  <data name="StorageHealthWarning" xml:space="preserve"><value>Only {0} available. Older packets will be removed sooner than the retention window.</value></data>
-  <data name="StorageHealthCritical" xml:space="preserve"><value>Only {0} available. New packets and caches cannot be stored until space is freed.</value></data>
-  <data name="StorageHealthRefresh" xml:space="preserve"><value>Check again</value></data>
+  <data name="SupportDatabaseSection" xml:space="preserve"><value>Database</value></data>
+  <data name="SupportDatabaseDescription" xml:space="preserve"><value>Size of the local database that holds packets, messages and map tiles.</value></data>
+  <data name="SupportDatabaseSizeLabel" xml:space="preserve"><value>Database size</value></data>
+  <data name="SupportDatabaseSizeUnknown" xml:space="preserve"><value>Size unavailable.</value></data>
+  <data name="SupportCompact" xml:space="preserve"><value>Compact</value></data>
+  <data name="SupportClearAllData" xml:space="preserve"><value>Clear all data</value></data>
+  <data name="SupportClearConfirmationAllData" xml:space="preserve"><value>Delete all packet history, messages, pending outbound messages and offline map tiles, then shrink the database? Settings, ports and beacons are kept. This cannot be undone.</value></data>
+  <data name="SupportClearedAllDataFeedback" xml:space="preserve"><value>Removed {0} rows and compacted the database.</value></data>
+  <data name="SupportCompactedFeedback" xml:space="preserve"><value>Database compacted from {0} to {1}.</value></data>
   <data name="FailureNoTransmitRoute" xml:space="preserve"><value>No port is enabled for transmit. Enable a port in Ports to send this.</value></data>
   <data name="FailureUnknownObject" xml:space="preserve"><value>This object has not been received, so there is no position to report.</value></data>
   <data name="FailureTransmissionRejected" xml:space="preserve"><value>The transmission was not accepted by the transport.</value></data>

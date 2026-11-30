@@ -125,6 +125,48 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Admits a command that runs on the writer's single worker but outside a
+    /// transaction. Only for statements SQLite refuses inside one (<c>VACUUM</c>,
+    /// <c>wal_checkpoint</c>); every other write belongs in <see cref="EnqueueAsync{T}"/>.
+    /// </summary>
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The command is posted to the worker through the channel, which disposes it after running it; a rejected command is disposed here.")]
+    internal Task<T> EnqueueOutsideTransactionAsync<T>(
+        string operation,
+        Func<AppDbContext, CancellationToken, Task<T>> execute,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operation);
+        ArgumentNullException.ThrowIfNull(execute);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<T>(cancellationToken);
+        }
+
+        lock (_gate)
+        {
+            if (_stop is not null)
+            {
+                return Task.FromException<T>(new ObjectDisposedException(nameof(SqliteRuntimeWriter)));
+            }
+
+            WriteCommand<T> command = new(operation, execute, cancellationToken, transactional: false);
+            if (_commands.Writer.TryWrite(command))
+            {
+                _worker ??= Task.Run(ProcessAsync, CancellationToken.None);
+                return command.Result;
+            }
+
+            command.Dispose();
+        }
+
+        Count(_rejections);
+        return Task.FromException<T>(new SqliteWriteQueueFullException());
+    }
+
+    /// <summary>
     /// Admits one write without waiting for it. For callers that cannot block and
     /// whose result is an optimisation (the persistent map tile cache). Returns
     /// <see langword="false"/> when the queue is full or closed, in which case the
@@ -205,8 +247,19 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
     }
 
     private async Task<T> ExecuteAsync<T>(
-        string operation, Func<AppDbContext, CancellationToken, Task<T>> execute, CancellationToken cancellationToken)
+        string operation,
+        Func<AppDbContext, CancellationToken, Task<T>> execute,
+        CancellationToken cancellationToken,
+        bool transactional = true)
     {
+        if (!transactional)
+        {
+            // Still serialized with every other write by the single worker; only the
+            // transaction is withheld, so the statement runs as SQLite requires.
+            using AppDbContext unscoped = await _dbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            return await execute(unscoped, cancellationToken).ConfigureAwait(false);
+        }
+
         for (int attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -336,14 +389,16 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
         private readonly CancellationToken _cancellationToken;
         private readonly TaskCompletionSource<T> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenRegistration _registration;
+        private readonly bool _transactional;
         private int _state; // 0: queued; 1: executing; 2: cancelled before execution
 
         public WriteCommand(string operation, Func<AppDbContext, CancellationToken, Task<T>> execute,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, bool transactional = true)
         {
             _operation = operation;
             _execute = execute;
             _cancellationToken = cancellationToken;
+            _transactional = transactional;
             _registration = cancellationToken.UnsafeRegister(static state => ((WriteCommand<T>)state!).CancelQueued(), this);
         }
 
@@ -367,7 +422,7 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
             long started = Stopwatch.GetTimestamp();
             try
             {
-                T? result = await writer.ExecuteAsync(_operation, _execute, _cancellationToken).ConfigureAwait(false);
+                T? result = await writer.ExecuteAsync(_operation, _execute, _cancellationToken, _transactional).ConfigureAwait(false);
                 _completion.TrySetResult(result);
             }
             catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)

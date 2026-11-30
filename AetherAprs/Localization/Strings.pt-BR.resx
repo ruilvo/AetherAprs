@@ -499,13 +499,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PacketRetentionMaxRowsDescription" xml:space="preserve"><value>Acima desse número, os pacotes mais antigos são removidos primeiro. As mensagens de saída pendentes são sempre mantidas.</value></data>
   <data name="ValidationRetentionDaysRange" xml:space="preserve"><value>A retenção deve estar entre {0} e {1} dias</value></data>
   <data name="ValidationRetentionRowsRange" xml:space="preserve"><value>O máximo de pacotes armazenados deve estar entre {0} e {1}</value></data>
-  <data name="StorageHealthSection" xml:space="preserve"><value>Armazenamento local</value></data>
-  <data name="StorageHealthDescription" xml:space="preserve"><value>Espaço livre no volume que contém o banco de dados, os caches e os registros.</value></data>
-  <data name="StorageHealthUnknown" xml:space="preserve"><value>Este dispositivo não informa o espaço livre.</value></data>
-  <data name="StorageHealthHealthy" xml:space="preserve"><value>{0} disponíveis.</value></data>
-  <data name="StorageHealthWarning" xml:space="preserve"><value>Apenas {0} disponíveis. Os pacotes antigos serão removidos antes da janela de retenção.</value></data>
-  <data name="StorageHealthCritical" xml:space="preserve"><value>Apenas {0} disponíveis. Não será possível armazenar pacotes nem caches novos até liberar espaço.</value></data>
-  <data name="StorageHealthRefresh" xml:space="preserve"><value>Verificar novamente</value></data>
+  <data name="SupportDatabaseSection" xml:space="preserve"><value>Banco de dados</value></data>
+  <data name="SupportDatabaseDescription" xml:space="preserve"><value>Tamanho do banco de dados local que guarda pacotes, mensagens e blocos do mapa.</value></data>
+  <data name="SupportDatabaseSizeLabel" xml:space="preserve"><value>Tamanho do banco de dados</value></data>
+  <data name="SupportDatabaseSizeUnknown" xml:space="preserve"><value>Tamanho indisponível.</value></data>
+  <data name="SupportCompact" xml:space="preserve"><value>Compactar</value></data>
+  <data name="SupportClearAllData" xml:space="preserve"><value>Apagar todos os dados</value></data>
+  <data name="SupportClearConfirmationAllData" xml:space="preserve"><value>Apagar todo o histórico de pacotes, mensagens, mensagens de saída pendentes e blocos de mapa offline e depois reduzir o banco de dados? As configurações, portas e beacons são mantidos. Esta ação não pode ser desfeita.</value></data>
+  <data name="SupportClearedAllDataFeedback" xml:space="preserve"><value>Removidas {0} linhas e banco de dados compactado.</value></data>
+  <data name="SupportCompactedFeedback" xml:space="preserve"><value>Banco de dados compactado de {0} para {1}.</value></data>
   <data name="FailureNoTransmitRoute" xml:space="preserve"><value>Nenhuma porta está habilitada para transmissão. Habilite uma porta em Portas para enviar isto.</value></data>
   <data name="FailureUnknownObject" xml:space="preserve"><value>Este objeto não foi recebido, então não há posição para informar.</value></data>
   <data name="FailureTransmissionRejected" xml:space="preserve"><value>O transporte não aceitou a transmissão.</value></data>

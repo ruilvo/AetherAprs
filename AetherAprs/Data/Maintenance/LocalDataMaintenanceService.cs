@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Threading;
@@ -42,6 +43,8 @@ internal sealed class LocalDataMaintenanceService(
     private static readonly Expression<Func<OutboxMessageRecord, bool>> IsOpenOutboxWork =
         message => message.Status == MessageDeliveryStatus.Pending
             || message.Status == MessageDeliveryStatus.Queued;
+
+    public event EventHandler<LocalDataClearResult>? DataCleared;
 
     public Task<LocalDataClearResult> ClearPacketHistoryAsync(CancellationToken cancellationToken = default)
         => ClearAsync(
@@ -96,7 +99,69 @@ internal sealed class LocalDataMaintenanceService(
         int removed = diagnostics.Events.Count;
         diagnostics.Clear();
         LogRemoved(LocalDataCategory.Diagnostics, removed);
-        return new LocalDataClearResult(LocalDataCategory.Diagnostics, removed);
+        LocalDataClearResult result = new(LocalDataCategory.Diagnostics, removed);
+        NotifyCleared(result);
+        return result;
+    }
+
+    public Task<LocalDataClearResult> ClearAllDataAsync(CancellationToken cancellationToken = default)
+        => ClearAsync(
+            LocalDataCategory.AllData,
+            "maintenance.clear-all-data",
+            async (context, token) =>
+            {
+                int packets = await DeletePacketBatchesAsync(context, context.Packets, token).ConfigureAwait(false);
+                int outbox = await context.OutboxMessages.ExecuteDeleteAsync(token).ConfigureAwait(false);
+                int tiles = await context.MapTiles.ExecuteDeleteAsync(token).ConfigureAwait(false);
+                return packets + outbox + tiles;
+            },
+            cancellationToken);
+
+    public Task<long> GetDatabaseSizeBytesAsync(CancellationToken cancellationToken = default)
+        => writer.EnqueueOutsideTransactionAsync(
+            "maintenance.database-size",
+            (context, _) => Task.FromResult(MeasureDatabase(context)),
+            cancellationToken);
+
+    public async Task<DatabaseCompactionResult> CompactDatabaseAsync(CancellationToken cancellationToken = default)
+    {
+        // VACUUM cannot run inside a transaction, so it goes through the writer's
+        // transaction-free lane: it is still ordered with every other write.
+        DatabaseCompactionResult result = await writer.EnqueueOutsideTransactionAsync(
+            "maintenance.compact-database",
+            async (context, token) =>
+            {
+                long before = MeasureDatabase(context);
+                await context.Database.ExecuteSqlRawAsync("PRAGMA wal_checkpoint(TRUNCATE);", token).ConfigureAwait(false);
+                await context.Database.ExecuteSqlRawAsync("VACUUM;", token).ConfigureAwait(false);
+                await context.Database.ExecuteSqlRawAsync("PRAGMA wal_checkpoint(TRUNCATE);", token).ConfigureAwait(false);
+                return new DatabaseCompactionResult(before, MeasureDatabase(context));
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        logger.LogInformation(
+            "Compacted the database from {BeforeBytes} to {AfterBytes} bytes.",
+            result.SizeBeforeBytes,
+            result.SizeAfterBytes);
+        return result;
+    }
+
+    private static long MeasureDatabase(AppDbContext context)
+    {
+        string? path = context.Database.GetDbConnection().DataSource;
+        return string.IsNullOrWhiteSpace(path) ? 0 : FileLength(path) + FileLength(path + "-wal");
+    }
+
+    private static long FileLength(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
     }
 
     private async Task<LocalDataClearResult> ClearAsync(
@@ -107,7 +172,29 @@ internal sealed class LocalDataMaintenanceService(
     {
         int removed = await writer.EnqueueAsync(operation, clear, cancellationToken).ConfigureAwait(false);
         LogRemoved(category, removed);
-        return new LocalDataClearResult(category, removed);
+        LocalDataClearResult result = new(category, removed);
+        NotifyCleared(result);
+        return result;
+    }
+
+    private void NotifyCleared(LocalDataClearResult result)
+    {
+        if (DataCleared is not { } handlers)
+        {
+            return;
+        }
+
+        foreach (EventHandler<LocalDataClearResult> handler in handlers.GetInvocationList().Cast<EventHandler<LocalDataClearResult>>())
+        {
+            try
+            {
+                handler(this, result);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "A DataCleared subscriber failed after the clear committed.");
+            }
+        }
     }
 
     private void LogRemoved(LocalDataCategory category, int removed) =>

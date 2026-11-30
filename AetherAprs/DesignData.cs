@@ -309,6 +309,12 @@ public static class DesignData
     /// </summary>
     private sealed class DesignTimeLocalDataMaintenanceService : ILocalDataMaintenanceService
     {
+        public event EventHandler<LocalDataClearResult>? DataCleared
+        {
+            add { }
+            remove { }
+        }
+
         public Task<LocalDataClearResult> ClearPacketHistoryAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new LocalDataClearResult(LocalDataCategory.PacketHistory, 0));
 
@@ -323,6 +329,15 @@ public static class DesignData
 
         public LocalDataClearResult ClearDiagnostics() =>
             new(LocalDataCategory.Diagnostics, 0);
+
+        public Task<LocalDataClearResult> ClearAllDataAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalDataClearResult(LocalDataCategory.AllData, 0));
+
+        public Task<long> GetDatabaseSizeBytesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(48L * 1024 * 1024);
+
+        public Task<DatabaseCompactionResult> CompactDatabaseAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new DatabaseCompactionResult(48L * 1024 * 1024, 12L * 1024 * 1024));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,7 +32,10 @@ public enum LocalDataCategory
     OfflineMapTiles,
 
     /// <summary>The bounded in-memory diagnostic event log.</summary>
-    Diagnostics
+    Diagnostics,
+
+    /// <summary>Packet history, messages, outbound work and cached map tiles together.</summary>
+    AllData
 }
 
 /// <summary>
@@ -40,6 +44,13 @@ public enum LocalDataCategory
 /// <param name="Category">The category that was cleared.</param>
 /// <param name="RemovedRows">How many rows or events the clear removed.</param>
 public sealed record LocalDataClearResult(LocalDataCategory Category, int RemovedRows);
+
+/// <summary>
+/// The outcome of compacting the database file.
+/// </summary>
+/// <param name="SizeBeforeBytes">The database size, including its log, before compaction.</param>
+/// <param name="SizeAfterBytes">The database size, including its log, after compaction.</param>
+public sealed record DatabaseCompactionResult(long SizeBeforeBytes, long SizeAfterBytes);
 
 /// <summary>
 /// Clears one category of local data at a time so an operator can delete packet
@@ -53,6 +64,12 @@ public sealed record LocalDataClearResult(LocalDataCategory Category, int Remove
 /// </remarks>
 public interface ILocalDataMaintenanceService
 {
+    /// <summary>
+    /// Raised after a clear has committed, so views that render the cleared data
+    /// without reloading on their own (the map) can drop it.
+    /// </summary>
+    event EventHandler<LocalDataClearResult>? DataCleared;
+
     /// <summary>Removes stored packet history except message packets.</summary>
     /// <param name="cancellationToken">Cancels the clear.</param>
     /// <returns>How many packet rows were removed.</returns>
@@ -83,4 +100,29 @@ public interface ILocalDataMaintenanceService
     /// <summary>Removes the bounded diagnostic event log.</summary>
     /// <returns>How many diagnostic events were removed.</returns>
     LocalDataClearResult ClearDiagnostics();
+
+    /// <summary>
+    /// Removes every packet, message, outbox row and cached map tile. Settings,
+    /// ports and beacon configuration are kept. Pending outbound messages are
+    /// removed too, so none of them will be sent.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the clear.</param>
+    /// <returns>How many rows were removed.</returns>
+    Task<LocalDataClearResult> ClearAllDataAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Measures the database file together with its write-ahead log. Deleted rows
+    /// leave the file as large as it was until it is compacted.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the measurement.</param>
+    /// <returns>The size in bytes, or 0 when the file cannot be found.</returns>
+    Task<long> GetDatabaseSizeBytesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Rewrites the database file so the space freed by cleared data is returned to
+    /// the device. No data is removed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the compaction.</param>
+    /// <returns>The size before and after.</returns>
+    Task<DatabaseCompactionResult> CompactDatabaseAsync(CancellationToken cancellationToken = default);
 }
