@@ -10,6 +10,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
              xmlns:loc="using:AetherAprs.Localization"
              x:Class="AetherAprs.Views.Components.MessageTemplateEditDialogComponent"
              x:DataType="vm:MessageTemplateEditViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled">
   <StackPanel Spacing="12" MinWidth="320" MaxWidth="480">
 
     <TextBlock Classes="Headline6"
@@ -75,4 +77,5 @@ SPDX-License-Identifier: GPL-3.0-or-later
               IsEnabled="{Binding CanSave}" />
     </StackPanel>
   </StackPanel>
+  </ScrollViewer>
 </UserControl>

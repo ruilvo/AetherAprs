@@ -24,10 +24,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
                           Identifier="MainDialogHost"
                           CloseOnClickAway="True"
                           CloseOnClickAwayParameter="False">
+    <i:Interaction.Behaviors>
+      <behaviors:KeyboardInsetsBehavior />
+    </i:Interaction.Behaviors>
     <controls:SnackbarHost x:Name="MainSnackbarHost" HostName="MainSnackbarHost">
-      <i:Interaction.Behaviors>
-        <behaviors:KeyboardInsetsBehavior />
-      </i:Interaction.Behaviors>
       <Grid>
         <TabbedPage x:Name="MainTabbedPage"
                     TabPlacement="Bottom"
