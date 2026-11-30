@@ -104,89 +104,86 @@ public partial class AprsSymbolPickerComponent : UserControl
 
     private async void OnOpenSymbolSelectorRequested(object? sender, EventArgs e)
     {
+        // The view model is captured before the dialog is awaited. Reading DataContext
+        // after it resumes is what turned a dialog failure into a fatal cross-thread
+        // crash: the catch block reached for it from wherever the continuation landed.
+        if (DataContext is not AprsSymbolPickerViewModel viewModel || viewModel.SymbolSelectorViewModel == null)
+        {
+            return;
+        }
+
+        SymbolSelectorViewModel selectorViewModel = viewModel.SymbolSelectorViewModel;
+        SymbolSelectorComponent view = new() { DataContext = selectorViewModel };
+
+        // Subscribe to symbol selected event to close dialog
+        static void OnSymbolSelected(object? s, EventArgs args) => DialogHost.Close("MainDialogHost");
+
+        static void OnCancelRequested(object? s, EventArgs args) => DialogHost.Close("MainDialogHost", false);
+
+        selectorViewModel.SymbolSelected += OnSymbolSelected;
+        view.CancelRequested += OnCancelRequested;
+
         try
         {
-            if (DataContext is not AprsSymbolPickerViewModel viewModel || viewModel.SymbolSelectorViewModel == null)
+            // The selection is written back into a bound picker, so the continuation has
+            // to stay on the thread that opened the dialog.
+            await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(true);
+
+            // Apply selection after dialog closes (whether by selection or back button)
+            if (selectorViewModel.IsSelected)
             {
-                return;
-            }
-
-            SymbolSelectorViewModel selectorViewModel = viewModel.SymbolSelectorViewModel;
-            SymbolSelectorComponent view = new() { DataContext = selectorViewModel };
-
-            // Subscribe to symbol selected event to close dialog
-            static void OnSymbolSelected(object? s, EventArgs args) => DialogHost.Close("MainDialogHost");
-
-            static void OnCancelRequested(object? s, EventArgs args) => DialogHost.Close("MainDialogHost", false);
-
-            selectorViewModel.SymbolSelected += OnSymbolSelected;
-            view.CancelRequested += OnCancelRequested;
-
-            try
-            {
-                await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(false);
-                // Apply selection after dialog closes (whether by selection or back button)
-                if (selectorViewModel.IsSelected)
-                {
-                    viewModel.ApplyBaseSymbolSelection();
-                }
-            }
-            finally
-            {
-                selectorViewModel.SymbolSelected -= OnSymbolSelected;
-                view.CancelRequested -= OnCancelRequested;
+                viewModel.ApplyBaseSymbolSelection();
             }
         }
         catch (Exception ex)
         {
-            if (DataContext is AprsSymbolPickerViewModel viewModel)
-            {
-                viewModel.ReportDialogError("show symbol selector", ex);
-            }
+            viewModel.ReportDialogError("show symbol selector", ex);
+        }
+        finally
+        {
+            selectorViewModel.SymbolSelected -= OnSymbolSelected;
+            view.CancelRequested -= OnCancelRequested;
         }
     }
 
     private async void OnOpenOverlaySelectorRequested(object? sender, EventArgs e)
     {
+        // See OnOpenSymbolSelectorRequested: the view model is captured before the
+        // await so neither the continuation nor the catch reads DataContext off-thread.
+        if (DataContext is not AprsSymbolPickerViewModel viewModel || viewModel.OverlaySelectorViewModel == null)
+        {
+            return;
+        }
+
+        SymbolSelectorViewModel selectorViewModel = viewModel.OverlaySelectorViewModel;
+        SymbolSelectorComponent view = new() { DataContext = selectorViewModel };
+
+        // Subscribe to symbol selected event to close dialog
+        static void OnSymbolSelected(object? s, EventArgs args) => DialogHost.Close("MainDialogHost");
+
+        static void OnCancelRequested(object? s, EventArgs args) => DialogHost.Close("MainDialogHost", false);
+
+        selectorViewModel.SymbolSelected += OnSymbolSelected;
+        view.CancelRequested += OnCancelRequested;
+
         try
         {
-            if (DataContext is not AprsSymbolPickerViewModel viewModel || viewModel.OverlaySelectorViewModel == null)
+            await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(true);
+
+            // Apply selection after dialog closes (whether by selection or back button)
+            if (selectorViewModel.IsSelected)
             {
-                return;
-            }
-
-            SymbolSelectorViewModel selectorViewModel = viewModel.OverlaySelectorViewModel;
-            SymbolSelectorComponent view = new() { DataContext = selectorViewModel };
-
-            // Subscribe to symbol selected event to close dialog
-            static void OnSymbolSelected(object? s, EventArgs args) => DialogHost.Close("MainDialogHost");
-
-            static void OnCancelRequested(object? s, EventArgs args) => DialogHost.Close("MainDialogHost", false);
-
-            selectorViewModel.SymbolSelected += OnSymbolSelected;
-            view.CancelRequested += OnCancelRequested;
-
-            try
-            {
-                await DialogHost.Show(view, "MainDialogHost").ConfigureAwait(false);
-                // Apply selection after dialog closes (whether by selection or back button)
-                if (selectorViewModel.IsSelected)
-                {
-                    viewModel.ApplyOverlaySelection();
-                }
-            }
-            finally
-            {
-                selectorViewModel.SymbolSelected -= OnSymbolSelected;
-                view.CancelRequested -= OnCancelRequested;
+                viewModel.ApplyOverlaySelection();
             }
         }
         catch (Exception ex)
         {
-            if (DataContext is AprsSymbolPickerViewModel viewModel)
-            {
-                viewModel.ReportDialogError("show overlay selector", ex);
-            }
+            viewModel.ReportDialogError("show overlay selector", ex);
+        }
+        finally
+        {
+            selectorViewModel.SymbolSelected -= OnSymbolSelected;
+            view.CancelRequested -= OnCancelRequested;
         }
     }
 }

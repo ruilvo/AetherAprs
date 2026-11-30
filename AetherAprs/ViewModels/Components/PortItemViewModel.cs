@@ -258,7 +258,10 @@ public partial class PortItemViewModel : ViewModelBase
     {
         try
         {
-            await _onToggle(this, !IsEnabled).ConfigureAwait(false);
+            // The callbacks republish the port configuration on the UI thread, and the
+            // notification below is read by a bound switch: leaving this thread would
+            // raise a property change the control cannot accept.
+            await _onToggle(this, !IsEnabled).ConfigureAwait(true);
         }
         catch (Exception exception)
         {
@@ -284,7 +287,7 @@ public partial class PortItemViewModel : ViewModelBase
     {
         try
         {
-            await _onShowOnMapToggle(this, !ShowOnMap).ConfigureAwait(false);
+            await _onShowOnMapToggle(this, !ShowOnMap).ConfigureAwait(true);
         }
         catch (Exception exception)
         {
@@ -302,7 +305,7 @@ public partial class PortItemViewModel : ViewModelBase
     private void Edit() => _onEdit(this);
 
     [RelayCommand]
-    private async Task DeleteAsync() => await _onDelete(this).ConfigureAwait(false);
+    private async Task DeleteAsync() => await _onDelete(this).ConfigureAwait(true);
 
     /// <summary>
     /// The configuration this card represents, including the values the operator

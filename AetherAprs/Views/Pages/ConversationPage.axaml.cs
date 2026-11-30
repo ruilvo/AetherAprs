@@ -24,14 +24,19 @@ public partial class ConversationPage : UserControl
     {
         try
         {
+            // Captured before the await: reading DataContext again after the dialog
+            // closes would run on whatever thread the continuation landed on.
             if (DataContext is not ConversationViewModel viewModel)
             {
                 return;
             }
 
             MessageTemplateDialogViewModel dialogViewModel = viewModel.CreateTemplateDialog();
+
+            // Applying the result writes the composer text, which is bound to the page,
+            // so the continuation has to stay on the thread that opened the dialog.
             object? result = await DialogHost.Show(
-                new MessageTemplateDialogComponent { DataContext = dialogViewModel }, "MainDialogHost").ConfigureAwait(false);
+                new MessageTemplateDialogComponent { DataContext = dialogViewModel }, "MainDialogHost").ConfigureAwait(true);
 
             if (result is MessageTemplateDialogResult templateResult)
             {
