@@ -141,7 +141,7 @@ public sealed class ConfigurationServiceTests
         {
             File.WriteAllText(
                 Path.Combine(directory, "appsettings.json"),
-                "{\"MessageTemplates\":{\"Templates\":["
+                "{\"SchemaVersion\":" + SettingsSchema.CurrentVersion + ",\"MessageTemplates\":{\"Templates\":["
                 + "{\"Name\":\"APRS2SOTA Spot\",\"Destination\":\"SOTA\","
                 + "\"Body\":\"{summit} {freq} {mode} {comment}\","
                 + "\"FieldDefaults\":{\"summit\":\"W7A/XX-001\",\"freq\":\"144.300\","
@@ -169,7 +169,7 @@ public sealed class ConfigurationServiceTests
         {
             File.WriteAllText(
                 Path.Combine(directory, "appsettings.json"),
-                "{\"MessageTemplates\":{\"Templates\":[]}}");
+                "{\"SchemaVersion\":" + SettingsSchema.CurrentVersion + ",\"MessageTemplates\":{\"Templates\":[]}}");
             ConfigurationService service = new(new TestAppDataDirProvider(directory), NullLogger<ConfigurationService>.Instance);
 
             Assert.Empty(service.Current.MessageTemplates.Templates);
@@ -188,7 +188,7 @@ public sealed class ConfigurationServiceTests
         {
             File.WriteAllText(
                 Path.Combine(directory, "appsettings.json"),
-                "{\"MessageTemplates\":{\"Templates\":["
+                "{\"SchemaVersion\":" + SettingsSchema.CurrentVersion + ",\"MessageTemplates\":{\"Templates\":["
                 + "{\"Name\":\"Summit\",\"Destination\":\"SOTA\",\"Body\":\"{summit} on {freq}\"},"
                 + "{\"Name\":\"Invalid\",\"Destination\":\"not valid!!\",\"Body\":\"x\"},"
                 + "{\"Name\":\"summit\",\"Destination\":\"N0CALL-1\",\"Body\":\"y\"}]}}");
@@ -239,7 +239,7 @@ public sealed class ConfigurationServiceTests
         {
             File.WriteAllText(
                 Path.Combine(directory, "appsettings.json"),
-                "{\"MessageTemplates\":{\"Templates\":["
+                "{\"SchemaVersion\":" + SettingsSchema.CurrentVersion + ",\"MessageTemplates\":{\"Templates\":["
                 + "{\"Name\":\"Spot\",\"Destination\":\"SOTA\",\"Body\":\"hello\"}]}}");
             ConfigurationService service = new(new TestAppDataDirProvider(directory), NullLogger<ConfigurationService>.Instance);
 

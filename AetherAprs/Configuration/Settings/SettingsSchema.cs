@@ -31,10 +31,12 @@ public static class SettingsSchema
     /// Schema version written by this build.
     /// </summary>
     /// <remarks>
-    /// Version 1 is the first versioned layout. Bump this and add an
+    /// Version 1 is the first versioned layout. Version 2 added the default
+    /// APRS2SOTA command templates. Bump this and add an
     /// <see cref="Migrations.ISettingsMigration"/> whenever a persisted
-    /// property is renamed, retyped, or moved, so existing files upgrade
-    /// instead of silently losing the old value.
+    /// property is renamed, retyped, moved, or gains new default content that
+    /// existing files should receive, so existing files upgrade instead of
+    /// silently keeping the old shape.
     /// </remarks>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 }

@@ -44,14 +44,16 @@ public static class SettingsMigrationPipeline
     /// Migrations known to this build, ordered by <see cref="ISettingsMigration.FromVersion"/>.
     /// </summary>
     /// <remarks>
-    /// The only entry marks pre-versioning documents as version 1; that layout
-    /// needed no structural rewrite. Add an entry here when a persisted
-    /// property is renamed, retyped, or moved, and bump
+    /// The first entry marks pre-versioning documents as version 1; that layout
+    /// needed no structural rewrite. The second appends the APRS2SOTA command
+    /// templates. Add an entry here when a persisted property is renamed,
+    /// retyped, moved, or gains new default content, and bump
     /// <see cref="SettingsSchema.CurrentVersion"/>.
     /// </remarks>
     private static readonly ISettingsMigration[] Migrations =
     [
         new UnversionedSettingsMigration(),
+        new Aprs2sotaCommandTemplatesMigration(),
     ];
 
     /// <summary>
