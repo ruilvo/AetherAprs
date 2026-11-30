@@ -650,32 +650,12 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
         int commaIndex = pathTail.IndexOf(',');
         string destStr = commaIndex >= 0 ? pathTail[..commaIndex] : pathTail;
 
-        Callsign source;
-        Callsign destination;
-        string? rawSource = null;
-
-        if (IsExtendedSourceIdentifier(sourceStr))
-        {
-            source = new Callsign("APRS");
-            rawSource = sourceStr.Trim().ToUpperInvariant();
-        }
-        else
-        {
-            try
-            {
-                source = ParseCallsign(sourceStr);
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
-        }
-
-        try
-        {
-            destination = ParseCallsign(destStr);
-        }
-        catch (ArgumentException)
+        // Both addresses are kept as the network wrote them. APRS-IS names stations
+        // with addresses a radio frame cannot carry (lettered SSIDs, nine-character
+        // identifiers); those are real stations, and standing one in for all of them
+        // by name merged them into a single station that appeared to move around.
+        if (!AprsAddress.TryParse(sourceStr, out AprsAddress source)
+            || !AprsAddress.TryParse(destStr, out AprsAddress destination))
         {
             return null;
         }
@@ -714,35 +694,10 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
         AprsPacket packet = AprsInfoFieldParser.ParseInfoField(info, source, destination, pathList);
         return packet with
         {
-            RawSource = rawSource,
             // The raw path portion of the IS line ("source>dest,path") before the
             // colon, preserved verbatim for downstream raw-packet display.
             RawPath = path
         };
-    }
-
-    private static bool IsExtendedSourceIdentifier(string value)
-    {
-        string identifier = value.Trim();
-        int dashIndex = identifier.LastIndexOf('-');
-
-        if (dashIndex <= 0)
-        {
-            return identifier.Length > 6 && identifier.Length <= 9 &&
-                   identifier.All(char.IsAsciiLetterOrDigit);
-        }
-
-        string baseCall = identifier[..dashIndex];
-        string ssid = identifier[(dashIndex + 1)..];
-        if (baseCall.Length is < 2 or > 6 ||
-            !baseCall.All(char.IsAsciiLetterOrDigit) ||
-            ssid.Length is < 1 or > 2 ||
-            !ssid.All(char.IsAsciiLetterOrDigit))
-        {
-            return false;
-        }
-
-        return !int.TryParse(ssid, out int numericSsid) || numericSsid is < 0 or > 15;
     }
 
     /// <summary>

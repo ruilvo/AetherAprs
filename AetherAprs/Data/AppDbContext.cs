@@ -151,6 +151,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(packet => packet.RawInfo).IsRequired().HasMaxLength(256);
             entity.Property(packet => packet.RawFrameHex).IsRequired().HasMaxLength(512);
             entity.Property(packet => packet.RawPath).IsRequired().HasMaxLength(256);
+            // The source identifier as carried, for stations AX.25 cannot name. An
+            // empty string marks an ordinary callsign, so the grouping queries can
+            // compare it without null semantics splitting a station in two.
+            entity.Property(packet => packet.RawSource)
+                .IsRequired()
+                .HasMaxLength(AetherAprs.Models.Aprs.AprsAddress.MaximumTextLength)
+                .HasDefaultValue(string.Empty);
             entity.Property(packet => packet.IsOutbound).IsRequired();
 
             // Indexes for efficient querying
@@ -176,6 +183,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
                 position.Property(p => p.SymbolTable).IsRequired();
                 position.Property(p => p.SymbolCode).IsRequired();
+                position.Property(p => p.Overlay).HasMaxLength(1);
                 position.Property(p => p.Comment).HasMaxLength(43);
             });
 
@@ -216,6 +224,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                     .IsRequired();
                 obj.Property(o => o.SymbolTable).IsRequired();
                 obj.Property(o => o.SymbolCode).IsRequired();
+                obj.Property(o => o.Overlay).HasMaxLength(1);
                 obj.Property(o => o.Comment).HasMaxLength(43);
 
                 // Object names are queried by prefix and by exact match.
@@ -233,6 +242,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                     .IsRequired();
                 item.Property(i => i.SymbolTable).IsRequired();
                 item.Property(i => i.SymbolCode).IsRequired();
+                item.Property(i => i.Overlay).HasMaxLength(1);
                 item.Property(i => i.Comment).HasMaxLength(43);
 
                 // Item names are queried by prefix and by exact match.

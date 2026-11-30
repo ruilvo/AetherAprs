@@ -77,6 +77,7 @@ internal static class PacketRecordMapper
             SourceSsid = packet.Source.Ssid.HasValue
                 ? (AprsSsid)packet.Source.Ssid.Value
                 : AprsSsid.PrimaryStation,
+            RawSource = packet.Source.IsAx25Representable ? string.Empty : packet.Source.Text,
             DestinationBase = packet.Destination.Base,
             DestinationSsid = packet.Destination.Ssid.HasValue
                 ? (AprsSsid)packet.Destination.Ssid.Value
@@ -103,6 +104,7 @@ internal static class PacketRecordMapper
                     Speed = pos.Speed,
                     SymbolTable = pos.Symbol.Table,
                     SymbolCode = pos.Symbol.Code,
+                    Overlay = pos.Symbol.Overlay,
                     Comment = pos.Comment,
                     Format = pos.Format,
                     Precision = pos.Precision
@@ -174,6 +176,7 @@ internal static class PacketRecordMapper
                     Speed = obj.Speed,
                     SymbolTable = obj.Symbol.Table,
                     SymbolCode = obj.Symbol.Code,
+                    Overlay = obj.Symbol.Overlay,
                     Comment = obj.Comment,
                     Precision = obj.Precision
                 };
@@ -190,6 +193,7 @@ internal static class PacketRecordMapper
                     Speed = item.Speed,
                     SymbolTable = item.Symbol.Table,
                     SymbolCode = item.Symbol.Code,
+                    Overlay = item.Symbol.Overlay,
                     Comment = item.Comment,
                     Precision = item.Precision
                 };
@@ -217,8 +221,9 @@ internal static class PacketRecordMapper
     {
         try
         {
-            Callsign source = new(record.SourceBase, (int)record.SourceSsid);
-            Callsign destination = new(record.DestinationBase, (int)record.DestinationSsid);
+            AprsAddress source = record.Source;
+            AprsAddress destination = AprsAddress.Parse(
+                AprsSsidExtensions.FormatCallsign(record.DestinationBase, record.DestinationSsid));
 
             DateTimeOffset? timestamp = record.PacketTimestamp.HasValue
                 ? new DateTimeOffset(record.PacketTimestamp.Value, TimeSpan.Zero)
@@ -237,7 +242,8 @@ internal static class PacketRecordMapper
                         Speed = record.Position.Speed,
                         Symbol = new Symbol(
                             record.Position.SymbolTable,
-                            record.Position.SymbolCode
+                            record.Position.SymbolCode,
+                            record.Position.Overlay
                         ),
                         Comment = record.Position.Comment,
                         Format = record.Position.Format ?? PositionFormat.Uncompressed,
@@ -320,7 +326,8 @@ internal static class PacketRecordMapper
                         Speed = record.Object.Speed,
                         Symbol = new Symbol(
                             record.Object.SymbolTable,
-                            record.Object.SymbolCode
+                            record.Object.SymbolCode,
+                            record.Object.Overlay
                         ),
                         Comment = record.Object.Comment,
                         Precision = record.Object.Precision ?? 0,
@@ -341,7 +348,8 @@ internal static class PacketRecordMapper
                         Speed = record.Item.Speed,
                         Symbol = new Symbol(
                             record.Item.SymbolTable,
-                            record.Item.SymbolCode
+                            record.Item.SymbolCode,
+                            record.Item.Overlay
                         ),
                         Comment = record.Item.Comment,
                         Precision = record.Item.Precision ?? 0,

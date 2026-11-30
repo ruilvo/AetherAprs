@@ -323,9 +323,19 @@ public static class DigipeatPolicy
     /// SSID matches every SSID of that base; an entry with an SSID must match exactly.
     /// An empty allowlist allows every source that passed the other gate checks.
     /// </summary>
-    public static bool IsInternetToRfSourceAllowed(Callsign source, IReadOnlyList<Callsign> allowlist)
+    /// <remarks>
+    /// Gating to RF builds a frame, and a frame names its source with an AX.25 address.
+    /// A station APRS-IS identified with a lettered SSID or a long identifier has no
+    /// such address, so it can never be gated however the allowlist is written.
+    /// </remarks>
+    public static bool IsInternetToRfSourceAllowed(AprsAddress source, IReadOnlyList<Callsign> allowlist)
     {
         ArgumentNullException.ThrowIfNull(allowlist);
+
+        if (!source.TryToCallsign(out Callsign callsign))
+        {
+            return false;
+        }
 
         if (allowlist.Count == 0)
         {
@@ -336,7 +346,7 @@ public static class DigipeatPolicy
         {
             if (entry.Ssid is null)
             {
-                if (string.Equals(entry.Base, source.Base, StringComparison.Ordinal))
+                if (string.Equals(entry.Base, callsign.Base, StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -344,7 +354,7 @@ public static class DigipeatPolicy
                 continue;
             }
 
-            if (IsSameStation(entry, source))
+            if (IsSameStation(entry, callsign))
             {
                 return true;
             }

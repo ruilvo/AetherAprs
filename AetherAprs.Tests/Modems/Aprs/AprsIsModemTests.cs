@@ -691,21 +691,21 @@ public class AprsIsModemTests
     public void ParseIsLine_InvalidCallsign_ReturnsNull()
     {
         // Too-short base callsign (single char)
-        string line = "X>APZ001:!3830.00N/00906.00E#";
+        string line = "X#1>APZ001:!3830.00N/00906.00E#";
         AprsPacket? result = InvokeParseIsLine(line);
 
         Assert.Null(result);
     }
 
     [Fact]
-    public void ParseIsLine_ExtendedSourceIdentifier_PreservesSourceAndDecodesPacket()
+    public void ParseIsLine_LongSourceIdentifier_KeepsTheStationOnTheWire()
     {
         string line = "7000tgi9>APHPIB,TCPIP*,qAC,T2CAEAST:;7000tgi9 *290819z0019.85S\\12017.83E!Earthquake";
         AprsPacket? result = InvokeParseIsLine(line);
 
         ObjectPacket obj = Assert.IsType<ObjectPacket>(result);
-        Assert.Equal(new Callsign("APRS"), obj.Source);
-        Assert.Equal("7000TGI9", obj.RawSource);
+        Assert.Equal("7000TGI9", obj.Source.Text);
+        Assert.False(obj.Source.IsAx25Representable);
         Assert.Equal("7000tgi9", obj.Name);
         Assert.True(obj.IsLive);
         Assert.Equal("290819z", obj.RawTimestamp);
@@ -715,14 +715,63 @@ public class AprsIsModemTests
     }
 
     [Fact]
-    public void ParseIsLine_AlphaNumericSsid_PreservesSourceAndDecodesPacket()
+    public void ParseIsLine_LetteredSsid_KeepsTheStationOnTheWire()
     {
         string line = "4K0WHX-N0>APWHXF:>2349-507H-VGF3-0395-WJ2F-RN0F-K0TJA.";
         AprsPacket? result = InvokeParseIsLine(line);
 
         StatusPacket status = Assert.IsType<StatusPacket>(result);
-        Assert.Equal(new Callsign("APRS"), status.Source);
-        Assert.Equal("4K0WHX-N0", status.RawSource);
+        Assert.Equal("4K0WHX-N0", status.Source.Text);
+        Assert.False(status.Source.IsAx25Representable);
+    }
+
+    [Theory]
+    [InlineData(
+        "CS7AUX-22>APRS,TCPIP*,qAC,FIFTH:;FL_AVEIRO*300651z4038.56N\\00844.92WLTorre:62m Altit:66m Range:23MN | Farol de Aveiro (Praia da Barra)",
+        "CS7AUX-22")]
+    [InlineData(
+        "CS7ATI-S>APDG01,TCPIP*,qAC,CS7ATI-GS:;CS7ATI B *300645z4055.24ND00832.54WaRNG0001/A=000010 70cm Voice (D-Star) 433.80000MHz +0.0000MHz",
+        "CS7ATI-S")]
+    [InlineData(
+        "EA1HTW-10>APVR30,TCPIP*,qAC,T2NUERNBG:;IRLP-5890*300645z4213.06NC00844.10W0430.950MHz PL tone 69.0 CONNECTED ",
+        "EA1HTW-10")]
+    public void ParseIsLine_ObjectFromAStationWithAnExtendedSsid_NamesThatStation(string line, string expectedSource)
+    {
+        AprsPacket? result = InvokeParseIsLine(line);
+
+        ObjectPacket obj = Assert.IsType<ObjectPacket>(result);
+        Assert.Equal(expectedSource, obj.Source.Text);
+    }
+
+    [Theory]
+    [InlineData("!4108.59ND00831.48W&/A=00000070cm MMDVM Voice (C4FM) 433.35000MHz +0.0000MHz, CT2GNC_Pi-Star_ND", 'D', '&')]
+    [InlineData("!4127.20NW00808.49Wi/A=00003970cm MMDVM Voice (DMR) 431.88750MHz +0.0000MHz, APRS for DMRGateway", 'W', 'i')]
+    [InlineData("!4055.24ND00832.54W&RNG0001/A=000010 70cm Voice (D-Star) 433.80000MHz +0.0000MHz", 'D', '&')]
+    public void ParseIsLine_UncompressedOverlaySymbol_KeepsTheOverlay(
+        string info, char expectedOverlay, char expectedCode)
+    {
+        string line = $"CT2GNC-N>APDG03,TCPIP*,qAC,CT2GNC-NS:{info}";
+        AprsPacket? result = InvokeParseIsLine(line);
+
+        PositionPacket position = Assert.IsType<PositionPacket>(result);
+        Assert.Equal(SymbolTable.Alternate, position.Symbol.Table);
+        Assert.Equal(expectedOverlay, position.Symbol.Overlay);
+        Assert.Equal(expectedCode, position.Symbol.Code.ToChar());
+    }
+
+    [Fact]
+    public void ParseIsLine_CompressedOverlaySymbol_KeepsTheOverlay()
+    {
+        // A LoRa tracker reporting in compressed form: the byte after '!' is the
+        // table/overlay, so '\\' with a symbol code keeps the alternate table.
+        string line = "EA1FTR-9>APLRT1,WIDE1-1,QB6N9,qAR,EA1HMK-10:!/9,F{L<Ya> dQ";
+        AprsPacket? result = InvokeParseIsLine(line);
+
+        PositionPacket position = Assert.IsType<PositionPacket>(result);
+        Assert.Equal("EA1FTR-9", position.Source.Text);
+        Assert.Equal(SymbolTable.Primary, position.Symbol.Table);
+        Assert.Null(position.Symbol.Overlay);
+        Assert.Equal('>', position.Symbol.Code.ToChar());
     }
 
     [Fact]
@@ -734,7 +783,7 @@ public class AprsIsModemTests
         AprsPacket? result = InvokeParseIsLine(line);
 
         PositionPacket position = Assert.IsType<PositionPacket>(result);
-        Assert.Equal(new Callsign("APRS"), position.Source);
+        Assert.Equal("XX1XX-99", position.Source.Text);
     }
 
     [Fact]

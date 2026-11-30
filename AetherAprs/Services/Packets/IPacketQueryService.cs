@@ -31,9 +31,13 @@ public interface IPacketQueryService
     /// Optional lower bound on receipt time; packets older than it are not considered
     /// when picking the newest per station.
     /// </param>
+    /// <param name="filterText">
+    /// Optional text the station address must contain, case-insensitively. Null or
+    /// empty keeps every station.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Dictionary of source callsign to most recent packet record.</returns>
-    Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPacketsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPacketsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, string? filterText = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the most recent position packet per source callsign.
@@ -93,18 +97,26 @@ public interface IPacketQueryService
     /// </summary>
     /// <param name="limit">Maximum number of distinct object names to return.</param>
     /// <param name="cutoffTime">Optional lower bound on receipt time.</param>
+    /// <param name="filterText">
+    /// Optional text the object name must contain, case-insensitively. Null or empty
+    /// keeps every object.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of object packet records ordered by most recent first.</returns>
-    Task<IReadOnlyList<PacketRecord>> GetMostRecentObjectsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PacketRecord>> GetMostRecentObjectsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, string? filterText = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the most recent item packet per item name.
     /// </summary>
     /// <param name="limit">Maximum number of distinct item names to return.</param>
     /// <param name="cutoffTime">Optional lower bound on receipt time.</param>
+    /// <param name="filterText">
+    /// Optional text the item name must contain, case-insensitively. Null or empty
+    /// keeps every item.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of item packet records ordered by most recent first.</returns>
-    Task<IReadOnlyList<PacketRecord>> GetMostRecentItemsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PacketRecord>> GetMostRecentItemsAsync(int limit = 1000, DateTimeOffset? cutoffTime = null, string? filterText = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves historical packets for a specific object or item name, ordered by
@@ -144,14 +156,4 @@ public interface IPacketQueryService
     /// Gets recent message packets and all pending outbound messages, newest first.
     /// </summary>
     Task<IReadOnlyList<PacketRecord>> GetMessagePacketsAsync(int limit = 500, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Searches for stations (by source callsign) and objects (by object name),
-    /// matching the query as a prefix. Returns one hit per distinct match, newest first.
-    /// </summary>
-    /// <param name="query">The search text. Empty or whitespace returns no results.</param>
-    /// <param name="limit">Maximum number of distinct matches to return.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>List of matching station or object identities, newest first.</returns>
-    Task<IReadOnlyList<StationSearchHit>> SearchStationsAsync(string query, int limit = 100, CancellationToken cancellationToken = default);
 }

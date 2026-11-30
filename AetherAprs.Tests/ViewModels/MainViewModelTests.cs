@@ -121,6 +121,7 @@ public sealed class MainViewModelTests
             .GetMostRecentPacketsAsync(
                 Arg.Any<int>(),
                 Arg.Any<DateTimeOffset?>(),
+                Arg.Any<string?>(),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
@@ -210,12 +211,7 @@ public sealed class MainViewModelTests
                 Substitute.For<IObjectService>(),
                 navigation,
                 Substitute.For<IObjectEditorViewModelFactory>(),
-                Substitute.For<IConfirmationDialogService>()),
-            new SearchViewModel(
-                packetQuery,
-                navigation,
-                packetDetailsFactory,
-                Substitute.For<IObjectDetailsViewModelFactory>()));
+                Substitute.For<IConfirmationDialogService>()));
         IAddEditPortViewModelFactory factory = Substitute.For<IAddEditPortViewModelFactory>();
         PortsViewModel ports = new(portService, configuration, navigation, factory, new TestConfirmationDialogService(), NullLogger<PortsViewModel>.Instance, NullLoggerFactory.Instance);
         AprsSymbolPickerViewModel symbolPicker = new(symbolProvider);

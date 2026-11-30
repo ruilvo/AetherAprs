@@ -26,11 +26,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS info field string into a typed <see cref="AprsPacket"/>.
     /// </summary>
     /// <param name="info">The APRS info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The digipeater path.</param>
     /// <returns>A typed APRS packet.</returns>
-    public static AprsPacket ParseInfoField(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign>? path = null)
+    public static AprsPacket ParseInfoField(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign>? path = null)
     {
         path ??= [];
 
@@ -78,12 +78,12 @@ public static class AprsInfoFieldParser
     /// Parses an APRS position packet from the info field string.
     /// </summary>
     /// <param name="info">The APRS info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <param name="hasTimestamp">Indicates if the packet has a timestamp.</param>
     /// <returns>The parsed APRS position packet.</returns>
-    private static AprsPacket ParsePosition(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path, bool hasTimestamp)
+    private static AprsPacket ParsePosition(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path, bool hasTimestamp)
     {
         int pos = 1; // skip type identifier
 
@@ -242,16 +242,16 @@ public static class AprsInfoFieldParser
     /// </summary>
     /// <param name="info">The APRS info field string.</param>
     /// <param name="pos">The starting position in the info string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The digipeater path.</param>
     /// <param name="packet">The parsed APRS position packet, if successful.</param>
     /// <returns>True if the packet was successfully parsed, false otherwise.</returns>
     private static bool TryParseCompressedPosition(
         string info,
         int pos,
-        Callsign source,
-        Callsign dest,
+        AprsAddress source,
+        AprsAddress dest,
         IReadOnlyList<Callsign> path,
         out PositionPacket packet)
     {
@@ -430,11 +430,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS object position packet from the info field string.
     /// </summary>
     /// <param name="info">The APRS info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns></returns>
-    private static AprsPacket ParseObjectPosition(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign> path)
+    private static AprsPacket ParseObjectPosition(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign> path)
     {
         // Object format: ;objectnam*DDHHMMz<position> (or '_' for a killed object).
         if (info.Length < 19 || (info[10] != '*' && info[10] != '_'))
@@ -474,11 +474,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS item packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS item packet.</returns>
-    private static AprsPacket ParseItem(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign> path)
+    private static AprsPacket ParseItem(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign> path)
     {
         // Item format: )name(3-9)!<position> (or '_' for a killed item).
         int flagIndex = -1;
@@ -527,11 +527,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS third-party traffic packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed third-party packet.</returns>
-    private static ThirdPartyPacket ParseThirdParty(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign> path) => new()
+    private static ThirdPartyPacket ParseThirdParty(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign> path) => new()
     {
         Source = source,
         Destination = destination,
@@ -544,11 +544,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS query packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed query packet.</returns>
-    private static QueryPacket ParseQuery(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign> path) => new()
+    private static QueryPacket ParseQuery(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign> path) => new()
     {
         Source = source,
         Destination = destination,
@@ -561,11 +561,11 @@ public static class AprsInfoFieldParser
     /// Parses a raw GPS/NMEA packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="destination">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="destination">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed raw GPS packet.</returns>
-    private static RawGpsPacket ParseRawGps(string info, Callsign source, Callsign destination, IReadOnlyList<Callsign> path) => new()
+    private static RawGpsPacket ParseRawGps(string info, AprsAddress source, AprsAddress destination, IReadOnlyList<Callsign> path) => new()
     {
         Source = source,
         Destination = destination,
@@ -722,11 +722,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS message packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS message packet.</returns>
-    private static AprsPacket ParseMessage(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static AprsPacket ParseMessage(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         // Format: :ADDRESSEE :message text{msgid}
         // ACK format: :ADDRESSEE :ack{msgid}
@@ -872,11 +872,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS status packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS status packet.</returns>
-    private static StatusPacket ParseStatus(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static StatusPacket ParseStatus(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         string text = info.Length > 1 ? info[1..] : string.Empty;
 
@@ -894,11 +894,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS weather packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS weather packet.</returns>
-    private static WeatherPacket ParseWeather(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static WeatherPacket ParseWeather(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         WeatherPacket w = new()
         {
@@ -970,11 +970,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS MIC-E packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS MIC-E packet.</returns>
-    private static AprsPacket ParseMicE(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static AprsPacket ParseMicE(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         // MIC-E format: '`<longitude><speed/course><symbol table><symbol code><altitude?>
         // or '<longitude><speed/course><symbol table><symbol code><altitude?>
@@ -1234,11 +1234,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS capabilities packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS capabilities packet.</returns>
-    private static CapabilitiesPacket ParseCapabilities(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static CapabilitiesPacket ParseCapabilities(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         string text = info.Length > 1 ? info[1..] : string.Empty;
 
@@ -1256,11 +1256,11 @@ public static class AprsInfoFieldParser
     /// Parses an APRS telemetry packet from the info field string.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The path of the packet.</param>
     /// <returns>The parsed APRS telemetry packet.</returns>
-    private static AprsPacket ParseTelemetry(string info, Callsign source, Callsign dest, IReadOnlyList<Callsign> path)
+    private static AprsPacket ParseTelemetry(string info, AprsAddress source, AprsAddress dest, IReadOnlyList<Callsign> path)
     {
         // Format: T#nnn,v1,v2,v3,v4,v5,bbbbbbbb
         if (info.Length < 3)
@@ -1321,11 +1321,11 @@ public static class AprsInfoFieldParser
     /// Creates an UnknownPacket with the given info, source, destination, and path.
     /// </summary>
     /// <param name="info">The info field string.</param>
-    /// <param name="source">The source callsign.</param>
-    /// <param name="dest">The destination callsign.</param>
+    /// <param name="source">The source station address.</param>
+    /// <param name="dest">The destination station address.</param>
     /// <param name="path">The digipeater path.</param>
     /// <returns>The created UnknownPacket.</returns>
-    private static UnknownPacket AsUnknown(string info, Callsign source, Callsign dest, Callsign[] path) => new()
+    private static UnknownPacket AsUnknown(string info, AprsAddress source, AprsAddress dest, Callsign[] path) => new()
     {
         Source = source,
         Destination = dest,

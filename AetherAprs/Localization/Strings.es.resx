@@ -492,15 +492,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="Capabilities" xml:space="preserve"><value>Capacidades</value></data>
   <data name="NoPositionHistory" xml:space="preserve"><value>Sin historial de posición</value></data>
   <data name="NoWeatherTelemetry" xml:space="preserve"><value>Sin datos de meteorología ni telemetría</value></data>
-  <data name="SearchPageTitle" xml:space="preserve"><value>Buscar</value></data>
   <data name="SearchPlaceholder" xml:space="preserve"><value>Buscar indicativo u objeto</value></data>
-  <data name="SearchInitialPrompt" xml:space="preserve"><value>Escribe para buscar una estación u objeto</value></data>
-  <data name="SearchNoResults" xml:space="preserve"><value>No se encontraron estaciones u objetos</value></data>
-  <data name="SearchStationKind" xml:space="preserve"><value>Estación</value></data>
-  <data name="SearchObjectKind" xml:space="preserve"><value>Objeto</value></data>
-  <data name="SearchObjectReportedBy" xml:space="preserve"><value>Informado por {0}</value></data>
-  <data name="SearchSectionEntry" xml:space="preserve"><value>Buscar</value></data>
-  <data name="SearchSectionEntryDescription" xml:space="preserve"><value>Encuentra estaciones y objetos por indicativo o nombre.</value></data>
+  <data name="SearchAllHistory" xml:space="preserve"><value>Buscar en todo el historial</value></data>
+  <data name="SearchAllHistoryHint" xml:space="preserve"><value>Buscar también paquetes anteriores al intervalo de tiempo mostrado.</value></data>
   <data name="ObjectDetailsTitle" xml:space="preserve"><value>Detalles del objeto</value></data>
   <data name="ObjectReportsFrom" xml:space="preserve"><value>Informes de {0}</value></data>
   <data name="ObjectReportHistory" xml:space="preserve"><value>Historial de informes</value></data>

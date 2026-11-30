@@ -1139,284 +1139,259 @@ public sealed class PacketQueryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task SearchStationsAsync_EmptyQuery_ReturnsEmptyList()
+    public async Task GetMostRecentPacketsAsync_FilterText_KeepsOnlyStationsWhoseAddressContainsIt()
     {
         // Arrange
+        await SeedAsync(
+            CreatePosition("K0OTH", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-30)),
+            CreatePosition("WX0TST", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-20)));
+
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("   ", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "TST", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        PacketRecord station = Assert.Single(result).Value;
+        Assert.Equal("WX0TST", station.SourceBase);
+    }
+
+    [Fact]
+    public async Task GetMostRecentPacketsAsync_FilterText_MatchesInsideTheAddressNotOnlyAtItsStart()
+    {
+        // Arrange
+        await SeedAsync(CreatePosition("CS7AUX", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-30)));
+
+        using PacketQueryService service = new(_reader, _logger);
+
+        // Act
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "AUX", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Single(result);
+    }
+
+    [Fact]
+    public async Task GetMostRecentPacketsAsync_FilterText_IsCaseInsensitive()
+    {
+        // Arrange
+        await SeedAsync(CreatePosition("K0OTH", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-30)));
+
+        using PacketQueryService service = new(_reader, _logger);
+
+        // Act
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "k0oth", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Single(result);
+    }
+
+    [Fact]
+    public async Task GetMostRecentPacketsAsync_FilterText_FindsAStationByTheIdentifierTheNetworkWrote()
+    {
+        // Arrange: an APRS-IS station whose address AX.25 cannot carry is stored whole
+        // in RawSource, so the filter has to look there as well as at the base.
+        await SeedAsync(CreatePosition(
+            "4K0WHX",
+            AprsSsid.PrimaryStation,
+            DateTime.UtcNow.AddMinutes(-30),
+            rawSource: "4K0WHX-N0"));
+
+        using PacketQueryService service = new(_reader, _logger);
+
+        // Act
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "4K0WHX-N0", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        PacketRecord station = Assert.Single(result).Value;
+        Assert.Equal("4K0WHX-N0", station.Source.Text);
+    }
+
+    [Fact]
+    public async Task GetMostRecentPacketsAsync_FilterTextThatMatchesNothing_ReturnsEmptyDictionary()
+    {
+        // Arrange
+        await SeedAsync(CreatePosition("K0OTH", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-30)));
+
+        using PacketQueryService service = new(_reader, _logger);
+
+        // Act
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "ZZ9", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Empty(result);
     }
 
     [Fact]
-    public async Task SearchStationsAsync_ExactCallsignMatch_ReturnsStation()
+    public async Task GetMostRecentPacketsAsync_FilterTextTreatsWildcardsAsText()
     {
-        // Arrange
-        Guid portId = Guid.NewGuid();
-        using (AppDbContext context = _db.CreateContext())
-        {
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0OTH",
-                SourceSsid = AprsSsid.AdditionalStation1,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-30),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "WX0TST",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-10),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        // Arrange: the filter text is data, so a percent sign must match a percent
+        // sign instead of matching everything.
+        await SeedAsync(CreatePosition("K0OTH", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-30)));
 
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            filterText: "%", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        StationSearchHit station = Assert.Single(result);
-        Assert.Equal("K0OTH", station.SourceBase);
+        Assert.Empty(result);
     }
 
     [Fact]
-    public async Task SearchStationsAsync_PrefixMatch_ReturnsMatchingStations()
+    public async Task GetMostRecentPacketsAsync_Cutoff_ExcludesAReportOlderThanTheDisplayRange()
     {
         // Arrange
-        Guid portId = Guid.NewGuid();
-        using (AppDbContext context = _db.CreateContext())
-        {
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0OTH",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-30),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0ABC",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-10),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "WX0TST",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-5),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        await SeedAsync(CreatePosition("K0OTH", AprsSsid.PrimaryStation, DateTime.UtcNow.AddHours(-2)));
 
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            cutoffTime: DateTimeOffset.UtcNow.AddHours(-1),
+            cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(2, result.Count);
-        Assert.All(result, r => Assert.StartsWith("K0", r.SourceBase));
+        Assert.Empty(result);
     }
 
     [Fact]
-    public async Task SearchStationsAsync_ObjectNameMatch_ReturnsObject()
+    public async Task GetMostRecentPacketsAsync_CutoffAndFilter_ApplyTogether()
     {
-        // Arrange
-        Guid portId = Guid.NewGuid();
-        using (AppDbContext context = _db.CreateContext())
-        {
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "N0CALL",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-10),
-                PortId = portId,
-                PacketType = PacketTypes.Object,
-                RawInfo = ";SHELTER1 *111111z",
-                IsOutbound = false,
-                Object = new ObjectDataRecord
-                {
-                    Name = "SHELTER1",
-                    IsLive = true,
-                    Location = new Coordinate(38.5, -9.0),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        // Arrange: the filter would keep both stations, and the cutoff must still hide
+        // the one whose only report is older than the display range.
+        await SeedAsync(
+            CreatePosition("CS7AUX", AprsSsid.PrimaryStation, DateTime.UtcNow.AddHours(-2)),
+            CreatePosition("CS7ATI", AprsSsid.PrimaryStation, DateTime.UtcNow.AddMinutes(-10)));
 
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("SHEL", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyDictionary<string, PacketRecord> result = await service.GetMostRecentPacketsAsync(
+            cutoffTime: DateTimeOffset.UtcNow.AddHours(-1),
+            filterText: "CS7",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        StationSearchHit obj = Assert.Single(result);
-        Assert.Equal("SHELTER1", obj.ObjectName);
+        PacketRecord station = Assert.Single(result).Value;
+        Assert.Equal("CS7ATI", station.SourceBase);
     }
 
     [Fact]
-    public async Task SearchStationsAsync_CaseInsensitive_MatchesUppercaseCallsign()
+    public async Task GetMostRecentObjectsAsync_FilterText_KeepsOnlyObjectsWhoseNameContainsIt()
     {
         // Arrange
-        Guid portId = Guid.NewGuid();
-        using (AppDbContext context = _db.CreateContext())
-        {
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0OTH",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddMinutes(-10),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        await SeedAsync(
+            CreateObject("REPEATER1", DateTime.UtcNow.AddMinutes(-30)),
+            CreateObject("DIGI2", DateTime.UtcNow.AddMinutes(-20)));
 
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("k0oth", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<PacketRecord> result = await service.GetMostRecentObjectsAsync(
+            filterText: "DIGI", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        StationSearchHit station = Assert.Single(result);
-        Assert.Equal("K0OTH", station.SourceBase);
+        PacketRecord obj = Assert.Single(result);
+        Assert.Equal("DIGI2", obj.Object!.Name);
     }
 
     [Fact]
-    public async Task SearchStationsAsync_MultiplePacketsSameStation_ReturnsOnlyMostRecent()
+    public async Task GetMostRecentItemsAsync_FilterText_KeepsOnlyItemsWhoseNameContainsIt()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
-        using (AppDbContext context = _db.CreateContext())
-        {
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0OTH",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddHours(-2),
-                PortId = portId,
-                PacketType = PacketTypes.Position,
-                RawInfo = "!3745.50N/12159.50W-",
-                IsOutbound = false,
-                Position = new PositionDataRecord
-                {
-                    Location = new Coordinate(37.758333, -121.991667),
-                    SymbolTable = SymbolTable.Primary,
-                    SymbolCode = SymbolCode.HyphenMinus
-                }
-            });
-
-            context.Packets.Add(new PacketRecord
-            {
-                SourceBase = "K0OTH",
-                SourceSsid = AprsSsid.PrimaryStation,
-                DestinationBase = "APRS",
-                DestinationSsid = AprsSsid.PrimaryStation,
-                Timestamp = DateTime.UtcNow.AddHours(-1),
-                PortId = portId,
-                PacketType = PacketTypes.Status,
-                RawInfo = ">status update",
-                IsOutbound = false,
-                Status = new StatusDataRecord { Text = "status update" }
-            });
-
-            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
+        await SeedAsync(
+            CreateItem("BALLOON1", portId, DateTime.UtcNow.AddMinutes(-30)),
+            CreateItem("KITE2", portId, DateTime.UtcNow.AddMinutes(-20)));
 
         using PacketQueryService service = new(_reader, _logger);
 
         // Act
-        IReadOnlyList<StationSearchHit> result = await service.SearchStationsAsync("K0OTH", cancellationToken: TestContext.Current.CancellationToken);
+        IReadOnlyList<PacketRecord> result = await service.GetMostRecentItemsAsync(
+            filterText: "KITE", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        StationSearchHit station = Assert.Single(result);
-        Assert.Equal("K0OTH", station.SourceBase);
-        Assert.Null(station.ObjectName);
+        PacketRecord item = Assert.Single(result);
+        Assert.Equal("KITE2", item.Item!.Name);
     }
+
+    private async Task SeedAsync(params PacketRecord[] packets)
+    {
+        using AppDbContext context = _db.CreateContext();
+        context.Packets.AddRange(packets);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static PacketRecord CreatePosition(
+        string sourceBase,
+        AprsSsid sourceSsid,
+        DateTime timestamp,
+        string rawSource = "") => new()
+        {
+            SourceBase = sourceBase,
+            SourceSsid = sourceSsid,
+            RawSource = rawSource,
+            DestinationBase = "APRS",
+            DestinationSsid = AprsSsid.PrimaryStation,
+            Timestamp = timestamp,
+            PortId = Guid.NewGuid(),
+            PacketType = PacketTypes.Position,
+            RawInfo = "!3745.50N/12159.50W-",
+            IsOutbound = false,
+            Position = new PositionDataRecord
+            {
+                Location = new Coordinate(37.758333, -121.991667),
+                SymbolTable = SymbolTable.Primary,
+                SymbolCode = SymbolCode.HyphenMinus
+            }
+        };
+
+    private static PacketRecord CreateObject(string name, DateTime timestamp) => new()
+    {
+        SourceBase = "K0OTH",
+        SourceSsid = AprsSsid.PrimaryStation,
+        DestinationBase = "APRS",
+        DestinationSsid = AprsSsid.PrimaryStation,
+        Timestamp = timestamp,
+        PortId = Guid.NewGuid(),
+        PacketType = PacketTypes.Object,
+        RawInfo = ";",
+        IsOutbound = false,
+        Object = new ObjectDataRecord
+        {
+            Name = name,
+            IsLive = true,
+            Location = new Coordinate(37.758333, -121.991667),
+            SymbolTable = SymbolTable.Primary,
+            SymbolCode = SymbolCode.HyphenMinus
+        }
+    };
+
+    private static PacketRecord CreateItem(string name, Guid portId, DateTime timestamp) => new()
+    {
+        SourceBase = "K0OTH",
+        SourceSsid = AprsSsid.PrimaryStation,
+        DestinationBase = "APRS",
+        DestinationSsid = AprsSsid.PrimaryStation,
+        Timestamp = timestamp,
+        PortId = portId,
+        PacketType = PacketTypes.Item,
+        RawInfo = ")",
+        IsOutbound = false,
+        Item = new ItemDataRecord
+        {
+            Name = name,
+            IsLive = true,
+            Location = new Coordinate(37.758333, -121.991667),
+            SymbolTable = SymbolTable.Primary,
+            SymbolCode = SymbolCode.HyphenMinus
+        }
+    };
 }

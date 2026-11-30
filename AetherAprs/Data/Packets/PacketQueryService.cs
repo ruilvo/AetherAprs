@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,11 +26,18 @@ internal sealed class PacketQueryService(
 {
     private const int MinSsid = 0;
     private const int MaxSsid = 15;
+
+    /// <summary>
+    /// The character that makes the next character in a <c>LIKE</c> pattern literal.
+    /// </summary>
+    private const string LikeEscapeCharacter = "\\";
+
     private bool _disposed;
 
     public Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPacketsAsync(
         int limit = 1000,
         DateTimeOffset? cutoffTime = null,
+        string? filterText = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyDictionary<string, PacketRecord>>(nameof(GetMostRecentPacketsAsync), async (context, ct) =>
         {
@@ -39,7 +47,7 @@ internal sealed class PacketQueryService(
             //
             // Each inner MAX(Id) is answered by the (SourceBase, SourceSsid, Id) index,
             // so the outer scan costs one index seek per row instead of a table scan.
-            IQueryable<PacketRecord> packets = ApplyCutoff(context.Packets, cutoffTime);
+            IQueryable<PacketRecord> packets = FilterBySourceText(ApplyCutoff(context.Packets, cutoffTime), filterText);
             List<PacketRecord> latest = await GetLatestAsync(NewestPerStation(packets), limit, ct)
                 .ConfigureAwait(false);
             return ByCallsign(latest);
@@ -107,6 +115,7 @@ internal sealed class PacketQueryService(
                 .Select(packet => new PositionTrailRow
                 {
                     Id = packet.Id,
+                    RawSource = packet.RawSource,
                     SourceBase = packet.SourceBase,
                     SourceSsid = packet.SourceSsid,
                     Timestamp = packet.Timestamp,
@@ -119,8 +128,9 @@ internal sealed class PacketQueryService(
             {
                 points.Add(new PositionTrailPoint(
                     row.Id,
-                    row.SourceBase,
-                    row.SourceSsid,
+                    AprsAddress.Parse(row.RawSource.Length > 0
+                        ? row.RawSource
+                        : AprsSsidExtensions.FormatCallsign(row.SourceBase, row.SourceSsid)),
                     ToUtcInstant(row.Timestamp),
                     row.Location));
             }
@@ -131,12 +141,13 @@ internal sealed class PacketQueryService(
     public Task<IReadOnlyList<PacketRecord>> GetMostRecentObjectsAsync(
         int limit = 1000,
         DateTimeOffset? cutoffTime = null,
+        string? filterText = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentObjectsAsync), async (context, ct) =>
         {
-            IQueryable<PacketRecord> applicable = ApplyCutoff(
-                context.Packets.Where(packet => packet.Object != null),
-                cutoffTime);
+            IQueryable<PacketRecord> applicable = FilterByObjectText(
+                ApplyCutoff(context.Packets.Where(packet => packet.Object != null), cutoffTime),
+                filterText);
 
             List<long> maxIds = await applicable
                 .GroupBy(packet => packet.Object!.Name)
@@ -149,12 +160,13 @@ internal sealed class PacketQueryService(
     public Task<IReadOnlyList<PacketRecord>> GetMostRecentItemsAsync(
         int limit = 1000,
         DateTimeOffset? cutoffTime = null,
+        string? filterText = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync<IReadOnlyList<PacketRecord>>(nameof(GetMostRecentItemsAsync), async (context, ct) =>
         {
-            IQueryable<PacketRecord> applicable = ApplyCutoff(
-                context.Packets.Where(packet => packet.Item != null),
-                cutoffTime);
+            IQueryable<PacketRecord> applicable = FilterByItemText(
+                ApplyCutoff(context.Packets.Where(packet => packet.Item != null), cutoffTime),
+                filterText);
 
             List<long> maxIds = await applicable
                 .GroupBy(packet => packet.Item!.Name)
@@ -226,69 +238,6 @@ internal sealed class PacketQueryService(
             return await GetLatestByIdsAsync(context, recentIds, limit, ct).ConfigureAwait(false);
         }, cancellationToken);
 
-    public async Task<IReadOnlyList<StationSearchHit>> SearchStationsAsync(
-        string query,
-        int limit = 100,
-        CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        string? trimmed = query?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return [];
-        }
-
-        string normalized = trimmed.ToUpperInvariant();
-        return await ReadAsync<IReadOnlyList<StationSearchHit>>(nameof(SearchStationsAsync), async (context, ct) =>
-        {
-            // Only the identity columns are read: the list shows a callsign or an
-            // object name, and the newest occurrence per match is chosen while
-            // streaming the candidates newest first.
-            List<StationSearchRow> candidates = await context.Packets
-                .Where(packet =>
-                    packet.SourceBase.StartsWith(normalized) ||
-                    (packet.Object != null && packet.Object.Name.StartsWith(normalized)))
-                .OrderByDescending(packet => packet.Id)
-                .Take(limit * 10)
-                .Select(packet => new StationSearchRow
-                {
-                    SourceBase = packet.SourceBase,
-                    SourceSsid = packet.SourceSsid,
-                    ObjectName = packet.Object == null ? null : packet.Object.Name
-                })
-                .ToListAsync(ct).ConfigureAwait(false);
-
-            HashSet<string> seen = [];
-            List<StationSearchHit> results = [];
-            foreach (StationSearchRow candidate in candidates)
-            {
-                string? objectName = candidate.ObjectName;
-                bool isObject = objectName is not null &&
-                    objectName.StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
-                string key = isObject
-                    ? $"obj:{objectName}"
-                    : $"{candidate.SourceBase}-{(int)candidate.SourceSsid}";
-
-                if (!seen.Add(key))
-                {
-                    continue;
-                }
-
-                results.Add(new StationSearchHit(
-                    candidate.SourceBase,
-                    candidate.SourceSsid,
-                    isObject ? objectName : null));
-
-                if (results.Count >= limit)
-                {
-                    break;
-                }
-            }
-
-            return results;
-        }, cancellationToken).ConfigureAwait(false);
-    }
-
     public void Dispose() => _disposed = true;
 
     private async Task<T> ReadAsync<T>(
@@ -330,7 +279,9 @@ internal sealed class PacketQueryService(
 
     private static IQueryable<PacketRecord> NewestPerStation(IQueryable<PacketRecord> packets) =>
         packets.Where(packet => packet.Id == packets
-            .Where(inner => inner.SourceBase == packet.SourceBase && inner.SourceSsid == packet.SourceSsid)
+            .Where(inner => inner.SourceBase == packet.SourceBase
+                && inner.SourceSsid == packet.SourceSsid
+                && inner.RawSource == packet.RawSource)
             .Max(inner => inner.Id));
 
     private static IQueryable<PacketRecord> FilterByCallsign(IQueryable<PacketRecord> packets, string callsign)
@@ -348,7 +299,11 @@ internal sealed class PacketQueryService(
             // Invalid SSIDs still fall back to matching the base callsign.
         }
 
-        IQueryable<PacketRecord> query = packets.Where(packet => packet.SourceBase == baseCallsign);
+        // A station APRS-IS named with an address AX.25 cannot carry is stored whole
+        // in RawSource, so the identifier is matched exactly first and the base/SSID
+        // split only narrows an ordinary callsign.
+        IQueryable<PacketRecord> query = packets.Where(packet =>
+            packet.RawSource == callsign || packet.SourceBase == baseCallsign);
         if (ssid is { } sourceSsid)
         {
             query = query.Where(packet => packet.SourceSsid == sourceSsid);
@@ -361,6 +316,73 @@ internal sealed class PacketQueryService(
         packets.Where(packet =>
             (packet.Object != null && packet.Object.Name == name) ||
             (packet.Item != null && packet.Item.Name == name));
+
+    /// <summary>
+    /// Keeps only the stations whose address contains the operator's filter text.
+    /// </summary>
+    /// <remarks>
+    /// The match is a case-insensitive substring done in SQL, so the display window
+    /// never decides what a search can find. <c>LIKE</c> uses an explicit escape
+    /// character because the text is data: a typed <c>%</c> must match a percent
+    /// sign, not stand for everything.
+    /// </remarks>
+    private static IQueryable<PacketRecord> FilterBySourceText(IQueryable<PacketRecord> packets, string? filterText)
+    {
+        if (string.IsNullOrWhiteSpace(filterText))
+        {
+            return packets;
+        }
+
+        string pattern = LikePattern(filterText);
+        return packets.Where(packet =>
+            EF.Functions.Like(packet.SourceBase, pattern, LikeEscapeCharacter) ||
+            EF.Functions.Like(packet.RawSource, pattern, LikeEscapeCharacter));
+    }
+
+    private static IQueryable<PacketRecord> FilterByObjectText(IQueryable<PacketRecord> packets, string? filterText)
+    {
+        if (string.IsNullOrWhiteSpace(filterText))
+        {
+            return packets;
+        }
+
+        string pattern = LikePattern(filterText);
+        return packets.Where(packet => EF.Functions.Like(packet.Object!.Name, pattern, LikeEscapeCharacter));
+    }
+
+    private static IQueryable<PacketRecord> FilterByItemText(IQueryable<PacketRecord> packets, string? filterText)
+    {
+        if (string.IsNullOrWhiteSpace(filterText))
+        {
+            return packets;
+        }
+
+        string pattern = LikePattern(filterText);
+        return packets.Where(packet => EF.Functions.Like(packet.Item!.Name, pattern, LikeEscapeCharacter));
+    }
+
+    /// <summary>
+    /// Wraps a search text in wildcards, escaping the characters <c>LIKE</c> reads as
+    /// syntax so the text always means itself.
+    /// </summary>
+    private static string LikePattern(string filterText)
+    {
+        string trimmed = filterText.Trim();
+        StringBuilder builder = new(trimmed.Length + 4);
+        builder.Append('%');
+        foreach (char character in trimmed)
+        {
+            if (character is '%' or '_' || character == LikeEscapeCharacter[0])
+            {
+                builder.Append(LikeEscapeCharacter[0]);
+            }
+
+            builder.Append(character);
+        }
+
+        builder.Append('%');
+        return builder.ToString();
+    }
 
     private static Task<List<PacketRecord>> GetLatestByIdsAsync(
         AppDbContext context, List<long> ids, int limit, CancellationToken cancellationToken) =>
@@ -407,9 +429,7 @@ internal sealed class PacketQueryService(
             .ToListAsync(cancellationToken);
 
     private static Dictionary<string, PacketRecord> ByCallsign(IEnumerable<PacketRecord> packets) =>
-        packets.ToDictionary(packet => packet.SourceSsid == AprsSsid.PrimaryStation
-            ? packet.SourceBase
-            : $"{packet.SourceBase}-{(int)packet.SourceSsid}");
+        packets.ToDictionary(packet => packet.Source.Text);
 
     private static DateTimeOffset ToUtcInstant(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
@@ -419,6 +439,8 @@ internal sealed class PacketQueryService(
     {
         public long Id { get; set; }
 
+        public string RawSource { get; set; } = string.Empty;
+
         public string SourceBase { get; set; } = string.Empty;
 
         public AprsSsid SourceSsid { get; set; }
@@ -426,15 +448,5 @@ internal sealed class PacketQueryService(
         public DateTime Timestamp { get; set; }
 
         public Geo.Coordinate Location { get; set; } = new();
-    }
-
-    /// <summary>Projection carrier for one search candidate; never an entity.</summary>
-    private sealed class StationSearchRow
-    {
-        public string SourceBase { get; set; } = string.Empty;
-
-        public AprsSsid SourceSsid { get; set; }
-
-        public string? ObjectName { get; set; }
     }
 }

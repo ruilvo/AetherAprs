@@ -27,7 +27,8 @@ namespace AetherAprs.ViewModels.Pages;
 
 /// <summary>
 /// ViewModel for the Packets page showing the most recent packet per callsign,
-/// object, and item. Supports instant client-side search and lazy-load pagination.
+/// object, and item. Supports a shared station/object filter (which also narrows
+/// the map) and lazy-load pagination.
 /// </summary>
 public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadable
 {
@@ -37,6 +38,12 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     /// How long a burst of stored packets is collected before the list is reloaded.
     /// </summary>
     private const int ReloadDebounceMilliseconds = 500;
+
+    /// <summary>
+    /// How long the operator is given to keep typing before a filter change is turned
+    /// into a query, so a search term costs one read instead of one per keystroke.
+    /// </summary>
+    private const int FilterDebounceMilliseconds = 350;
 
     private readonly IPacketQueryService _packetQueryService;
     private readonly IPacketStorageService _packetStorageService;
@@ -48,11 +55,9 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     private readonly IUiDispatcher _uiDispatcher;
     private readonly ILogger<PacketsViewModel> _logger;
     private readonly ObjectsViewModel _objectsViewModel;
-    private readonly SearchViewModel _searchViewModel;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
-    private readonly List<PacketSummary> _allSummaries = [];
-    private readonly List<PacketSummary> _filteredSummaries = [];
+    private readonly List<PacketSummary> _loadedSummaries = [];
     private bool _disposed;
     private int _debounceScheduled;
     private int _visibleCount;
@@ -61,22 +66,39 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     public partial string Title { get; set; } = Strings.Get("Packets");
 
     /// <summary>
-    /// Gets or sets the current search query text.
-    /// When set, triggers client-side filtering of already-loaded packets.
+    /// Gets or sets the filter text. It is shared with the map through
+    /// <see cref="IPacketViewFilterService"/>, so the page and the map always narrow
+    /// to the same stations and objects.
     /// </summary>
     public string SearchQuery
     {
-        get;
+        get => _filterService.FilterText;
         set
         {
-            if (field != value)
+            if (!string.Equals(_filterService.FilterText, value ?? string.Empty, StringComparison.Ordinal))
             {
-                field = value ?? string.Empty;
-                OnPropertyChanged(nameof(SearchQuery));
-                ApplyFilterAndReset();
+                _filterService.FilterText = value ?? string.Empty;
+                OnPropertyChanged();
             }
         }
-    } = string.Empty;
+    }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the filter reaches past the display
+    /// time range into everything stored.
+    /// </summary>
+    public bool SearchAllHistory
+    {
+        get => _filterService.SearchAllHistory;
+        set
+        {
+            if (_filterService.SearchAllHistory != value)
+            {
+                _filterService.SearchAllHistory = value;
+                OnPropertyChanged();
+            }
+        }
+    }
 
     [ObservableProperty]
     public partial ObservableCollection<PacketSummary> Packets { get; set; } = [];
@@ -88,8 +110,8 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     public partial bool HasAnyPackets { get; set; }
 
     /// <summary>
-    /// True when packets exist in the database but none match the current search
-    /// query (drives the "no packets found" empty state).
+    /// True when the current filter matches nothing, so the page can say "no packets
+    /// found" instead of "no packets received yet".
     /// </summary>
     [ObservableProperty]
     public partial bool HasNoVisiblePackets { get; set; }
@@ -108,8 +130,7 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         IPacketViewFilterService filterService,
         IUiDispatcher uiDispatcher,
         ILogger<PacketsViewModel> logger,
-        ObjectsViewModel objectsViewModel,
-        SearchViewModel searchViewModel)
+        ObjectsViewModel objectsViewModel)
     {
         _packetQueryService = packetQueryService;
         _packetStorageService = packetStorageService;
@@ -121,7 +142,6 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         _uiDispatcher = uiDispatcher;
         _logger = logger;
         _objectsViewModel = objectsViewModel;
-        _searchViewModel = searchViewModel;
 
         // Subscribe to filter changes (from filter service) and packet storage events
         _filterService.FiltersChanged += OnFiltersChanged;
@@ -133,11 +153,21 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     /// </summary>
     public Task LoadAsync(CancellationToken cancellationToken = default) => ReloadAsync();
 
-    private void OnFiltersChanged(object? sender, EventArgs e) => _uiDispatcher.Post(RequestReload);
+    /// <summary>
+    /// A filter change is debounced rather than applied immediately: it is raised per
+    /// keystroke, and the text it carries is read when the reload finally runs, so a
+    /// superseded keystroke never costs a read of its own.
+    /// </summary>
+    private void OnFiltersChanged(object? sender, EventArgs e) => ScheduleReload(FilterDebounceMilliseconds);
 
-    private void OnPacketStored(object? sender, EventArgs e) => ScheduleDebouncedReload();
+    private void OnPacketStored(object? sender, EventArgs e) => ScheduleReload(ReloadDebounceMilliseconds);
 
-    private void RequestReload() => _ = ReloadAsync();
+    /// <summary>
+    /// Gets the reload requested by the latest filter or storage change. Tests await
+    /// it instead of sleeping through the debounce, which is what keeps the ordering
+    /// cases deterministic.
+    /// </summary>
+    internal Task? PendingReload { get; private set; }
 
     /// <summary>
     /// Reloads the list behind a gate, so a reload requested while one is running
@@ -170,7 +200,7 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         }
     }
 
-    private void ScheduleDebouncedReload()
+    private void ScheduleReload(int delayMilliseconds)
     {
         // A burst of stored packets must produce one reload, not one per packet, and
         // this arrives on the ingest thread, so the flag is exchanged rather than read.
@@ -179,14 +209,14 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
             return;
         }
 
-        _ = DebouncedReloadAsync();
+        PendingReload = DebouncedReloadAsync(delayMilliseconds);
     }
 
-    private async Task DebouncedReloadAsync()
+    private async Task DebouncedReloadAsync(int delayMilliseconds)
     {
         try
         {
-            await Task.Delay(ReloadDebounceMilliseconds, _lifetime.Token).ConfigureAwait(false);
+            await Task.Delay(delayMilliseconds, _lifetime.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -194,7 +224,26 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         }
 
         Volatile.Write(ref _debounceScheduled, 0);
-        _uiDispatcher.Post(RequestReload);
+
+        // The reload writes the bound collections, so it runs on the UI thread. The
+        // debounce task completes when that reload does, which is what lets a test
+        // await one pending reload instead of sleeping through the delay.
+        TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _uiDispatcher.Post(() => _ = RunReloadAndSignalAsync(completion));
+        await completion.Task.ConfigureAwait(false);
+    }
+
+    private async Task RunReloadAndSignalAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await ReloadAsync().ConfigureAwait(true);
+            completion.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            completion.TrySetException(ex);
+        }
     }
 
     private async Task LoadPacketsAsync()
@@ -203,21 +252,30 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         {
             IsLoading = true;
 
-            // Get the time cutoff from the shared filter service
-            // (respects LoadHistoryOnStartup, time range, and session start)
+            // The cutoff comes from the shared filter service: it carries the display
+            // range and LoadHistoryOnStartup, and it yields no cutoff at all while a
+            // filter searches all history, so the toggle widens what is read instead
+            // of hiding rows after the fact.
             DateTimeOffset? cutoffTime = _filterService.GetCutoffTime();
+            string filterText = _filterService.FilterText;
+            string? stationFilter = filterText.Length > 0 ? filterText : null;
 
             // Load most recent station packets, objects, and items. Object/item
             // reports are excluded from the per-callsign list (they belong to the
             // named report, not the reporting station) and loaded separately so they
-            // appear under their own name. The display range is part of each query,
-            // so a "last month" selection is not silently reduced to the newest
-            // report per station.
-            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService.GetMostRecentPacketsAsync(cutoffTime: cutoffTime).ConfigureAwait(false))
+            // appear under their own name. The display range and the filter are part
+            // of each query, so what is read is what is shown.
+            IEnumerable<PacketRecord> stationPackets = (await _packetQueryService
+                    .GetMostRecentPacketsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
+                    .ConfigureAwait(false))
                 .Values
                 .Where(r => r.Object == null && r.Item == null);
-            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService.GetMostRecentObjectsAsync(cutoffTime: cutoffTime).ConfigureAwait(false);
-            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService.GetMostRecentItemsAsync(cutoffTime: cutoffTime).ConfigureAwait(false);
+            IReadOnlyList<PacketRecord> objectPackets = await _packetQueryService
+                .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
+                .ConfigureAwait(false);
+            IReadOnlyList<PacketRecord> itemPackets = await _packetQueryService
+                .GetMostRecentItemsAsync(cutoffTime: cutoffTime, filterText: stationFilter)
+                .ConfigureAwait(false);
 
             List<PacketRecord> all = [.. stationPackets];
             all.AddRange(objectPackets);
@@ -226,17 +284,17 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
             // Sort by most recent first
             List<PacketRecord> packets = [.. all.OrderByDescending(r => r.Id)];
 
-            _logger.LogInformation("Loaded {Count} packets from database with time filter", packets.Count);
+            _logger.LogInformation(
+                "Loaded {Count} packets from database within the display range and filter",
+                packets.Count);
 
-            // Build the list of summaries
-            _allSummaries.Clear();
+            _loadedSummaries.Clear();
             foreach (PacketRecord record in packets)
             {
-                _allSummaries.Add(CreateSummary(record));
+                _loadedSummaries.Add(CreateSummary(record));
             }
 
-            // Re-apply the current search filter and reset pagination.
-            ApplyFilterAndReset();
+            ResetPaging();
         }
         catch (Exception ex)
         {
@@ -253,7 +311,7 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
         bool isObject = record.Object != null || record.Item != null;
         string source = isObject
             ? (record.Object?.Name ?? record.Item?.Name ?? string.Empty)
-            : AprsSsidExtensions.FormatCallsign(record.SourceBase, record.SourceSsid);
+            : record.Source.Text;
 
         return new PacketSummary
         {
@@ -314,46 +372,21 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
     }
 
     /// <summary>
-    /// Recomputes the filtered list from the current search query and resets the
-    /// pagination to the first page.
+    /// Publishes the first page of the rows the store returned and resets pagination.
     /// </summary>
-    private void ApplyFilterAndReset()
+    private void ResetPaging()
     {
-        RebuildFiltered();
-        _visibleCount = Math.Min(PageSize, _filteredSummaries.Count);
-        HasAnyPackets = _allSummaries.Count > 0;
-        HasNoVisiblePackets = _allSummaries.Count > 0 && _filteredSummaries.Count == 0;
-        HasMore = _visibleCount < _filteredSummaries.Count;
+        _visibleCount = Math.Min(PageSize, _loadedSummaries.Count);
+        HasAnyPackets = _loadedSummaries.Count > 0;
+        HasNoVisiblePackets = _loadedSummaries.Count == 0 && !string.IsNullOrWhiteSpace(_filterService.FilterText);
+        HasMore = _visibleCount < _loadedSummaries.Count;
 
         Packets.Clear();
         for (int index = 0; index < _visibleCount; index++)
         {
-            Packets.Add(_filteredSummaries[index]);
+            Packets.Add(_loadedSummaries[index]);
         }
     }
-
-    private void RebuildFiltered()
-    {
-        string query = SearchQuery?.Trim() ?? string.Empty;
-        _filteredSummaries.Clear();
-
-        if (query.Length == 0)
-        {
-            _filteredSummaries.AddRange(_allSummaries);
-            return;
-        }
-
-        foreach (PacketSummary summary in _allSummaries)
-        {
-            if (MatchesSearch(summary, query))
-            {
-                _filteredSummaries.Add(summary);
-            }
-        }
-    }
-
-    private static bool MatchesSearch(PacketSummary summary, string query) => (summary.Source?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-            || (summary.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
     /// <summary>
     /// Appends the next page of summaries to the visible collection. Invoked by the
@@ -367,14 +400,14 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
             return;
         }
 
-        int next = Math.Min(_visibleCount + PageSize, _filteredSummaries.Count);
+        int next = Math.Min(_visibleCount + PageSize, _loadedSummaries.Count);
         for (int index = _visibleCount; index < next; index++)
         {
-            Packets.Add(_filteredSummaries[index]);
+            Packets.Add(_loadedSummaries[index]);
         }
 
         _visibleCount = next;
-        HasMore = _visibleCount < _filteredSummaries.Count;
+        HasMore = _visibleCount < _loadedSummaries.Count;
     }
 
     [RelayCommand]
@@ -400,9 +433,6 @@ public partial class PacketsViewModel : ViewModelBase, IDisposable, IPageLoadabl
 
     [RelayCommand]
     private void OpenObjects() => _navigationService.NavigateTo(_objectsViewModel);
-
-    [RelayCommand]
-    private void OpenSearch() => _navigationService.NavigateTo(_searchViewModel);
 
     public void Dispose()
     {

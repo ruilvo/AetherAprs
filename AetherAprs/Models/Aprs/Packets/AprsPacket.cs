@@ -13,14 +13,16 @@ namespace AetherAprs.Models.Aprs.Packets;
 public abstract record AprsPacket
 {
     /// <summary>
-    /// Gets the source callsign.
+    /// Gets the source station address as the network carried it. Not every address
+    /// a frame can be heard on is a callsign; <see cref="AprsAddress.TryToCallsign"/>
+    /// is what a transmitting frame needs.
     /// </summary>
-    public Callsign Source { get; init; }
+    public AprsAddress Source { get; init; }
 
     /// <summary>
-    /// Gets the destination callsign.
+    /// Gets the destination station address as the network carried it.
     /// </summary>
-    public Callsign Destination { get; init; }
+    public AprsAddress Destination { get; init; }
 
     /// <summary>
     /// Gets the digipeater path (list of callsigns between source and destination).
@@ -48,11 +50,6 @@ public abstract record AprsPacket
     /// Gets the raw APRS info field as a string.
     /// </summary>
     public string Raw { get; init; } = string.Empty;
-
-    /// <summary>
-    /// Gets the original source identifier when it is not a standard callsign.
-    /// </summary>
-    public string? RawSource { get; init; }
 
     /// <summary>
     /// Gets the raw AX.25 frame as uppercase hexadecimal (RF receive path only).

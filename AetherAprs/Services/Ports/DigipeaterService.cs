@@ -337,23 +337,8 @@ public class DigipeaterService : IDigipeaterService
     /// <summary>
     /// Determines whether the packet was originated by our own station.
     /// </summary>
-    private static bool PacketIsFromOwnStation(AprsPacket packet, Callsign? ownCallsign)
-    {
-        if (ownCallsign is null)
-        {
-            return false;
-        }
-
-        if (packet.Source == ownCallsign.Value)
-        {
-            return true;
-        }
-
-        // Some packets keep the original source only as a raw identifier
-        // (non-standard addressees) — compare it too.
-        return packet.RawSource is not null
-            && string.Equals(packet.RawSource, ownCallsign.Value.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool PacketIsFromOwnStation(AprsPacket packet, Callsign? ownCallsign) =>
+        ownCallsign is { } own && packet.Source == own;
 
     /// <summary>
     /// Records the packet in the cross-port heard table and returns whether it was

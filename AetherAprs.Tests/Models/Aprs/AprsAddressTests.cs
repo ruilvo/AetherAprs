@@ -38,7 +38,7 @@ public sealed class AprsAddressTests
 
     [Theory]
     [InlineData("TOOLONGADDRESS")]
-    [InlineData("N0CALL-16")]
+    [InlineData("NO_CALL")]
     [InlineData("APRS 2")]
     [InlineData("")]
     public void TryParse_WhenTheValueDoesNotFitAnAddressee_IsRejected(string value) => Assert.False(AprsAddress.TryParse(value, out _));

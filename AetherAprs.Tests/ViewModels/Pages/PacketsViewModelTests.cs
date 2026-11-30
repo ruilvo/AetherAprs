@@ -45,6 +45,7 @@ public class PacketsViewModelTests : TestFixtureBase
     private readonly IUiDispatcher _uiDispatcher;
     private readonly ILogger<PacketsViewModel> _logger;
     private readonly List<PacketRecord> _storedPackets;
+    private IPacketViewFilterService _filterService = null!;
 
     public PacketsViewModelTests()
     {
@@ -69,17 +70,27 @@ public class PacketsViewModelTests : TestFixtureBase
         _configurationService.Current.Returns(appSettings);
 
         _storedPackets = [];
-        _packetQueryService.GetMostRecentPacketsAsync(Arg.Any<int>())
+        _packetQueryService.GetMostRecentPacketsAsync(
+                Arg.Any<int>(),
+                Arg.Any<DateTimeOffset?>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                Dictionary<string, PacketRecord> dict = _storedPackets.ToDictionary(p => $"{p.SourceBase}-{(int)p.SourceSsid}", p => p);
-                return Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(dict);
+                // The real store applies the filter; the substitute does too, so a test
+                // that narrows the page sees what the database would have returned.
+                string? filter = callInfo.ArgAt<string?>(2);
+                Dictionary<string, PacketRecord> packets = _storedPackets
+                    .Where(record => filter is null
+                        || record.Source.Text.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    .ToDictionary(record => record.Source.Text, record => record);
+                return Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(packets);
             });
 
         // Object/item queries return empty by default; individual tests seed these.
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
-        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
     }
 
@@ -327,7 +338,7 @@ public class PacketsViewModelTests : TestFixtureBase
             }
         });
 
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
             [
                 new PacketRecord
@@ -351,7 +362,7 @@ public class PacketsViewModelTests : TestFixtureBase
                 }
             ]));
 
-        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _packetQueryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
             [
                 new PacketRecord
@@ -387,76 +398,145 @@ public class PacketsViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public async Task SearchQuery_FiltersByCallsignObjectNameAndDescription()
+    public async Task SearchQuery_SendsTheFilterToTheStoreAndShowsWhatItReturns()
     {
-        // Arrange
-        _storedPackets.Add(new PacketRecord
-        {
-            Id = 1,
-            SourceBase = "N0CALL",
-            SourceSsid = AprsSsid.AdditionalStation1,
-            PacketType = "Position",
-            RawInfo = "Station",
-            Timestamp = DateTime.UtcNow,
-            PortId = Guid.NewGuid(),
-            Position = new PositionDataRecord
-            {
-                Location = new Coordinate(45.5, -122.5),
-                SymbolTable = SymbolTable.Primary,
-                SymbolCode = SymbolCode.LatinCapitalLetterA
-            }
-        });
-
-        _packetQueryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
-            [
-                new PacketRecord
-                {
-                    Id = 2,
-                    SourceBase = "N0CALL",
-                    SourceSsid = AprsSsid.AdditionalStation1,
-                    PacketType = "Object",
-                    RawInfo = "Object",
-                    Timestamp = DateTime.UtcNow,
-                    PortId = Guid.NewGuid(),
-                    Object = new ObjectDataRecord
-                    {
-                        Name = "CMA1",
-                        IsLive = true,
-                        Location = new Coordinate(46.5, -123.5),
-                        SymbolTable = SymbolTable.Primary,
-                        SymbolCode = SymbolCode.LatinCapitalLetterA,
-                        Comment = "Hospital shelter"
-                    }
-                }
-            ]));
+        // Arrange: the store decides what a filter matches, so the page must show the
+        // rows the query returns for that text rather than re-filter a loaded window.
+        _storedPackets.Add(CreatePositionPacket(1, "N0CALL", AprsSsid.AdditionalStation1));
+        _storedPackets.Add(CreatePositionPacket(2, "WX0TST", AprsSsid.PrimaryStation));
 
         PacketsViewModel viewModel = await CreateViewModelAsync();
         Assert.Equal(2, viewModel.Packets.Count);
 
-        // Filter by callsign.
-        viewModel.SearchQuery = "N0CALL";
-        PacketSummary item = Assert.Single(viewModel.Packets);
-        Assert.Equal("N0CALL-1", item.Source);
+        // Act
+        viewModel.SearchQuery = "tst";
+        await viewModel.PendingReload!;
 
-        // Filter by object name.
-        viewModel.SearchQuery = "CMA1";
-        PacketSummary item_2 = Assert.Single(viewModel.Packets);
-        Assert.Equal("CMA1", item_2.Source);
+        // Assert
+        PacketSummary only = Assert.Single(viewModel.Packets);
+        Assert.Equal("WX0TST", only.Source);
 
-        // Filter by description text (object comment).
-        viewModel.SearchQuery = "shelter";
-        PacketSummary item_3 = Assert.Single(viewModel.Packets);
-        Assert.Equal("CMA1", item_3.Source);
+        // The store was asked for the text as typed; matching itself is its job.
+        await _packetQueryService.Received(1).GetMostRecentPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Any<DateTimeOffset?>(),
+            "tst",
+            Arg.Any<CancellationToken>());
 
-        // No match shows the no-results empty state.
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task SearchQuery_IsSharedWithTheMapThroughTheFilterService()
+    {
+        // Arrange
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+
+        // Act
+        viewModel.SearchQuery = "CS7";
+
+        // Assert: the map rebuilds from the same filter text, so what is typed here
+        // narrows the map as well.
+        Assert.Equal("CS7", _filterService.FilterText);
+        Assert.Equal("CS7", viewModel.SearchQuery);
+
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task SearchAllHistory_UsesTheDisplayRangeUntilTheToggleIsOn()
+    {
+        // Arrange
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+        _filterService.SearchAllHistory = false;
+        _packetQueryService.ClearReceivedCalls();
+        viewModel.SearchQuery = "K0";
+
+        // Act: with the toggle off, the store is asked for the display window.
+        await viewModel.PendingReload!;
+
+        // Assert
+        await _packetQueryService.Received(1).GetMostRecentPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Is<DateTimeOffset?>(cutoff => cutoff != null),
+            "K0",
+            Arg.Any<CancellationToken>());
+
+        // Act: turning the toggle on drops the window while a filter is present.
+        _packetQueryService.ClearReceivedCalls();
+        viewModel.SearchAllHistory = true;
+        await viewModel.PendingReload!;
+
+        // Assert
+        await _packetQueryService.Received(1).GetMostRecentPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Is<DateTimeOffset?>(cutoff => cutoff == null),
+            "K0",
+            Arg.Any<CancellationToken>());
+        Assert.True(_filterService.SearchAllHistory);
+
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task SearchAllHistory_WithNoFilter_KeepsTheDisplayRange()
+    {
+        // Arrange: searching all history is about finding something, so it must not
+        // silently turn the unfiltered page into an all-time listing.
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+        _packetQueryService.ClearReceivedCalls();
+
+        // Act
+        viewModel.SearchAllHistory = true;
+        await viewModel.PendingReload!;
+
+        // Assert
+        await _packetQueryService.Received(1).GetMostRecentPacketsAsync(
+            Arg.Any<int>(),
+            Arg.Is<DateTimeOffset?>(cutoff => cutoff != null),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+
+        Assert.True(_filterService.SearchAllHistory);
+
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task SearchQuery_WhenTheStoreFindsNothing_ShowsTheNoMatchesEmptyState()
+    {
+        // Arrange
+        _storedPackets.Add(CreatePositionPacket(1, "N0CALL", AprsSsid.PrimaryStation));
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+        Assert.True(viewModel.HasAnyPackets);
+
+        // Act
         viewModel.SearchQuery = "ZZZZ";
+        await viewModel.PendingReload!;
+
+        // Assert
         Assert.Empty(viewModel.Packets);
         Assert.True(viewModel.HasNoVisiblePackets);
 
-        // Clearing the query restores everything.
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task SearchQuery_Cleared_RestoresTheWholeWindow()
+    {
+        // Arrange
+        _storedPackets.Add(CreatePositionPacket(1, "N0CALL", AprsSsid.PrimaryStation));
+        PacketsViewModel viewModel = await CreateViewModelAsync();
+        viewModel.SearchQuery = "ZZZZ";
+        await viewModel.PendingReload!;
+        Assert.Empty(viewModel.Packets);
+
+        // Act
         viewModel.SearchQuery = string.Empty;
-        Assert.Equal(2, viewModel.Packets.Count);
+        await viewModel.PendingReload!;
+
+        // Assert
+        Assert.NotEmpty(viewModel.Packets);
         Assert.False(viewModel.HasNoVisiblePackets);
 
         viewModel.Dispose();
@@ -737,10 +817,29 @@ public class PacketsViewModelTests : TestFixtureBase
 
         // Assert - one burst of stored packets must not queue five database reads
         await _packetQueryService.Received(1)
-            .GetMostRecentPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+            .GetMostRecentPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
 
         viewModel.Dispose();
     }
+
+    private static PacketRecord CreatePositionPacket(long id, string sourceBase, AprsSsid sourceSsid) => new()
+    {
+        Id = id,
+        SourceBase = sourceBase,
+        SourceSsid = sourceSsid,
+        DestinationBase = "APRS",
+        DestinationSsid = AprsSsid.PrimaryStation,
+        PacketType = "Position",
+        RawInfo = "!3745.50N/12159.50W-",
+        Timestamp = DateTime.UtcNow,
+        PortId = Guid.NewGuid(),
+        Position = new PositionDataRecord
+        {
+            Location = new Coordinate(45.5, -122.5),
+            SymbolTable = SymbolTable.Primary,
+            SymbolCode = SymbolCode.LatinCapitalLetterA
+        }
+    };
 
     private async Task<PacketsViewModel> CreateViewModelAsync()
     {
@@ -750,14 +849,12 @@ public class PacketsViewModelTests : TestFixtureBase
             Substitute.For<IObjectEditorViewModelFactory>(),
             Substitute.For<IConfirmationDialogService>());
 
-        SearchViewModel searchViewModel = new(
-            _packetQueryService,
-            _navigationService,
-            _packetDetailsFactory,
-            Substitute.For<IObjectDetailsViewModelFactory>());
-
-        IPacketViewFilterService filterService = Substitute.For<IPacketViewFilterService>();
-        filterService.GetCutoffTime().Returns((DateTimeOffset?)null);
+        // The real filter service: what the page reads (the display cutoff and the
+        // filter text) is exactly what the map reads, so a test that narrows the page
+        // must be able to narrow the map through the same object.
+        IPortService portService = Substitute.For<IPortService>();
+        portService.Ports.Returns([]);
+        _filterService = new PacketViewFilterService(_configurationService, portService, new TestClock());
 
         PacketsViewModel viewModel = new(
             _packetQueryService,
@@ -766,11 +863,10 @@ public class PacketsViewModelTests : TestFixtureBase
             _packetDetailsFactory,
             _objectDetailsFactory,
             _configurationService,
-            filterService,
+            _filterService,
             _uiDispatcher,
             _logger,
-            objectsViewModel,
-            searchViewModel);
+            objectsViewModel);
 
         await viewModel.LoadAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
 

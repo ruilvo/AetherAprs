@@ -282,9 +282,12 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
     {
         try
         {
-            // Use shared filter service for port visibility and time filtering
+            // Use shared filter service for port visibility and time filtering. The
+            // operator's filter text is shared with the packets page, so what is
+            // typed there narrows the map to the same stations and objects.
             HashSet<Guid> visiblePortIds = _filterService.GetVisiblePortIds();
             DateTimeOffset? cutoffTime = _filterService.GetCutoffTime();
+            string filterText = _filterService.FilterText.Trim();
 
             // The operator's own station is part of the published settings snapshot,
             // so it is re-read on every rebuild and stays correct after a callsign
@@ -304,9 +307,9 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
             foreach (PacketRecord? record in filteredPackets)
             {
-                if (record.Position != null)
+                if (record.Position != null && MatchesFilter(record.Source.Text, filterText))
                 {
-                    string callsign = AprsSsidExtensions.FormatCallsign(record.SourceBase, record.SourceSsid);
+                    string callsign = record.Source.Text;
                     _logger.LogDebug("Adding map beacon for {Callsign}", callsign);
 
                     markers.Add(CreateMarkerFromRecord(record));
@@ -316,7 +319,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             // Render live objects and items as named markers (killed reports are hidden).
             IEnumerable<PacketRecord> liveObjects = (await _packetQueryService
                     .GetMostRecentObjectsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false))
-                .Where(r => r.Object is { IsLive: true })
+                .Where(r => r.Object is { IsLive: true } && MatchesFilter(r.Object.Name, filterText))
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
             foreach (PacketRecord? record in liveObjects)
@@ -328,13 +331,14 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
                     obj.Location.Longitude,
                     obj.SymbolTable,
                     obj.SymbolCode,
+                    obj.Overlay,
                     obj.Name,
                     obj.Name));
             }
 
             IEnumerable<PacketRecord> liveItems = (await _packetQueryService
                     .GetMostRecentItemsAsync(cutoffTime: cutoffTime, cancellationToken: cancellationToken).ConfigureAwait(false))
-                .Where(r => r.Item is { IsLive: true })
+                .Where(r => r.Item is { IsLive: true } && MatchesFilter(r.Item.Name, filterText))
                 .Where(r => r.PortId.HasValue && visiblePortIds.Contains(r.PortId.Value));
 
             foreach (PacketRecord? record in liveItems)
@@ -346,6 +350,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
                     item.Location.Longitude,
                     item.SymbolTable,
                     item.SymbolCode,
+                    item.Overlay,
                     item.Name,
                     item.Name));
             }
@@ -358,12 +363,15 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             cancellationToken.ThrowIfCancellationRequested();
 
             List<List<PositionTrailPoint>> trailsBySource = [.. allTrailPoints
-                .GroupBy(point => (point.SourceBase, point.SourceSsid))
+                .GroupBy(point => point.Source)
                 .Select(group => group
                     .OrderBy(point => point.ReceivedAt)
                     .ThenBy(point => point.Id)
                     .TakeLast(MaxTrailPointsPerStation)
                     .ToList())
+                // A trail belongs to a station, so the shared filter hides the trail of
+                // a station the page is no longer listing.
+                .Where(trail => MatchesFilter(trail[^1].Source.Text, filterText))
                 .Where(trail => trail.Count > 1)];
 
             Dictionary<string, GeometryFeature> trailFeatures = [];
@@ -374,7 +382,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
                 if (trailFeature != null)
                 {
                     PositionTrailPoint latest = trailPositions[^1];
-                    trailFeatures[AprsSsidExtensions.FormatCallsign(latest.SourceBase, latest.SourceSsid)] = trailFeature;
+                    trailFeatures[latest.Source.Text] = trailFeature;
                 }
             }
 
@@ -472,9 +480,17 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
 
     private static double DegreesToRadians(double degrees) => degrees * Math.PI / 180;
 
+    /// <summary>
+    /// Applies the operator's filter text to a station or object identity. The store
+    /// applies the same rule when the packets page asks for its list, so the page and
+    /// the map narrow to the same set.
+    /// </summary>
+    private static bool MatchesFilter(string identity, string filterText) =>
+        filterText.Length == 0 || identity.Contains(filterText, StringComparison.OrdinalIgnoreCase);
+
     private static BeaconMarker CreateMarkerFromRecord(PacketRecord record)
     {
-        string callsign = AprsSsidExtensions.FormatCallsign(record.SourceBase, record.SourceSsid);
+        string callsign = record.Source.Text;
         (double x, double y) = SphericalMercator.FromLonLat(
             record.Position!.Location.Longitude,
             record.Position!.Location.Latitude);
@@ -482,6 +498,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             new MPoint(x, y),
             record.Position.SymbolTable,
             record.Position.SymbolCode,
+            record.Position.Overlay,
             callsign,
             callsign,
             null);
@@ -492,11 +509,12 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         double longitude,
         SymbolTable symbolTable,
         SymbolCode symbolCode,
+        char? overlay,
         string label,
         string? objectName = null)
     {
         (double x, double y) = SphericalMercator.FromLonLat(longitude, latitude);
-        return new BeaconMarker(new MPoint(x, y), symbolTable, symbolCode, label, null, objectName);
+        return new BeaconMarker(new MPoint(x, y), symbolTable, symbolCode, overlay, label, null, objectName);
     }
 
     /// <summary>
@@ -592,6 +610,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
             marker.Point,
             marker.SymbolTable,
             marker.SymbolCode,
+            marker.Overlay,
             marker.Label,
             marker.Callsign,
             marker.ObjectName);
@@ -683,13 +702,14 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         MPoint mapPoint,
         SymbolTable symbolTable,
         SymbolCode symbolCode,
+        char? overlay,
         string label,
         string? callsign = null,
         string? objectName = null)
     {
-        Symbol symbol = new(symbolTable, symbolCode);
+        Symbol symbol = new(symbolTable, symbolCode, overlay);
 
-        string symbolKey = $"{symbolTable.ToChar()}{symbolCode.ToChar()}";
+        string symbolKey = $"{symbolTable.ToChar()}{symbolCode.ToChar()}{overlay}";
         if (!_symbolStyleCache.TryGetValue(symbolKey, out (Symbol symbol, ImageStyle imageStyle) cachedStyle) ||
             cachedStyle.symbol != symbol)
         {
@@ -777,6 +797,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         MPoint Point,
         SymbolTable SymbolTable,
         SymbolCode SymbolCode,
+        char? Overlay,
         string Label,
         string? Callsign,
         string? ObjectName);

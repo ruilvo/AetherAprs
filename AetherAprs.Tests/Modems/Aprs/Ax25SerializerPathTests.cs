@@ -105,7 +105,8 @@ public class Ax25SerializerPathTests
         };
 
         Callsign[] explicitPath = [new Callsign("WIDE1", 1)];
-        byte[] result = Ax25Serializer.Serialize(packet, packet.Source, packet.Destination, explicitPath);
+        byte[] result = Ax25Serializer.Serialize(
+            packet, new Callsign("N0CALL", 5), new Callsign("APRS"), explicitPath);
 
         // Should include the explicit path, not the packet's empty path
         Assert.True(result.Length >= 23);
@@ -248,6 +249,5 @@ public class Ax25SerializerPathTests
 
         PositionPacket pos = Assert.IsType<PositionPacket>(parsed);
         Assert.False(pos.Path[0].HasBeenRepeated);
-        Assert.False(pos.Source.HasBeenRepeated);
     }
 }

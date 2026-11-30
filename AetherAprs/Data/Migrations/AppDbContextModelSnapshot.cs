@@ -19,7 +19,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129173605_OutboxOwnsMessageDelivery";
+    public override string LastMigrationId => "20261130072840_AddPacketSourceIdentityAndSymbolOverlay";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -255,6 +255,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("TEXT");
 
+                b.Property<string>("RawSource")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(12)
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("");
+
                 b.Property<string>("SourceBase")
                     .IsRequired()
                     .HasMaxLength(9)
@@ -436,6 +443,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasMaxLength(9)
                             .HasColumnType("TEXT");
 
+                        b1.Property<char?>("Overlay")
+                            .HasMaxLength(1)
+                            .HasColumnType("TEXT");
+
                         b1.Property<int?>("Precision")
                             .HasColumnType("INTEGER");
 
@@ -520,6 +531,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .HasMaxLength(9)
                             .HasColumnType("TEXT");
 
+                        b1.Property<char?>("Overlay")
+                            .HasMaxLength(1)
+                            .HasColumnType("TEXT");
+
                         b1.Property<int?>("Precision")
                             .HasColumnType("INTEGER");
 
@@ -568,6 +583,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                             .IsRequired()
                             .HasColumnType("TEXT")
                             .HasColumnName("Location");
+
+                        b1.Property<char?>("Overlay")
+                            .HasMaxLength(1)
+                            .HasColumnType("TEXT");
 
                         b1.Property<int?>("Precision")
                             .HasColumnType("INTEGER");

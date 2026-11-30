@@ -29,6 +29,23 @@ public sealed class PacketRecord
     public AprsSsid SourceSsid { get; set; }
 
     /// <summary>
+    /// Source identifier exactly as the wire carried it, when that identifier is
+    /// not a callsign AX.25 can express. APRS-IS names stations with lettered and
+    /// two-digit SSIDs and with up to nine alphanumeric characters, none of which
+    /// fit the base+SSID form; those are kept here whole. Empty when the source is
+    /// the ordinary callsign formed by <see cref="SourceBase"/> and
+    /// <see cref="SourceSsid"/>.
+    /// </summary>
+    public string RawSource { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the source station address this row was received under.
+    /// </summary>
+    public AprsAddress Source => RawSource.Length > 0
+        ? AprsAddress.Parse(RawSource)
+        : AprsAddress.Parse(AprsSsidExtensions.FormatCallsign(SourceBase, SourceSsid));
+
+    /// <summary>
     /// Destination callsign base (without SSID).
     /// </summary>
     public string DestinationBase { get; set; } = string.Empty;
@@ -109,6 +126,13 @@ public sealed class PositionDataRecord
     public double? Speed { get; set; }
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
+
+    /// <summary>
+    /// Overlay character drawn on top of the alternate-table glyph. Null when the
+    /// report carried no overlay, or for rows written before the column existed.
+    /// </summary>
+    public char? Overlay { get; set; }
+
     public string? Comment { get; set; }
 
     /// <summary>
@@ -234,6 +258,13 @@ public sealed class ObjectDataRecord
     public double? Speed { get; set; }
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
+
+    /// <summary>
+    /// Overlay character drawn on top of the alternate-table glyph. Null when the
+    /// report carried no overlay, or for rows written before the column existed.
+    /// </summary>
+    public char? Overlay { get; set; }
+
     public string? Comment { get; set; }
 
     /// <summary>
@@ -264,6 +295,13 @@ public sealed class ItemDataRecord
     public double? Speed { get; set; }
     public SymbolTable SymbolTable { get; set; }
     public SymbolCode SymbolCode { get; set; }
+
+    /// <summary>
+    /// Overlay character drawn on top of the alternate-table glyph. Null when the
+    /// report carried no overlay, or for rows written before the column existed.
+    /// </summary>
+    public char? Overlay { get; set; }
+
     public string? Comment { get; set; }
 
     /// <summary>

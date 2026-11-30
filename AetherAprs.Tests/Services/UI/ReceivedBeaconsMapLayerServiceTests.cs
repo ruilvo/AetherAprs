@@ -271,6 +271,101 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
         service.Dispose();
     }
 
+    [Fact]
+    public void FilterText_HidesTheStationsItDoesNotMatch()
+    {
+        // Arrange - the filter typed on the packets page is shared state, so the map
+        // narrows to the same stations instead of showing a different set.
+        Guid portId = Guid.NewGuid();
+        ConfigureVisiblePort(portId, ownCallsign: "N0CALL");
+        Dictionary<string, PacketRecord> positions = new()
+        {
+            ["K0AAA"] = PositionRecord("K0AAA", portId),
+            ["K0BBB"] = PositionRecord("K0BBB", portId),
+        };
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(positions));
+        _filterService.FilterText.Returns("bbb");
+
+        ReceivedBeaconsMapLayerService service = CreateService();
+
+        // Act
+        _storageService.PacketStored += Raise.Event();
+
+        // Assert
+        List<string> markers = [.. Features(service)
+            .Where(feature => feature["Callsign"] as string is not null)
+            .Select(feature => (string)feature["Callsign"]!)];
+        Assert.Equal(["K0BBB"], markers);
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public void FilterText_HidesTheObjectsAndItemsItDoesNotMatch()
+    {
+        // Arrange
+        Guid portId = Guid.NewGuid();
+        ConfigureVisiblePort(portId, ownCallsign: "N0CALL");
+        _queryService.GetMostRecentPositionPacketsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<string, PacketRecord>>(
+                new Dictionary<string, PacketRecord>()));
+        _filterService.FilterText.Returns("DIGI");
+
+        ReceivedBeaconsMapLayerService service = CreateService();
+
+        // The service arranges empty object and item reads when it is built, so the
+        // objects this test needs are arranged after it.
+        _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>(
+            [
+                ObjectRecord("REPEATER1", portId),
+                ObjectRecord("DIGI2", portId)
+            ]));
+
+        // Act
+        _storageService.PacketStored += Raise.Event();
+
+        // Assert
+        List<string> labels = [.. Features(service)
+            .Where(feature => feature["ObjectName"] as string is not null)
+            .Select(feature => (string)feature["ObjectName"]!)];
+        Assert.Equal(["DIGI2"], labels);
+
+        service.Dispose();
+    }
+
+    [Fact]
+    public void Rebuild_ReadsTheStationsFromTheDisplayRangeTheFilterServiceReports()
+    {
+        // Arrange - the map must never pick its own window: the display range and the
+        // search toggle are resolved once, in the shared filter service, and used here.
+        DateTimeOffset cutoff = new(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+        _filterService.GetCutoffTime().Returns(cutoff);
+
+        ReceivedBeaconsMapLayerService service = CreateService();
+
+        // Act
+        _storageService.PacketStored += Raise.Event();
+
+        // Assert
+        _queryService.Received(1).GetMostRecentPositionPacketsAsync(
+            Arg.Any<int>(),
+            cutoff,
+            Arg.Any<CancellationToken>());
+        _queryService.Received(1).GetMostRecentObjectsAsync(
+            Arg.Any<int>(),
+            cutoff,
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        _queryService.Received(1).GetPositionTrailPointsAsync(
+            cutoff,
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
+
+        service.Dispose();
+    }
+
     private void ConfigureVisiblePort(Guid portId, string ownCallsign)
     {
         _filterService.GetVisiblePortIds().Returns([portId]);
@@ -279,6 +374,27 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
             Aprs = new AprsSettings { Callsign = ownCallsign }
         });
     }
+
+    private static PacketRecord ObjectRecord(string name, Guid portId) => new()
+    {
+        SourceBase = "K0OTH",
+        SourceSsid = AprsSsid.PrimaryStation,
+        DestinationBase = "APRS",
+        DestinationSsid = AprsSsid.PrimaryStation,
+        Timestamp = new DateTime(2026, 11, 27, 12, 0, 0, DateTimeKind.Utc),
+        PortId = portId,
+        PacketType = "Object",
+        RawInfo = ";",
+        IsOutbound = false,
+        Object = new ObjectDataRecord
+        {
+            Name = name,
+            IsLive = true,
+            Location = new Coordinate(37.758333, -121.991667),
+            SymbolTable = SymbolTable.Primary,
+            SymbolCode = SymbolCode.HyphenMinus
+        }
+    };
 
     private static PacketRecord PositionRecord(string callsign, Guid portId) => new()
     {
@@ -318,9 +434,9 @@ public sealed class ReceivedBeaconsMapLayerServiceTests : IDisposable
 
     private ReceivedBeaconsMapLayerService CreateService()
     {
-        _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentObjectsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
-        _queryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+        _queryService.GetMostRecentItemsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<PacketRecord>>([]));
         _queryService.GetPositionTrailPointsAsync(
                 Arg.Any<DateTimeOffset?>(),

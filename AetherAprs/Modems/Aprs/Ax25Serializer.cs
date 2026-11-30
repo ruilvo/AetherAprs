@@ -31,7 +31,7 @@ public static class Ax25Serializer
     {
         string infoField = AprsInfoFieldSerializer.FormatInfoField(packet);
         Callsign destination = ResolveDestination(packet);
-        return BuildAx25Frame(destination, packet.Source, packet.Path, infoField);
+        return BuildAx25Frame(destination, ResolveSource(packet), packet.Path, infoField);
     }
 
     /// <summary>
@@ -67,13 +67,37 @@ public static class Ax25Serializer
     // ---------------------------------------------------------------
 
     /// <summary>
+    /// Resolves the source address for framing. APRS-IS names stations with addresses
+    /// a frame cannot carry, so an address that is not an AX.25 callsign is refused
+    /// here instead of being transmitted under a stand-in.
+    /// </summary>
+    /// <exception cref="ArgumentException">Thrown if the source is not an AX.25 callsign.</exception>
+    internal static Callsign ResolveSource(AprsPacket packet) =>
+        packet.Source.TryToCallsign(out Callsign source)
+            ? source
+            : throw new ArgumentException(
+                $"The source '{packet.Source}' cannot be carried in an AX.25 frame.",
+                nameof(packet));
+
+    /// <summary>
     /// Resolves the destination address for framing. Mic-E position packets encode
     /// latitude into the destination address, so their configured destination is
     /// replaced with the Mic-E-encoded one.
     /// </summary>
-    internal static Callsign ResolveDestination(AprsPacket packet) => packet is PositionPacket { Format: PositionFormat.MicE } position
-            ? MicESerializer.EncodeDestination(position)
-            : packet.Destination;
+    /// <exception cref="ArgumentException">Thrown if the destination is not an AX.25 callsign.</exception>
+    internal static Callsign ResolveDestination(AprsPacket packet)
+    {
+        if (packet is PositionPacket { Format: PositionFormat.MicE } position)
+        {
+            return MicESerializer.EncodeDestination(position);
+        }
+
+        return packet.Destination.TryToCallsign(out Callsign destination)
+            ? destination
+            : throw new ArgumentException(
+                $"The destination '{packet.Destination}' cannot be carried in an AX.25 frame.",
+                nameof(packet));
+    }
 
     internal static byte[] BuildAx25Frame(Callsign destination, Callsign source, IReadOnlyList<Callsign> path, string infoField)
     {

@@ -523,8 +523,16 @@ public sealed class MessageService : IMessageService, IDisposable
 
     private void HandleIncomingMessage(MessagePacket message, Guid portId)
     {
-        // For incoming messages, the peer is the source station (converted to AprsAddress)
-        AprsAddress peer = AprsAddress.FromCallsign(message.Source);
+        // APRS messaging answers a station through the callsign a frame addresses. An
+        // address APRS-IS wrote and a frame cannot carry has no reply path to store,
+        // so such a message is logged and not opened as a conversation.
+        if (!message.Source.TryToCallsign(out Callsign peerCallsign))
+        {
+            _logger.LogDebug("Ignoring message from {Source}: not an AX.25 address.", message.Source);
+            return;
+        }
+
+        AprsAddress peer = AprsAddress.FromCallsign(peerCallsign);
 
         // Deduplicate messages: RF/APRS-IS gating means the same message may arrive
         // on multiple ports within seconds. Track recently seen (source, number) pairs.
@@ -587,9 +595,15 @@ public sealed class MessageService : IMessageService, IDisposable
     /// the outcome is still relevant: a duplicate or late ACK/REJ finds no open
     /// record and can never regress a terminal message or a reused number.
     /// </summary>
-    private void HandleDeliveryOutcome(Callsign source, int messageNumber, MessageDeliveryStatus outcome)
+    private void HandleDeliveryOutcome(AprsAddress source, int messageNumber, MessageDeliveryStatus outcome)
     {
-        AprsAddress peer = AprsAddress.FromCallsign(source);
+        if (!source.TryToCallsign(out Callsign peerCallsign))
+        {
+            _logger.LogDebug("Ignoring delivery outcome from {Source}: not an AX.25 address.", source);
+            return;
+        }
+
+        AprsAddress peer = AprsAddress.FromCallsign(peerCallsign);
         StoredMessage? cached;
         lock (_gate)
         {
@@ -1049,7 +1063,7 @@ public sealed class MessageService : IMessageService, IDisposable
     /// Records the message in the dedup table and returns whether it was already seen
     /// within the retention window.
     /// </summary>
-    private bool IsDuplicateMessage(Callsign source, int messageNumber)
+    private bool IsDuplicateMessage(AprsAddress source, int messageNumber)
     {
         string key = $"{source}|{messageNumber}";
         DateTimeOffset now = _timeProvider.GetUtcNow();

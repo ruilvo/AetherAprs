@@ -320,7 +320,6 @@ public static class ServiceProviderFactory
         services.AddSingleton<ObjectsViewModel>(); // Overlay page state
         services.AddTransient<ObjectEditorViewModel>(); // Overlay sub-page, fresh each time (via factory)
         services.AddSingleton<BulletinsViewModel>(); // Overlay page state
-        services.AddSingleton<SearchViewModel>(); // Overlay page state
 
         // Platform replacements are explicit and applied after every core
         // registration exists, so nothing depends on registration order.

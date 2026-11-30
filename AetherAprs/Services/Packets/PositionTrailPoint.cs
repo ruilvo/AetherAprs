@@ -20,13 +20,11 @@ namespace AetherAprs.Services.Packets;
 /// report type) would read columns nobody uses.
 /// </remarks>
 /// <param name="Id">The receipt row id, used as a stable tie-breaker.</param>
-/// <param name="SourceBase">The reporting station's base callsign.</param>
-/// <param name="SourceSsid">The reporting station's SSID.</param>
+/// <param name="Source">The station address the report was received under.</param>
 /// <param name="ReceivedAt">When the packet was received.</param>
 /// <param name="Location">The reported coordinate.</param>
 public sealed record PositionTrailPoint(
     long Id,
-    string SourceBase,
-    AprsSsid SourceSsid,
+    AprsAddress Source,
     DateTimeOffset ReceivedAt,
     Coordinate Location);

@@ -181,7 +181,6 @@ public static class DesignData
         services.AddSingleton<ObjectsViewModel>();
         services.AddTransient<ObjectEditorViewModel>();
         services.AddSingleton<BulletinsViewModel>();
-        services.AddSingleton<SearchViewModel>();
 
         // The designer uses the same validation as the application so a broken
         // registration fails while designing a page instead of on a device.
@@ -391,9 +390,6 @@ public static class DesignData
 
     public static BulletinsViewModel BulletinsViewModel =>
         _serviceProvider.GetRequiredService<BulletinsViewModel>();
-
-    public static SearchViewModel SearchViewModel =>
-        _serviceProvider.GetRequiredService<SearchViewModel>();
 
     public static SymbolSelectorViewModel SymbolSelectorViewModel
     {

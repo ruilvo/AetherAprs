@@ -185,6 +185,72 @@ public sealed class PacketViewFilterServiceTests
     }
 
     [Fact]
+    public void GetCutoffTime_SearchAllHistoryWithAFilterText_ReturnsNullSoTheStoreAnswersTheSearch()
+    {
+        IConfigurationService configuration = Substitute.For<IConfigurationService>();
+        configuration.Current.Returns(new AppSettings
+        {
+            Aprs = new AprsSettings
+            {
+                DisplayTimeRange = PacketDisplayTimeRange.LastDay,
+                LoadHistoryOnStartup = true,
+            },
+        });
+
+        using PacketViewFilterService service = new(configuration, Substitute.For<IPortService>(), TimeProvider.System);
+
+        // Without a filter the display range still applies, so turning the toggle on
+        // cannot quietly turn the map and the list into an all-time listing.
+        service.SearchAllHistory = true;
+        Assert.NotNull(service.GetCutoffTime());
+
+        service.FilterText = "CS7";
+        Assert.Null(service.GetCutoffTime());
+
+        // Clearing the text puts the display range back under the same toggle.
+        service.FilterText = "   ";
+        Assert.NotNull(service.GetCutoffTime());
+    }
+
+    [Fact]
+    public void FilterText_Changed_RaisesFiltersChanged()
+    {
+        using PacketViewFilterService service = new(
+            Substitute.For<IConfigurationService>(),
+            Substitute.For<IPortService>(),
+            TimeProvider.System);
+
+        int raised = 0;
+        service.FiltersChanged += (_, _) => raised++;
+
+        service.FilterText = "CS7";
+        service.FilterText = "CS7";
+        service.FilterText = "CS7A";
+
+        // The unchanged assignment is not a filter change; the other two are.
+        Assert.Equal(2, raised);
+        Assert.Equal("CS7A", service.FilterText);
+    }
+
+    [Fact]
+    public void SearchAllHistory_Changed_RaisesFiltersChanged()
+    {
+        using PacketViewFilterService service = new(
+            Substitute.For<IConfigurationService>(),
+            Substitute.For<IPortService>(),
+            TimeProvider.System);
+
+        int raised = 0;
+        service.FiltersChanged += (_, _) => raised++;
+
+        service.SearchAllHistory = true;
+        service.SearchAllHistory = true;
+
+        Assert.Equal(1, raised);
+        Assert.True(service.SearchAllHistory);
+    }
+
+    [Fact]
     public void Dispose_UnsubscribesFromSources()
     {
         IConfigurationService configuration = Substitute.For<IConfigurationService>();

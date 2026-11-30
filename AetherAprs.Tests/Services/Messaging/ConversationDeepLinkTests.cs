@@ -52,7 +52,7 @@ public sealed class ConversationDeepLinkTests
     [InlineData("   ")]
     [InlineData(" N0CALL")]
     [InlineData("N0CALL ")]
-    [InlineData("N0CALL-16")]
+    [InlineData("NO_CALL")]
     [InlineData("N0CALL>APRS")]
     [InlineData("N0CALL/../APRS")]
     [InlineData("N0CALL;rm -rf")]

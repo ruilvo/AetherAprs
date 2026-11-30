@@ -7,19 +7,29 @@ using System;
 namespace AetherAprs.Models.Aprs;
 
 /// <summary>
-/// Represents an APRS addressee: the destination field of a message, ack, reject
-/// or bulletin. An addressee is usually a callsign, but it does not have to be one;
-/// the APRS message field is nine arbitrary characters, so tactical addresses such
-/// as "APRS2SOTA", "EMAIL" or "NWS-" are equally valid recipients.
+/// An APRS address: the source, destination or addressee field of an APRS packet.
 /// </summary>
 /// <remarks>
-/// This type is deliberately more lenient than <see cref="Callsign"/>. Use it for
-/// anything a message is addressed to, and <see cref="Callsign"/> only where the
-/// AX.25 station field requires a real callsign (two to six characters plus SSID).
+/// <para>
+/// An APRS address is usually a callsign, but it does not have to be one. The message
+/// field is nine arbitrary characters, so tactical addresses such as "APRS2SOTA",
+/// "EMAIL" or "NWS" are valid recipients. APRS-IS also names stations with lettered
+/// and two-digit SSIDs ("4K0WHX-N0", "CS7AUX-22") and with nine characters and no
+/// SSID at all ("7000TGI9"). Those are real stations with their own positions,
+/// objects and history, so the model keeps the address the network wrote instead of
+/// replacing it with a stand-in.
+/// </para>
+/// <para>
+/// This type is deliberately more lenient than <see cref="Callsign"/>, which is the
+/// address a radio frame can carry. <see cref="TryToCallsign"/> is the single place
+/// that narrows one to the other.
+/// </para>
 /// </remarks>
 public readonly record struct AprsAddress
 {
     private const int MinimumBaseLength = 1;
+    private const int MaximumAx25BaseLength = 6;
+    private const int MaximumAx25Ssid = 15;
 
     /// <summary>
     /// Longest accepted base address: the full width of the APRS message addressee
@@ -28,20 +38,47 @@ public readonly record struct AprsAddress
     public const int MaximumBaseLength = 9;
 
     /// <summary>
-    /// Longest accepted text form: a full-width base, the SSID separator and a
-    /// two-digit SSID.
+    /// Longest accepted SSID text, which a network may write as letters
+    /// (e.g. the <c>N0</c> of <c>4K0WHX-N0</c>).
     /// </summary>
-    public const int MaximumTextLength = MaximumBaseLength + 1 + 2;
+    public const int MaximumSsidLength = 2;
 
     /// <summary>
-    /// Gets the base address (1-9 characters, letters and digits).
+    /// Longest accepted text form: a full-width base, the SSID separator and a
+    /// two-character SSID.
+    /// </summary>
+    public const int MaximumTextLength = MaximumBaseLength + 1 + MaximumSsidLength;
+
+    /// <summary>
+    /// Gets the base address (1-9 characters, letters, digits and hyphens).
     /// </summary>
     public string Base { get; }
 
     /// <summary>
-    /// Gets the optional SSID (0-15), or null if not specified.
+    /// Gets the SSID as the network wrote it, which may be numeric or not (e.g. the
+    /// <c>N0</c> of <c>4K0WHX-N0</c>). Null when the address carries no SSID.
     /// </summary>
-    public int? Ssid { get; }
+    public string? SsidText { get; }
+
+    /// <summary>
+    /// Gets the numeric SSID (0-15), or null when the address carries no SSID or a
+    /// non-numeric one.
+    /// </summary>
+    public int? Ssid => int.TryParse(SsidText, out int ssid) ? ssid : null;
+
+    /// <summary>
+    /// Gets the address as the network carries it, e.g. <c>N0CALL-1</c>.
+    /// </summary>
+    public string Text => SsidText is null || Ssid == 0 ? Base : $"{Base}-{SsidText}";
+
+    /// <summary>
+    /// Gets whether <see cref="TryToCallsign"/> can express this address as the
+    /// callsign a radio frame addresses.
+    /// </summary>
+    public bool IsAx25Representable =>
+        Base.Length is >= 2 and <= MaximumAx25BaseLength
+        && !Base.Contains('-')
+        && (SsidText is null || (Ssid is { } ssid && ssid is >= 0 and <= MaximumAx25Ssid));
 
     /// <summary>
     /// Initializes a new instance of <see cref="AprsAddress"/>.
@@ -65,17 +102,34 @@ public readonly record struct AprsAddress
             throw new ArgumentException("APRS address base must contain only ASCII letters, digits, and hyphens.", nameof(addressBase));
         }
 
-        if (ssid is < 0 or > 15)
+        if (ssid is < 0 or > MaximumAx25Ssid)
         {
             throw new ArgumentOutOfRangeException(nameof(ssid), ssid, "SSID must be between 0 and 15.");
         }
 
         Base = addressBase;
-        Ssid = ssid;
+        SsidText = ssid?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private AprsAddress(string addressBase, string? ssidText)
+    {
+        Base = addressBase;
+        SsidText = ssidText;
     }
 
     /// <summary>
-    /// Tries to parse an APRS address string such as "APRS2SOTA" or "N0CALL-1".
+    /// Parses an APRS address as a network writes it.
+    /// </summary>
+    /// <param name="value">The address text, e.g. <c>N0CALL-1</c> or <c>4K0WHX-N0</c>.</param>
+    /// <exception cref="ArgumentException">Thrown if the text is not an APRS address.</exception>
+    public static AprsAddress Parse(string value) =>
+        TryParse(value, out AprsAddress address)
+            ? address
+            : throw new ArgumentException($"Not an APRS address: '{value}'.", nameof(value));
+
+    /// <summary>
+    /// Tries to parse an APRS address string such as "APRS2SOTA", "N0CALL-1" or
+    /// "4K0WHX-N0".
     /// </summary>
     public static bool TryParse(string? value, out AprsAddress address)
     {
@@ -87,19 +141,29 @@ public readonly record struct AprsAddress
 
         value = value.Trim().ToUpperInvariant();
         string addressBase;
-        int? ssid = null;
+        string? ssidText = null;
 
         int dashIndex = value.IndexOf('-');
         if (dashIndex >= 0)
         {
-            addressBase = value[..dashIndex];
             string ssidPart = value[(dashIndex + 1)..];
-            if (!int.TryParse(ssidPart, out int ssidValue) || ssidValue is < 0 or > 15)
+            if (ssidPart.Length <= MaximumSsidLength && IsSsidText(ssidPart))
             {
-                return false;
+                addressBase = value[..dashIndex];
+                ssidText = ssidPart;
             }
+            else
+            {
+                // Bases may contain hyphens, so a suffix that is not an SSID stays
+                // part of the base ("NWS-" is one address, not "NWS" with none).
+                if (!HasOnlyBaseCharacters(value))
+                {
+                    return false;
+                }
 
-            ssid = ssidValue;
+                address = new AprsAddress(value, (string?)null);
+                return true;
+            }
         }
         else
         {
@@ -112,8 +176,21 @@ public readonly record struct AprsAddress
             return false;
         }
 
-        address = new AprsAddress(addressBase, ssid);
+        address = new AprsAddress(addressBase, ssidText);
         return true;
+    }
+
+    private static bool IsSsidText(string value)
+    {
+        foreach (char character in value)
+        {
+            if (character is not (>= 'A' and <= 'Z' or >= '0' and <= '9'))
+            {
+                return false;
+            }
+        }
+
+        return value.Length > 0;
     }
 
     private static bool HasOnlyBaseCharacters(string value)
@@ -152,25 +229,26 @@ public readonly record struct AprsAddress
         new(baseAddress, ssid == 0 ? null : ssid);
 
     /// <summary>
-    /// Tries to convert this AprsAddress to a strict Callsign.
-    /// Returns false if the address doesn't meet callsign requirements (2-6 chars, no hyphens except before SSID).
+    /// Tries to convert this address to the callsign a radio frame carries. Returns
+    /// false when the address is not one AX.25 can express.
     /// </summary>
     public bool TryToCallsign(out Callsign callsign)
     {
         callsign = default;
 
-        if (Base.Contains('-'))
+        if (!IsAx25Representable || Base.Contains('-'))
         {
             return false;
         }
 
-        if (Callsign.TryParse(ToString(), out callsign))
-        {
-            return true;
-        }
-
-        return false;
+        return Callsign.TryParse(Text, out callsign);
     }
+
+    /// <summary>
+    /// Widens a callsign to the address a frame would carry.
+    /// </summary>
+    /// <param name="callsign">The callsign to name.</param>
+    public static implicit operator AprsAddress(Callsign callsign) => FromCallsign(callsign);
 
     /// <summary>
     /// Returns the string representation: e.g. "APRS2SOTA" or "N0CALL-1".
@@ -180,5 +258,5 @@ public readonly record struct AprsAddress
     /// <see cref="AprsAddress"/> value itself, not this string, as a dictionary key or
     /// identity because those two values are not equal.
     /// </remarks>
-    public override string ToString() => Ssid is > 0 ? $"{Base}-{Ssid.Value}" : Base;
+    public override string ToString() => Text;
 }
