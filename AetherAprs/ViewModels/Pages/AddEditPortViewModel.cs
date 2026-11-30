@@ -380,12 +380,16 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 return;
             }
 
+            // The save resumes on the thread that started it: what follows navigates
+            // back and resets IsSaving and the save command, and a view's button
+            // refuses to read Command from any other thread, which aborted the app
+            // after the port had already been written.
             if (_existingConfig != null)
             {
                 // Only the fields this form owns are sent. Enablement belongs to the
                 // port card's toggle, so a save cannot revert a change made while the
                 // form was open.
-                await _portService.UpdatePortAsync(_existingConfig.Id, BuildSettings()).ConfigureAwait(false);
+                await _portService.UpdatePortAsync(_existingConfig.Id, BuildSettings()).ConfigureAwait(true);
             }
             else
             {
@@ -394,7 +398,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 // instead of waiting for a second visit to toggle it on.
                 PortConfig added = BuildSettings().ApplyTo(new PortConfig());
                 added.IsEnabled = true;
-                await _portService.AddPortAsync(added).ConfigureAwait(false);
+                await _portService.AddPortAsync(added).ConfigureAwait(true);
             }
 
             _navigationService.GoBack();

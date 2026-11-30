@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -227,6 +228,52 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         Assert.Equal(string.Empty, viewModel.SaveErrorText);
         nav.Received(1).GoBack();
+    }
+
+    [Fact]
+    public async Task SaveCommand_WhenTheStoreCompletesOnAPoolThread_RaisesCanExecuteChangedOnTheCallingThread()
+    {
+        // The command stands in for Avalonia's Button, which reads Command whenever
+        // the command raises CanExecuteChanged and refuses to do so from any other
+        // thread. A save that resumed on the pool thread therefore aborted the app
+        // right after the port had already been written.
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        PumpingSynchronizationContext context = new();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            int callingThreadId = Environment.CurrentManagedThreadId;
+            INavigationService nav = Substitute.For<INavigationService>();
+            IPortService portService = Substitute.For<IPortService>();
+            portService
+                .AddPortAsync(Arg.Any<PortConfig>())
+                .Returns(_ => Task.Run(() => { }));
+            AddEditPortViewModel viewModel = new(
+                nav,
+                portService,
+                Substitute.For<IRuntimePortTelemetry>(),
+                new KissStreamFactory([]),
+                Substitute.For<IBluetoothLeScanner>(),
+                Substitute.For<IBluetoothClassicDeviceProvider>(),
+                new AprsIsFilterBuilderViewModel());
+            viewModel.Initialize("N0CALL", 1);
+            List<int> notifiedThreads = [];
+            viewModel.SaveCommand.CanExecuteChanged += (_, _) =>
+                notifiedThreads.Add(Environment.CurrentManagedThreadId);
+
+            Task saveTask = viewModel.SaveCommand.ExecuteAsync(null);
+            DrainUntilCompleted(saveTask, context);
+            await saveTask;
+
+            Assert.NotEmpty(notifiedThreads);
+            Assert.All(notifiedThreads, threadId => Assert.Equal(callingThreadId, threadId));
+            Assert.False(viewModel.IsSaving);
+            nav.Received(1).GoBack();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
     }
 
     [Fact]
@@ -767,6 +814,44 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
             }
 
             await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static void DrainUntilCompleted(Task task, PumpingSynchronizationContext context)
+    {
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!task.IsCompleted)
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                Assert.Fail("Timed out waiting for the save to finish.");
+            }
+
+            // Running the queued continuations here is what keeps them on this
+            // thread, the way the UI dispatcher does on the device.
+            context.RunPending();
+            Thread.Sleep(1);
+        }
+
+        context.RunPending();
+    }
+
+    /// <summary>
+    /// Queues continuations instead of running them on the thread that completed the
+    /// work, so the test decides which thread they resume on.
+    /// </summary>
+    private sealed class PumpingSynchronizationContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _pending = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _pending.Enqueue((d, state));
+
+        public void RunPending()
+        {
+            while (_pending.TryDequeue(out (SendOrPostCallback Callback, object? State) entry))
+            {
+                entry.Callback(entry.State);
+            }
         }
     }
 
