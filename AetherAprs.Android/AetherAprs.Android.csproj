@@ -96,13 +96,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <PackageReference Include="Avalonia.Android" />
     <PackageReference Include="Xamarin.AndroidX.Core.SplashScreen" />
     <PackageReference Include="Xamarin.GooglePlayServices.Location" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <!--
-      AvaloniaUI.DiagnosticsSupport flows in transitively from the core project (Debug only).
-      Its Developer Tools auto-connect defaults to ON for Android and crashes the app with
-      DevToolsUnreachableException when no Dev Tools instance is reachable (e.g. Debug builds
-      on a physical device). Excluded here; desktop Debug builds keep the F12 Dev Tools.
+      The Developer Tools are a debug-only aid, so the package is referenced here only
+      in Debug: a build deployed to a phone can then attach to the avdt process running
+      on the developer's machine. Release builds resolve nothing (the core project
+      marks the package private and drops its assets outside Debug), and
+      App.Initialize() only attaches inside #if DEBUG, so nothing reaches a release.
+      The manifest's network security config carries the loopback exception the tools
+      need; see Resources/xml/network_security_config.xml.
     -->
-    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" ExcludeAssets="all" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
   </ItemGroup>
 
   <ItemGroup>

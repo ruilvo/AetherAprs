@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 #if DEBUG
+using System.Net;
 using System.Runtime.CompilerServices;
 #endif
 using System.Threading;
@@ -21,6 +22,11 @@ using AetherAprs.Views;
 
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
+
+#if DEBUG
+using AvaloniaUI.DiagnosticsSupport;
+
+#endif
 using Avalonia.Markup.Xaml;
 
 using Mapsui.Tiling;
@@ -32,6 +38,13 @@ namespace AetherAprs;
 
 public partial class App : Application, IDisposable
 {
+#if DEBUG
+    /// <summary>
+    /// The HTTP port the Avalonia Developer Tools listen on unless told otherwise.
+    /// </summary>
+    private const int DeveloperToolsPort = 29414;
+#endif
+
     // Ignore the warning about the property being non-nullable, as it will
     // be initialized in OnFrameworkInitializationCompleted.
     public IServiceProvider ServiceProvider { get; private set; } = null!;
@@ -70,31 +83,49 @@ public partial class App : Application, IDisposable
     {
         AvaloniaXamlLoader.Load(this);
 #if DEBUG
-        // The AvaloniaUI.DiagnosticsSupport assembly is excluded from the Android
-        // build (see AetherAprs.Android.csproj, ExcludeAssets="all"). Mono on
-        // Android eagerly resolves a method's type references when JIT-compiling
-        // it, so the call to AttachDeveloperTools() must live in a method that is
-        // never reached (and thus never JIT-compiled) on Android/iOS — a runtime
-        // check inside Initialize() itself is not enough.
-        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
-        {
-            AttachDeveloperToolsSafely();
-        }
+        // Developer Tools are a debug-only aid. They are attached on every supported
+        // platform; only release builds compile the call out entirely.
+        AttachDeveloperToolsSafely();
 #endif
     }
 
 #if DEBUG
+    /// <summary>
+    /// Attaches the Avalonia Developer Tools and never lets a failure stop startup.
+    /// </summary>
+    /// <remarks>
+    /// The attach is kept out of line so that a platform which does not carry the
+    /// diagnostics assembly cannot fail while JIT-compiling <see cref="Initialize"/>:
+    /// Mono resolves the type references of a method when it compiles it, not when the
+    /// call is reached.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AttachDeveloperToolsSafely()
     {
         try
         {
-            this.AttachDeveloperTools();
+            this.AttachDeveloperTools(options =>
+            {
+                // A phone has no F12 key, so the tools connect while the application
+                // starts. The attach itself never waits: when no Dev Tools process is
+                // listening, the application keeps running without one.
+                options.ConnectOnStartup = true;
+
+                if (OperatingSystem.IsAndroid())
+                {
+                    // `adb reverse tcp:29414 tcp:29414` forwards the device's loopback
+                    // port to the machine running avdt. The documented 10.0.2.2 alias
+                    // only reaches the host from an emulator, so loopback is the address
+                    // that works for a phone and an emulator alike; the manifest permits
+                    // cleartext for it.
+                    options.Protocol = DeveloperToolsProtocol.CreateHttp(IPAddress.Loopback, DeveloperToolsPort);
+                }
+            });
         }
         catch
         {
-            // Developer tools may fail to connect on some platforms.
-            // This is not critical, so we just continue.
+            // Reaching the Dev Tools process is optional: a debug build must still run
+            // when the developer is not attached to it.
         }
     }
 #endif
