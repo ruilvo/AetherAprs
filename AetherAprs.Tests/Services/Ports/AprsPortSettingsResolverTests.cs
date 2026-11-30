@@ -75,6 +75,27 @@ public class AprsPortSettingsResolverTests
         Assert.Equal(SymbolCode.LatinSmallLetterK, resolver.GetSymbolCode());
     }
 
+    [Fact]
+    public void GetSymbolOverlay_ReturnsTheConfiguredOverlay()
+    {
+        TestConfigurationService config = CreateConfiguration();
+        config.Current = config.Current with
+        {
+            Aprs = config.Current.Aprs with { SymbolOverlay = SymbolCode.LatinCapitalLetterL }
+        };
+        AprsPortSettingsResolver resolver = CreateResolver(config);
+
+        Assert.Equal('L', resolver.GetSymbolOverlay());
+    }
+
+    [Fact]
+    public void GetSymbolOverlay_WithoutAConfiguredOverlay_ReturnsNull()
+    {
+        AprsPortSettingsResolver resolver = CreateResolver();
+
+        Assert.Null(resolver.GetSymbolOverlay());
+    }
+
     private static TestConfigurationService CreateConfiguration() => new();
 
     private static AprsPortSettingsResolver CreateResolver(

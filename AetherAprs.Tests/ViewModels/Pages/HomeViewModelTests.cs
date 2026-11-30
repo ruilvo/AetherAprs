@@ -684,7 +684,8 @@ public sealed class HomeViewModelTests : TestFixtureBase
             SymbolTable symbolTable,
             SymbolCode symbolCode,
             double? course = null,
-            string? comment = null)
+            string? comment = null,
+            char? symbolOverlay = null)
         {
             string[] parts = callsign.Split('-');
             Callsign source = parts.Length > 1
@@ -696,7 +697,7 @@ public sealed class HomeViewModelTests : TestFixtureBase
                 Source = source,
                 Destination = new Callsign("APRS"),
                 Location = location.Location,
-                Symbol = new Symbol(symbolTable, symbolCode),
+                Symbol = new Symbol(symbolTable, symbolCode, symbolOverlay),
                 Course = course,
                 Comment = comment ?? string.Empty,
                 Altitude = location.Altitude.HasValue ? (int)(location.Altitude.Value * 3.28084) : null

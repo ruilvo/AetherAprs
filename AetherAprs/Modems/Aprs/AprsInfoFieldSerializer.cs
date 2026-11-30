@@ -70,9 +70,11 @@ public static class AprsInfoFieldSerializer
     /// <returns>The APRS info field string.</returns>
     private static string FormatPositionUncompressed(PositionPacketBase packet)
     {
-        // Format: !DDMM.mmX[overlay]/DDDMM.mmYC[comment]
+        // Format: !DDMM.mmX[T][overlay]/DDDMM.mmYC[comment]
         // (using '!' — no timestamp, suitable for typical fixed/generic positions)
-        // The '/' or '\' between lat and lon IS the symbol table indicator.
+        // The single character between the two coordinates is the symbol table slot:
+        // '/' or '\' for the bare table, or an overlay character, which every receiver
+        // reads as the alternate table carrying that overlay.
         char typeId = '!';
 
         string lat = FormatLatitude(packet.Location.Latitude, packet.Precision);
@@ -81,13 +83,7 @@ public static class AprsInfoFieldSerializer
         StringBuilder info = new();
         info.Append(typeId);
         info.Append(lat);
-
-        if (packet.Symbol.Overlay.HasValue)
-        {
-            info.Append(packet.Symbol.Overlay.Value);
-        }
-
-        info.Append(packet.Symbol.TableChar); // separator between lat and lon = symbol table
+        info.Append(packet.Symbol.WireTableChar);
         info.Append(lon);
         info.Append(packet.Symbol.CodeChar);
 
@@ -117,14 +113,10 @@ public static class AprsInfoFieldSerializer
         StringBuilder info = new();
         info.Append('!');
 
-        if (packet.Symbol.Overlay.HasValue)
-        {
-            info.Append(packet.Symbol.Overlay.Value);
-        }
-        else
-        {
-            info.Append(packet.Symbol.TableChar);
-        }
+        // One character carries the table and the overlay: '/' is the primary table,
+        // '\' the alternate one, and any other character is an overlay applied to the
+        // alternate table.
+        info.Append(packet.Symbol.WireTableChar);
 
         info.Append(EncodeBase91(latN, 4));
         info.Append(EncodeBase91(lonN, 4));

@@ -111,9 +111,10 @@ public static class MicESerializer
         info.Append((char)((speed % 10) * 10 + course / 100 + 28));
         info.Append((char)(course % 100 + 28));
 
-        // Mic-E reverses the usual order: symbol code first, then symbol table.
+        // Mic-E reverses the usual order: symbol code first, then the one character
+        // that carries both the table and the overlay.
         info.Append(packet.Symbol.CodeChar);
-        info.Append(packet.Symbol.TableChar);
+        info.Append(packet.Symbol.WireTableChar);
 
         // Optional altitude: a one-character radio identifier, three base-91
         // digits of meters plus 10000, then '}' (the order a Kenwood TM-D700 and

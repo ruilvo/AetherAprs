@@ -24,6 +24,10 @@ public interface IPacketFactory
     /// <param name="symbolCode">The APRS symbol code.</param>
     /// <param name="course">Optional course in degrees (0-360).</param>
     /// <param name="comment">Optional comment text. If null, uses configured default.</param>
+    /// <param name="symbolOverlay">
+    /// Optional overlay drawn over the symbol; null leaves the symbol on the table the
+    /// <paramref name="symbolTable"/> selects.
+    /// </param>
     /// <returns>A PositionPacket ready for transmission.</returns>
     PositionPacket CreatePositionPacket(
         LocationData location,
@@ -31,7 +35,8 @@ public interface IPacketFactory
         SymbolTable symbolTable,
         SymbolCode symbolCode,
         double? course = null,
-        string? comment = null);
+        string? comment = null,
+        char? symbolOverlay = null);
 
     /// <summary>
     /// Creates a message packet for transmission.

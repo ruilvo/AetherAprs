@@ -96,20 +96,103 @@ public class AprsSerializerTests
     }
 
     [Fact]
-    public void FormatInfoField_PositionPacket_WithOverlayUsesOverlayBeforeTable()
+    public void FormatInfoField_PositionPacket_WithOverlayWritesItInTheTableSlot()
     {
         PositionPacket packet = new()
         {
             Source = Source,
             Destination = Dest,
             Location = new Coordinate(38.5, -9.1),
-            Symbol = new Symbol(SymbolTable.Primary, SymbolCode.NumberSign, 'A'),
+            Symbol = new Symbol(SymbolTable.Alternate, SymbolCode.NumberSign, 'A'),
             Precision = 2
         };
 
         string infoField = AprsInfoFieldSerializer.FormatInfoField(packet);
 
-        Assert.StartsWith("!3830.00NA/00906.00W#", infoField);
+        // One character carries the table and the overlay, so the overlay replaces the
+        // table slot instead of being written in front of it.
+        Assert.StartsWith("!3830.00NA00906.00W#", infoField);
+    }
+
+    [Fact]
+    public void FormatInfoField_CompressedPositionPacket_WithOverlayWritesItInTheTableSlot()
+    {
+        PositionPacket packet = new()
+        {
+            Source = Source,
+            Destination = Dest,
+            Location = new Coordinate(38.5, -9.1),
+            Symbol = new Symbol(SymbolTable.Alternate, SymbolCode.NumberSign, 'A'),
+            Format = PositionFormat.Compressed,
+            Precision = 3
+        };
+
+        string infoField = AprsInfoFieldSerializer.FormatInfoField(packet);
+
+        Assert.StartsWith("!A", infoField);
+        Assert.Equal('A', infoField[1]);
+        Assert.Equal('#', infoField[10]);
+    }
+
+    [Fact]
+    public void ParseInfoField_UncompressedPositionWithOverlay_ReadsTheOverlayFromTheTableSlot()
+    {
+        AprsPacket parsed = AprsInfoFieldParser.ParseInfoField(
+            "!3830.00NA00906.00W#",
+            new AprsAddress("N0CALL"),
+            new AprsAddress("APRS"));
+
+        PositionPacket position = Assert.IsType<PositionPacket>(parsed);
+
+        // The overlay implies the alternate table: 'A' is an overlay, not a table.
+        Assert.Equal(SymbolTable.Alternate, position.Symbol.Table);
+        Assert.Equal('A', position.Symbol.Overlay);
+        Assert.Equal(SymbolCode.NumberSign, position.Symbol.Code);
+    }
+
+    [Fact]
+    public void PositionPacket_WithOverlay_RoundTripsThroughTheUncompressedEncoding()
+    {
+        PositionPacket packet = new()
+        {
+            Source = Source,
+            Destination = Dest,
+            Location = new Coordinate(38.5, -9.1),
+            Symbol = new Symbol(SymbolTable.Alternate, SymbolCode.NumberSign, 'A'),
+            Precision = 2
+        };
+
+        string infoField = AprsInfoFieldSerializer.FormatInfoField(packet);
+        PositionPacket reparsed = Assert.IsType<PositionPacket>(AprsInfoFieldParser.ParseInfoField(
+            infoField,
+            new AprsAddress("N0CALL"),
+            new AprsAddress("APRS")));
+
+        Assert.Equal(packet.Symbol.Table, reparsed.Symbol.Table);
+        Assert.Equal(packet.Symbol.Overlay, reparsed.Symbol.Overlay);
+        Assert.Equal(packet.Symbol.Code, reparsed.Symbol.Code);
+    }
+
+    [Fact]
+    public void FormatInfoField_MicEPacket_WithOverlayWritesItInTheTableSlot()
+    {
+        PositionPacket packet = new()
+        {
+            Source = Source,
+            Destination = Dest,
+            Location = new Coordinate(38.5, -9.1),
+            Symbol = new Symbol(SymbolTable.Alternate, SymbolCode.NumberSign, 'A'),
+            Course = 90,
+            Speed = 30
+        };
+
+        string infoField = MicESerializer.FormatInfoField(packet);
+
+        // Mic-E writes the symbol code first and then the table slot, which is where
+        // the overlay lives: one data-type char, three longitude chars, three
+        // course/speed chars, then code and table.
+        Assert.Equal('#', infoField[7]);
+        Assert.Equal('A', infoField[8]);
     }
 
     [Theory]

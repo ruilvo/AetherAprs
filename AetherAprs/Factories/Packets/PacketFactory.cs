@@ -40,7 +40,8 @@ public sealed class PacketFactory(IConfigurationService configurationService) : 
         SymbolTable symbolTable,
         SymbolCode symbolCode,
         double? course = null,
-        string? comment = null)
+        string? comment = null,
+        char? symbolOverlay = null)
     {
         AprsSettings settings = _configurationService.Current.Aprs;
 
@@ -63,7 +64,7 @@ public sealed class PacketFactory(IConfigurationService configurationService) : 
                 Location = location.Location,
                 Altitude = location.Altitude.HasValue ? AprsUnits.MetersToFeet(location.Altitude.Value) : null,
                 Course = course,
-                Symbol = new Symbol(symbolTable, symbolCode),
+                Symbol = new Symbol(symbolTable, symbolCode, symbolOverlay),
                 Comment = effectiveComment,
                 Format = format,
                 Precision = format == PositionFormat.Compressed ? 3 : 2

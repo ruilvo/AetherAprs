@@ -32,6 +32,9 @@ public class AprsPortSettingsResolver(IConfigurationService configurationService
 
     public SymbolCode GetSymbolCode() =>
         _configurationService.Current.Aprs.SymbolCode;
+
+    public char? GetSymbolOverlay() =>
+        _configurationService.Current.Aprs.SymbolOverlay?.ToChar();
 }
 
 /// <summary>
@@ -59,4 +62,10 @@ public interface IAprsPortSettingsResolver
     /// Gets the configured APRS symbol code.
     /// </summary>
     SymbolCode GetSymbolCode();
+
+    /// <summary>
+    /// Gets the overlay character the station's symbol is drawn with, or null when
+    /// the symbol sits on the primary table.
+    /// </summary>
+    char? GetSymbolOverlay();
 }

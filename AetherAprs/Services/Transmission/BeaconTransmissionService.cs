@@ -422,6 +422,7 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
         string sourceCallsign = _portSettingsResolver.GetCallsign(callsign);
         SymbolTable symbolTable = _portSettingsResolver.GetSymbolTable();
         SymbolCode symbolCode = _portSettingsResolver.GetSymbolCode();
+        char? symbolOverlay = _portSettingsResolver.GetSymbolOverlay();
         double? course = _beaconService.LastCourseDegrees;
         string? comment = _beaconService.CurrentConfiguration.BeaconComment;
 
@@ -431,7 +432,8 @@ public sealed class BeaconTransmissionService : IBeaconTransmissionService
             symbolTable,
             symbolCode,
             course,
-            comment);
+            comment,
+            symbolOverlay);
     }
 
     private async Task DrainPendingAsync(string callsign, DateTimeOffset now)

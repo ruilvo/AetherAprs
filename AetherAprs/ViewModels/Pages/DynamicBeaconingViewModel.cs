@@ -198,7 +198,8 @@ public partial class DynamicBeaconingViewModel : ViewModelBase, IPageLoadable
             _portSettingsResolver.GetSymbolTable(),
             _portSettingsResolver.GetSymbolCode(),
             course: null,
-            comment: configuration.BeaconComment);
+            comment: configuration.BeaconComment,
+            symbolOverlay: _portSettingsResolver.GetSymbolOverlay());
         if (packet is null)
         {
             // A factory that cannot build a packet leaves the preview blank instead of

@@ -81,6 +81,37 @@ public sealed class PacketFactoryTests
     }
 
     [Fact]
+    public void CreatePositionPacket_WithAnOverlay_PutsItOnTheSymbol()
+    {
+        IPacketFactory factory = CreateFactory();
+
+        PositionPacket packet = factory.CreatePositionPacket(
+            CreateLocation(),
+            "N0CALL",
+            SymbolTable.Alternate,
+            SymbolCode.HyphenMinus,
+            symbolOverlay: 'L');
+
+        Assert.Equal(new Symbol(SymbolTable.Alternate, SymbolCode.HyphenMinus, 'L'), packet.Symbol);
+        Assert.Equal('L', packet.Symbol.Overlay);
+    }
+
+    [Fact]
+    public void CreatePositionPacket_WithoutAnOverlay_LeavesTheSymbolOnItsTable()
+    {
+        IPacketFactory factory = CreateFactory();
+
+        PositionPacket packet = factory.CreatePositionPacket(
+            CreateLocation(),
+            "N0CALL",
+            SymbolTable.Alternate,
+            SymbolCode.HyphenMinus);
+
+        Assert.Null(packet.Symbol.Overlay);
+        Assert.Equal(SymbolTable.Alternate, packet.Symbol.Table);
+    }
+
+    [Fact]
     public void CreatePositionPacket_UncompressedFormat_UsesPrecision2()
     {
         IPacketFactory factory = CreateFactory(positionFormat: PositionFormat.Uncompressed);

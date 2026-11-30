@@ -266,12 +266,13 @@ public sealed class ObjectServiceTests
             SymbolTable symbolTable,
             SymbolCode symbolCode,
             double? course = null,
-            string? comment = null) => new()
+            string? comment = null,
+            char? symbolOverlay = null) => new()
             {
                 Source = Parse(callsign),
                 Destination = new Callsign("APRS"),
                 Location = location.Location,
-                Symbol = new Symbol(symbolTable, symbolCode)
+                Symbol = new Symbol(symbolTable, symbolCode, symbolOverlay)
             };
 
         public MessagePacket CreateMessagePacket(

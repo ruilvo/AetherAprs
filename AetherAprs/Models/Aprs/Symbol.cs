@@ -44,6 +44,17 @@ public readonly record struct Symbol
     public char TableChar => Table.ToChar();
 
     /// <summary>
+    /// Gets the character that occupies the symbol table slot on the wire.
+    /// </summary>
+    /// <remarks>
+    /// APRS has one character for both facts: <c>'/'</c> and <c>'\'</c> name the table,
+    /// and any other character is an overlay on the alternate table. So the overlay
+    /// takes that slot when it is set, and the table character is written only when
+    /// there is no overlay.
+    /// </remarks>
+    public char WireTableChar => Overlay ?? Table.ToChar();
+
+    /// <summary>
     /// Gets the APRS symbol code character.
     /// </summary>
     public char CodeChar => Code.ToChar();
