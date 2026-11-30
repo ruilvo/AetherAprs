@@ -189,7 +189,11 @@ jobs:
           done
           echo "Using signed APK: $APK_PATH"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c -P 4 4 "$APK_PATH"
+          # -c checks alignment without rewriting, and -p additionally verifies that an
+          # uncompressed .so keeps page alignment. The pinned build-tools (34.0.0)
+          # predates the -P <pagesize> spelling, which exists only from 35 onward and
+          # would fail with 'invalid option' rather than checking anything.
+          "$BUILD_TOOLS_DIR/zipalign" -c -p 4 "$APK_PATH"
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_PATH"
 
           BADGING=$("$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH")

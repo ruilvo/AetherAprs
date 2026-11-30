@@ -83,6 +83,18 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
+    public void ZipalignUsesOnlyFlagsThePinnedBuildToolsUnderstand()
+    {
+        string verification = GetStepBlock(ReadWorkflow(), "Find and Verify APK");
+
+        // zipalign gained '-P <pagesize_kb>' in build-tools 35; on the pinned 34.0.0 it
+        // exits 2 with 'invalid option -- P', which failed the release step once the APK
+        // selection before it started passing.
+        Assert.Contains("\"$BUILD_TOOLS_DIR/zipalign\" -c -p 4", verification, StringComparison.Ordinal);
+        Assert.DoesNotContain("zipalign\" -c -P", verification, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SignedApkIsSelectedWithoutGuessing()
     {
         string verification = GetStepBlock(ReadWorkflow(), "Find and Verify APK");
