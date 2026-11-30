@@ -22,6 +22,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Markup.Xaml.Loader" />
   </ItemGroup>
 
   <ItemGroup>
