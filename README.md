@@ -276,7 +276,14 @@ CI. See [`AGENTS.md`](AGENTS.md) for the architecture rules and contribution wor
 **Test suite**: 3,300+ tests, including an architecture suite that scans the production
 source for boundary violations (no EF access from feature code, no UI dispatch outside the
 UI adapters, no modem construction outside the factory, Android export/`PendingIntent`/
-wake-lock/permission rules, workflow pinning, SBOM and release-script behaviour).
+wake-lock/permission rules, workflow pinning, SBOM and release-script behaviour), and the
+`docs/adr/` corpus for the decision-record rules in
+[ADR-0001](docs/adr/0001-adopt-madr-format.md).
+
+Decisions are recorded as ADRs in [`docs/adr/`](docs/adr/) and sequenced by
+[`docs/ROADMAP.md`](docs/ROADMAP.md), which is the plan for the modem modes, receiver
+robustness and Icom integration work. Nothing in that roadmap is shipped until its
+acceptance criteria are met.
 
 ---
 

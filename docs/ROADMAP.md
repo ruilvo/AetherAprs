@@ -709,11 +709,11 @@ and `python3`. A green local run is not proof that release scripts ran. Say so w
 | [0016](adr/0016-tuning-indicator-ui.md) | Numeric offset and two-axis tuning indicator | M4 |
 | [0017](adr/0017-minimum-sample-rate-per-mode.md) | Minimum sample rate per mode | M2, M5 |
 | [0018](adr/0018-g3ruh-9600-baseband-fsk.md) | 9600 G3RUH as scrambled baseband FSK | M5 |
-| [0019](adr/0019-declare-do-not-probe.md) | Declare, do not probe: no channel capability detection | M5 |
+| [0019](adr/0019-declare-do-not-probe.md) | Declare, do not probe — no channel capability detection | M5 |
 | [0020](adr/0020-icom-network-as-port-type.md) | Icom network link as its own port type reusing the modem | M6 |
 | [0021](adr/0021-icom-control-core-descriptors.md) | Icom control core with per-model descriptors | M6 |
 | [0022](adr/0022-icom-token-authentication.md) | Icom token authentication first, legacy login deferred | M6 |
-| [0023](adr/0023-icom-network-discovery-and-topology.md) | Network discovery; one latency-tolerant transport for LAN and WAN | M6 |
+| [0023](adr/0023-icom-network-discovery-and-topology.md) | Icom network discovery, and one transport for LAN and WAN | M6 |
 | [0024](adr/0024-icom-credential-storage.md) | Icom credentials through `ISecretProtector` | M6 |
 | [0025](adr/0025-network-audio-keepalive.md) | Foreground keep-alive reason for network audio ports | M6 |
 | [0026](adr/0026-9600-over-network-unverified.md) | 9600 over Icom network audio is unverified until measured | M6 |

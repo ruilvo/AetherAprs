@@ -83,6 +83,29 @@ step names, `HomePage.axaml` bindings, `Styles/SnackbarStyles.axaml` setters, th
 `VersionScriptTests`/`SbomTests` shell out to `bash`/`python3` and self-skip when those are
 missing, so a green local run may not have exercised the release scripts.
 
+## Architecture decisions
+
+`docs/adr/` holds one file per decision, and `docs/ROADMAP.md` is the narrative that sequences
+the work. ADR-0001 fixes the format, and `AdrCorpusTests` enforces it, so the rules below are a
+build gate rather than a style note:
+
+- The file is `NNNN-kebab-case-title.md`, numbered from `0001`. Numbering is append-only: never
+  renumber or delete, and never rewrite an ADR to record a different decision. Add a superseding
+  ADR and change the old one's status to `Superseded by NNNN`.
+- The heading is `# ADR-NNNN: <title>`, and the six MADR sections — Status, Context, Decision,
+  Alternatives considered, Consequences, Revisit if — appear in that order, none of them empty.
+- Status is one of `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded by NNNN`, dated
+  `YYYY-MM-DD` unless it is still a proposal.
+- A new ADR needs a row in the roadmap's ADR index and an update to the `Decisions` count in its
+  header. The index repeats the title the ADR itself states; when the two disagree, the ADR wins
+  and the roadmap is what gets fixed.
+- Every `ADR-NNNN` citation in `docs/`, `README.md` and this file must resolve to a file.
+
+Write the ADR in the change that makes the decision, not after it. If a decision is expensive to
+reverse — a renamed port type, a replaced audio abstraction, a reverse-engineered protocol — it
+needs an ADR with the alternatives that lost, because the code records *what* was chosen and never
+*why*.
+
 ## Wiring
 
 - `Factories/ServiceProviderFactory.cs` is the single composition root: every registration

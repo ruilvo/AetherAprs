@@ -41,6 +41,17 @@ is added and the old one's status changes. Typo corrections and added evidence a
 `docs/ROADMAP.md` is the narrative: sequencing, per-milestone acceptance criteria, risks. ADRs hold
 reasoning. Where the two disagree, the roadmap is wrong and gets fixed.
 
+The rules above are enforced by `AetherAprs.Tests/Architecture/AdrCorpusTests.cs`, not by review
+discipline, for the same reason the boundary suite asserts against the shipped source: a convention
+nobody checks decays. The suite reads `docs/adr/` and `docs/ROADMAP.md` as text and fails the build on
+a misnamed file, a gap or repeat in the numbering, a missing or reordered MADR section, a status
+outside the vocabulary, a status without a date, a supersession naming an ADR that does not exist, a
+missing REUSE header, a carriage return, a missing final newline, an index row whose title or link
+disagrees with the file, an index row with no file, a stale `Decisions` count, a citation of an ADR
+that does not exist, and a relative link that does not resolve. Each rule is a function of a corpus
+directory, so a synthetic fixture proves it rejects the defect instead of only proving it accepts the
+real tree.
+
 ## Alternatives considered
 
 - **One `docs/ROADMAP.md` with decisions as inline sections.** Lowest ceremony, but decisions get
