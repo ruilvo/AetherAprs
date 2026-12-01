@@ -305,9 +305,15 @@ internal static class SettingsValidation
     /// <summary>
     /// Validates and normalizes an APRS callsign.
     /// </summary>
+    /// <remarks>
+    /// The character grammar lives on <see cref="Models.Aprs.Callsign"/> because that
+    /// type is what encodes the value into an AX.25 address. A second rule here would
+    /// drift from it and accept a callsign the encoder later rejects. The station SSID
+    /// is its own setting, so the <c>N0CALL-1</c> form is not accepted as a callsign.
+    /// </remarks>
     /// <exception cref="ArgumentException">
-    /// The value is blank, longer than <see cref="MaxCallsignLength"/>, or
-    /// contains a character that is not a letter or digit.
+    /// The value is blank, longer than <see cref="MaxCallsignLength"/>, carries an
+    /// SSID, or is not made of ASCII letters and digits.
     /// </exception>
     public static string Callsign(string value)
     {
@@ -323,17 +329,33 @@ internal static class SettingsValidation
                 nameof(value));
         }
 
-        foreach (char character in value)
+        if (!Models.Aprs.Callsign.TryParse(value, out Models.Aprs.Callsign parsed)
+            || parsed.Ssid is not null)
         {
-            if (!char.IsLetterOrDigit(character))
-            {
-                throw new ArgumentException(
-                    $"Callsign contains invalid character '{character}'. Only alphanumeric characters are allowed.",
-                    nameof(value));
-            }
+            throw new ArgumentException(
+                "Callsign must be 2-6 ASCII letters and digits, without an SSID.",
+                nameof(value));
         }
 
-        return value.ToUpperInvariant();
+        return parsed.Base;
+    }
+
+    /// <summary>
+    /// Whether a value is one <see cref="Callsign(string)"/> accepts.
+    /// </summary>
+    /// <remarks>
+    /// Exists for a page that has to show a message rather than catch an exception.
+    /// It answers with the same rule instead of restating it.
+    /// </remarks>
+    public static bool IsValidCallsign(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxCallsignLength)
+        {
+            return false;
+        }
+
+        return Models.Aprs.Callsign.TryParse(value, out Models.Aprs.Callsign parsed)
+            && parsed.Ssid is null;
     }
 
     /// <summary>

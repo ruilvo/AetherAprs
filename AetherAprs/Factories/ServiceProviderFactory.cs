@@ -153,7 +153,12 @@ public static class ServiceProviderFactory
         services.AddSingleton<ISessionStateStore, SessionStateStore>();
         services.AddSingleton<DatabaseTileCache>();
         services.AddSingleton<IDiagnosticEventSink, BoundedDiagnosticEventStore>();
-        services.AddSingleton<AndroidLifecycleState>();
+
+        // AndroidLifecycleState is supplied by the Android head, which owns the
+        // instance the entry points write to. Registering a type here would win
+        // the last-registration resolve and hand diagnostics an empty copy, so a
+        // host that has no Android lifecycle simply leaves it unregistered and the
+        // report renders that section as null.
         services.AddSingleton<RedactedSupportReportService>();
         services.AddSingleton<ISupportReportBuilder>(provider =>
             provider.GetRequiredService<RedactedSupportReportService>());

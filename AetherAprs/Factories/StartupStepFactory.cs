@@ -75,7 +75,11 @@ internal static class StartupStepFactory
             new StartupStep("location", cancellationToken =>
                 StartLocationTrackingAsync(services, cancellationToken), isRequired: false),
 
-            // Deferred retention work, so it never competes with the steps above.
+            // Background location can only be asked for once the foreground grant
+            // is held, so it follows the step that acquires it. A refusal limits
+            // tracking in the background; it does not stop the application.
+            new StartupStep("background-location", cancellationToken =>
+                RequestBackgroundLocationAsync(services, cancellationToken), isRequired: false),            // Deferred retention work, so it never competes with the steps above.
             new StartupStep("maintenance", cancellationToken =>
                 services.GetRequiredService<IDatabaseMaintenanceWorker>().StartAsync(cancellationToken),
                 isRequired: false),
@@ -131,5 +135,16 @@ internal static class StartupStepFactory
     {
         cancellationToken.ThrowIfCancellationRequested();
         await services.GetRequiredService<HomeViewModel>().StartLocationTrackingAsync().ConfigureAwait(false);
+    }
+
+    private static async Task RequestBackgroundLocationAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The adapter reports the outcome to the attention banner itself, so a
+        // permanent refusal tells the operator to use the application settings.
+        await services.GetRequiredService<IPermissionService>()
+            .RequestAsync(PermissionKind.BackgroundLocation, cancellationToken)
+            .ConfigureAwait(false);
     }
 }

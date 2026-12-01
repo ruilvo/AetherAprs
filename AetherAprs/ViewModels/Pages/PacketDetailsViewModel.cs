@@ -377,7 +377,7 @@ public partial class PacketDetailsViewModel(
         CompassRoseAngleDegrees = RoseAngleFor(heading);
 
         StationBearingDegrees = _bearingDegrees is double bearing
-            ? NormalizeDegrees(bearing)
+            ? GeoMath.NormalizeBearing(bearing)
             : 0;
     }
 
@@ -390,13 +390,7 @@ public partial class PacketDetailsViewModel(
     /// is the only honest thing an unknown orientation can claim.
     /// </returns>
     private static double RoseAngleFor(double? heading) =>
-        heading.HasValue ? NormalizeDegrees(-heading.Value) : 0;
-
-    private static double NormalizeDegrees(double value)
-    {
-        double result = value % 360.0;
-        return result < 0 ? result + 360.0 : result;
-    }
+        heading.HasValue ? GeoMath.NormalizeBearing(-heading.Value) : 0;
 
     [RelayCommand]
     private void SendMessage()

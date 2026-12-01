@@ -41,13 +41,6 @@ public partial class MapViewModel(IUserLocationLayerService userLocationLayerSer
     public partial bool IsFollowModeEnabled { get; set; }
 
     /// <summary>
-    /// Gets or sets whether the user has manually interacted with the map.
-    /// Used to control FAB visibility/opacity.
-    /// </summary>
-    [ObservableProperty]
-    public partial bool HasUserMovedMap { get; set; }
-
-    /// <summary>
     /// The world point the map was last showing, if it has been laid out at least once.
     /// </summary>
     /// <remarks>
@@ -121,12 +114,11 @@ public partial class MapViewModel(IUserLocationLayerService userLocationLayerSer
 
     /// <summary>
     /// Called when the user manually pans, zooms, or rotates the map.
-    /// Disables follow mode and marks that the user has moved the map.
+    /// Disables follow mode.
     /// </summary>
     public void OnUserInteraction()
     {
         IsFollowModeEnabled = false;
-        HasUserMovedMap = true;
     }
 
     [RelayCommand]

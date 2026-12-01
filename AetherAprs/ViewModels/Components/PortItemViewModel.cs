@@ -50,13 +50,7 @@ public partial class PortItemViewModel : ViewModelBase
 
     public string Name => _config.Name;
 
-    public string TypeName => _config.TypeSettings switch
-    {
-        AprsIsSettings => Localization.Strings.Get("PortTypeAprsIs"),
-        KissSettings => Localization.Strings.Get("PortTypeKiss"),
-        AfskSettings => Localization.Strings.Get("PortTypeAfsk"),
-        _ => Localization.Strings.Get("PortTypeUnknown")
-    };
+    public string TypeName => PortTypeDisplayName.ForSettingObject(_config.TypeSettings);
 
     /// <summary>
     /// What the port is doing right now. It combines the operator's intent with the

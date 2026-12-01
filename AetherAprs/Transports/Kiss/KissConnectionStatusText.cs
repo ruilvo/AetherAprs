@@ -143,21 +143,6 @@ public static class KissConnectionStatusText
     {
         ArgumentNullException.ThrowIfNull(settingsType);
 
-        if (settingsType == typeof(TcpKissTransportSettings))
-        {
-            return Strings.Get("TransportTcp");
-        }
-
-        if (settingsType == typeof(BluetoothClassicKissTransportSettings))
-        {
-            return Strings.Get("TransportBluetoothClassicSpp");
-        }
-
-        if (settingsType == typeof(BluetoothLeKissTransportSettings))
-        {
-            return Strings.Get("TransportBluetoothLe");
-        }
-
-        return settingsType.Name;
+        return PortTypeDisplayName.ForType(settingsType);
     }
 }

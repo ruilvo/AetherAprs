@@ -33,7 +33,7 @@ internal sealed class PacketQueryService(
     /// </summary>
     private const string LikeEscapeCharacter = "\\";
 
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public Task<IReadOnlyDictionary<string, PacketRecord>> GetMostRecentPacketsAsync(
         int limit = 1000,

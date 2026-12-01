@@ -302,7 +302,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PositionFormatCompressed" xml:space="preserve"><value>Compressé</value></data>
   <data name="PositionFormatMicE" xml:space="preserve"><value>Mic-E</value></data>
   <data name="ValidationCallsignRequired" xml:space="preserve"><value>L'indicatif est obligatoire</value></data>
-  <data name="ValidationCallsignFormat" xml:space="preserve"><value>L'indicatif doit comporter de 1 à 6 caractères alphanumériques</value></data>
+  <data name="ValidationCallsignFormat" xml:space="preserve"><value>L'indicatif doit comporter de 2 à 6 lettres et chiffres</value></data>
   <data name="ValidationSsidRange" xml:space="preserve"><value>Le SSID doit être compris entre 0 et 15</value></data>
   <data name="ValidationDisplayHoursRange" xml:space="preserve"><value>Les heures d'affichage doivent être comprises entre 1 et 100</value></data>
   <data name="ValidationMaxRetriesRange" xml:space="preserve"><value>Le nombre maximal de tentatives doit être compris entre 0 et 20</value></data>

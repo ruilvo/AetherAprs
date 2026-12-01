@@ -30,8 +30,9 @@ internal sealed class PacketIngestPipeline : IPacketIngestPipeline
     private readonly Lock _startLock = new();
     private Task? _consumerTask;
 
-    // Intentionally not disposed: queued callbacks may still reference the token,
-    // and disposing it can throw ObjectDisposedException into modem threads.
+    // Disposed by DisposeAsync once the consumer has ended. Until then, queued
+    // callbacks may still reference the token, and disposing it early can throw
+    // ObjectDisposedException into modem threads.
     private readonly CancellationTokenSource _disposalCts = new();
 
     // Inbound drops are counted per ingress port so a saturated or failing ingest
@@ -266,6 +267,10 @@ internal sealed class PacketIngestPipeline : IPacketIngestPipeline
         {
             // Expected during disposal.
         }
+
+        // Disposing the source is safe once the consumer has ended: the token it held
+        // is no longer read, so nothing can observe ObjectDisposedException from it.
+        _disposalCts.Dispose();
     }
 
     private sealed record QueuedPacket(Guid PortId, AprsPacket Packet);

@@ -302,7 +302,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PositionFormatCompressed" xml:space="preserve"><value>Komprimiert</value></data>
   <data name="PositionFormatMicE" xml:space="preserve"><value>Mic-E</value></data>
   <data name="ValidationCallsignRequired" xml:space="preserve"><value>Rufzeichen ist erforderlich</value></data>
-  <data name="ValidationCallsignFormat" xml:space="preserve"><value>Das Rufzeichen muss aus 1 bis 6 alphanumerischen Zeichen bestehen</value></data>
+  <data name="ValidationCallsignFormat" xml:space="preserve"><value>Das Rufzeichen muss aus 2 bis 6 Buchstaben und Ziffern bestehen</value></data>
   <data name="ValidationSsidRange" xml:space="preserve"><value>Der SSID muss zwischen 0 und 15 liegen</value></data>
   <data name="ValidationDisplayHoursRange" xml:space="preserve"><value>Die Anzeigedauer muss zwischen 1 und 100 Stunden liegen</value></data>
   <data name="ValidationMaxRetriesRange" xml:space="preserve"><value>Die maximale Anzahl Wiederholungen muss zwischen 0 und 20 liegen</value></data>

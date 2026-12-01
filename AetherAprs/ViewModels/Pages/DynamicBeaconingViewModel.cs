@@ -345,7 +345,6 @@ public partial class DynamicBeaconingViewModel : ViewModelBase, IPageLoadable
         return null;
     }
 
-    [RelayCommand]
     public async Task SaveAllConfigurationsAsync(CancellationToken cancellationToken)
     {
         if (WalkConfiguration?.Configuration is { } walk)

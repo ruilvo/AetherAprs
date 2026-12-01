@@ -20,34 +20,49 @@ namespace AetherAprs.Tests.Services.Startup;
 
 public sealed class PortStartupPermissionsTests
 {
-    [Fact]
-    public void RequiresNotification_IsDecidedByWhetherAnyPortIsEnabled()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RequestAsync_WhenABluetoothTransportIsEnabled_RequestsBluetooth(bool enabled)
     {
-        Assert.True(PortStartupPermissions.RequiresNotification([CreateKissPort(enabled: true)]));
-        Assert.False(PortStartupPermissions.RequiresNotification([CreateKissPort(enabled: false)]));
-        Assert.False(PortStartupPermissions.RequiresNotification([]));
+        IPermissionService permissions = AllowAll();
+
+        await PortStartupPermissions.RequestAsync(
+            [CreateKissPort(enabled, new BluetoothLeKissTransportSettings())],
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        await permissions.Received(enabled ? 1 : 0)
+            .RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public void RequiresBluetooth_RecognizesBothBluetoothTransports()
+    public async Task RequestAsync_WhenATcpTransportIsEnabled_DoesNotRequestBluetooth()
     {
-        PortConfig classic = CreateKissPort(enabled: true, new BluetoothClassicKissTransportSettings());
-        PortConfig lowEnergy = CreateKissPort(enabled: true, new BluetoothLeKissTransportSettings());
-        PortConfig tcp = CreateKissPort(enabled: true, new TcpKissTransportSettings());
-        PortConfig disabledBluetooth = CreateKissPort(enabled: false, new BluetoothLeKissTransportSettings());
+        IPermissionService permissions = AllowAll();
 
-        Assert.True(PortStartupPermissions.RequiresBluetooth([classic]));
-        Assert.True(PortStartupPermissions.RequiresBluetooth([lowEnergy]));
-        Assert.False(PortStartupPermissions.RequiresBluetooth([tcp]));
-        Assert.False(PortStartupPermissions.RequiresBluetooth([disabledBluetooth]));
+        await PortStartupPermissions.RequestAsync(
+            [CreateKissPort(enabled: true, new TcpKissTransportSettings())],
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        await permissions.DidNotReceive().RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public void RequiresAudio_IsDecidedByWhetherAnAfskPortIsEnabled()
+    public async Task RequestAsync_RequestsAudioOnlyForAnEnabledAfskPort()
     {
-        Assert.True(PortStartupPermissions.RequiresAudio([CreateAfskPort(enabled: true)]));
-        Assert.False(PortStartupPermissions.RequiresAudio([CreateAfskPort(enabled: false)]));
-        Assert.False(PortStartupPermissions.RequiresAudio([CreateKissPort(enabled: true)]));
+        IPermissionService permissions = AllowAll();
+
+        await PortStartupPermissions.RequestAsync(
+            [CreateAfskPort(enabled: true), CreateKissPort(enabled: true)],
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        await permissions.Received(1).RequestAsync(PermissionKind.Audio, Arg.Any<CancellationToken>());
     }
 
     [Fact]

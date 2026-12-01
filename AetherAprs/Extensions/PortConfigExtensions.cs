@@ -50,15 +50,6 @@ public static class PortConfigExtensions
     }
 
     /// <summary>
-    /// Gets the KISS settings for this port, or null if not a KISS port.
-    /// </summary>
-    public static KissSettings? GetKissSettings(this PortConfig port)
-    {
-        ArgumentNullException.ThrowIfNull(port);
-        return port.TypeSettings as KissSettings;
-    }
-
-    /// <summary>
     /// Gets the KISS settings for this port, throwing if not a KISS port.
     /// </summary>
     public static KissSettings GetKissSettingsOrThrow(this PortConfig port)

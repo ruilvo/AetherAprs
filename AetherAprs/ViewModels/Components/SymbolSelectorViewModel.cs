@@ -160,12 +160,6 @@ public partial class SymbolSelectorViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void SelectPrimaryTab() => SelectedTabIndex = 0;
-
-    [RelayCommand]
-    private void SelectAlternateTab() => SelectedTabIndex = 1;
-
-    [RelayCommand]
     private void SelectSymbol(SymbolGridItem item)
     {
         SelectedSymbolCode = item.Code;

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
+using AetherAprs.Models;
 using AetherAprs.Services.Platform;
 
 using Android.Content;
@@ -92,6 +93,15 @@ public sealed class CompassService : Java.Lang.Object, ICompassService, ISensorE
     /// <inheritdoc/>
     public void OnSensorChanged(SensorEvent? e)
     {
+        // The platform can deliver one last event that was already queued on the
+        // sensor thread when UnregisterListener returned, so disposal is checked
+        // here rather than assumed. Raising HeadingUpdated after Dispose would
+        // hand a subscriber a callback from an owner that has torn down.
+        if (_subscriptions.IsDisposed)
+        {
+            return;
+        }
+
         if (e?.Sensor is null || e.Values is null)
         {
             return;
@@ -125,7 +135,7 @@ public sealed class CompassService : Java.Lang.Object, ICompassService, ISensorE
         // _orientation[0] is azimuth in radians: 0 = north, positive eastward.
         // Convert to degrees clockwise from north and normalize to [0, 360).
         double azimuthDegrees = _orientation[0] * (180.0 / Math.PI);
-        double heading = (azimuthDegrees + 360.0) % 360.0;
+        double heading = GeoMath.NormalizeBearing(azimuthDegrees);
 
         lock (_lock)
         {

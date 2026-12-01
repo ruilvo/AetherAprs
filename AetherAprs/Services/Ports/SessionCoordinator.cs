@@ -1161,9 +1161,16 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         {
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs(snapshot));
         }
-        catch
+        catch (Exception ex)
         {
-            // State observers must not interrupt persistence or reconnect work.
+            // Observers must not interrupt persistence or reconnect work, but a
+            // subscriber that fails silently leaves the port cards stale forever with
+            // nothing in the log to explain it.
+            _diagnostics?.Record(
+                "session",
+                DiagnosticSeverity.Error,
+                "StateChangedSubscriberFailed",
+                $"A session state observer failed: {ex.GetType().Name}.");
         }
 
         _diagnostics?.Record(

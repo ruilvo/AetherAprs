@@ -281,20 +281,24 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
             }
         });
 
-    private async void OnPortsChanged(object? sender, EventArgs e)
+    private void OnPortsChanged(object? sender, EventArgs e)
     {
-        try
-        {
-            await ReconcileInitialBeaconsAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error sending initial beacon on port activation");
-        }
+        // Not `async void`: the event source cannot observe a fault, and the
+        // reconcile already funnels every call through one gate. Observing the
+        // task here keeps a failure in the log instead of on the unhandled
+        // exception handler.
+        _ = ReconcileInitialBeaconsAsync();
     }
 
     private async Task ReconcileInitialBeaconsAsync()
     {
+        // The page releases this gate while a reconcile may be in flight, so every
+        // entry and every release has to check the page is still alive.
+        if (_disposed)
+        {
+            return;
+        }
+
         LocationData? location = _locationCoordinator.Current?.Location;
         if (location is null)
         {
@@ -309,6 +313,11 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
             await _initialBeaconLock.WaitAsync().ConfigureAwait(true);
             try
             {
+                if (_disposed)
+                {
+                    return;
+                }
+
                 IReadOnlyList<PortConfig> ports = _portService.Ports;
                 _initialBeaconSentPorts.RemoveWhere(portId =>
                     !ports.Any(port => port.Id == portId && port.IsEnabled && port.IsTx));
@@ -342,7 +351,6 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         }
     }
 
-    [RelayCommand]
     public async Task StartLocationTrackingAsync()
     {
         // Permission belongs to the feature: the prompt appears when the operator
@@ -362,7 +370,6 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
         await _locationCoordinator.AcquireAsync(LocationPurpose.Beacon).ConfigureAwait(true);
     }
 
-    [RelayCommand]
     public void StopLocationTracking()
     {
         _locationCoordinator.Release(LocationPurpose.Beacon);

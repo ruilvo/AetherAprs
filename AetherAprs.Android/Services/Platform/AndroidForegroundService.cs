@@ -680,6 +680,20 @@ public sealed class AndroidForegroundService : AetherAprs.Services.Platform.IFor
 
     public void Dispose()
     {
+        // A start that is still waiting for the service's broadcast would never be
+        // answered once the receiver is gone, so settle it first: the caller learns
+        // the host is shutting down instead of hanging on a confirmation that can no
+        // longer arrive.
+        TaskCompletionSource<ForegroundServiceStartResult>? pending;
+        lock (_pendingStartLock)
+        {
+            pending = _pendingStart;
+            _pendingStart = null;
+        }
+
+        pending?.TrySetResult(ForegroundServiceStartResult.Rejected(
+            "The foreground service was disposed before the start was confirmed."));
+
         _context.UnregisterReceiver(_stateReceiver);
         _stateReceiver.Dispose();
     }

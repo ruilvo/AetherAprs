@@ -219,9 +219,41 @@ internal sealed class SqliteRuntimeWriter : IDisposable, IAsyncDisposable
 
     public ValueTask DisposeAsync() => new(StopAsync());
 
-    // Avalonia's synchronous disposal path must also drain admitted work. The
-    // dedicated worker does not depend on the UI synchronization context.
-    public void Dispose() => StopAsync().GetAwaiter().GetResult();
+    /// <summary>
+    /// Drains admitted work from a synchronous teardown path.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The worker is a plain <see cref="Task"/>, so blocking on it cannot deadlock on a
+    /// captured context the way <c>GetAwaiter().GetResult()</c> on UI work can. It can
+    /// still block for as long as the admitted commands take, which on a large drain is
+    /// not something a teardown caller can bound. This path exists because
+    /// <see cref="IDisposable"/> requires it; prefer <see cref="DisposeAsync"/>.
+    /// </para>
+    /// <para>
+    /// The wait is bounded so a wedged command cannot hang process shutdown forever. A
+    /// drain that is abandoned is logged by omission: the writer is not going to run
+    /// again, and the alternative — hanging the caller that owns the process lifetime —
+    /// loses more work than it saves.
+    /// </para>
+    /// </remarks>
+    public void Dispose()
+    {
+        Task stopped = StopAsync();
+
+        try
+        {
+            stopped.Wait(DisposeDrainTimeout);
+        }
+        catch (AggregateException)
+        {
+            // A failed command is already reported to its own caller or to the
+            // post's failure sink; teardown has nothing to add and nothing to do.
+        }
+    }
+
+    /// <summary>How long the synchronous teardown path waits for admitted work.</summary>
+    private static readonly TimeSpan DisposeDrainTimeout = TimeSpan.FromSeconds(5);
 
     private async Task FinishAsync(Task worker)
     {

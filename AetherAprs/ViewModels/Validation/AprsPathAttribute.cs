@@ -23,9 +23,6 @@ namespace AetherAprs.ViewModels.Validation;
     AllowMultiple = false)]
 public sealed class AprsPathAttribute : ValidationAttribute
 {
-    /// <summary>Longest accepted path, matching the AX.25 digipeater field limit.</summary>
-    public const int MaxHops = SettingsValidation.MaxDigipeaterPathHops;
-
     /// <inheritdoc />
     public override bool IsValid(object? value)
     {

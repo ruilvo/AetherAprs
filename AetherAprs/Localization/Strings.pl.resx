@@ -302,7 +302,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PositionFormatCompressed" xml:space="preserve"><value>Skompresowany</value></data>
   <data name="PositionFormatMicE" xml:space="preserve"><value>Mic-E</value></data>
   <data name="ValidationCallsignRequired" xml:space="preserve"><value>Znak wywoławczy jest wymagany</value></data>
-  <data name="ValidationCallsignFormat" xml:space="preserve"><value>Znak wywoławczy musi mieć od 1 do 6 znaków alfanumerycznych</value></data>
+  <data name="ValidationCallsignFormat" xml:space="preserve"><value>Znak wywoławczy musi mieć od 2 do 6 liter i cyfr</value></data>
   <data name="ValidationSsidRange" xml:space="preserve"><value>SSID musi mieścić się w zakresie od 0 do 15</value></data>
   <data name="ValidationDisplayHoursRange" xml:space="preserve"><value>Godziny wyświetlania muszą mieścić się w zakresie od 1 do 100</value></data>
   <data name="ValidationMaxRetriesRange" xml:space="preserve"><value>Maksymalna liczba ponownych prób musi mieścić się w zakresie od 0 do 20</value></data>

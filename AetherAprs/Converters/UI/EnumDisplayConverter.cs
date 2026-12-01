@@ -24,35 +24,7 @@ public class EnumDisplayConverter : IValueConverter
 
         if (value is Type type)
         {
-            if (type == typeof(AprsIsSettings))
-            {
-                return Strings.Get("PortTypeAprsIs");
-            }
-
-            if (type == typeof(KissSettings))
-            {
-                return Strings.Get("PortTypeKiss");
-            }
-
-            if (type == typeof(AfskSettings))
-            {
-                return Strings.Get("PortTypeAfsk");
-            }
-
-            if (type == typeof(TcpKissTransportSettings))
-            {
-                return Strings.Get("TransportTcp");
-            }
-
-            if (type == typeof(BluetoothClassicKissTransportSettings))
-            {
-                return Strings.Get("TransportBluetoothClassicSpp");
-            }
-
-            if (type == typeof(BluetoothLeKissTransportSettings))
-            {
-                return Strings.Get("TransportBluetoothLe");
-            }
+            return PortTypeDisplayName.ForType(type);
         }
 
         if (value is DynamicBeaconMode mode)
@@ -83,14 +55,17 @@ public class EnumDisplayConverter : IValueConverter
     {
         if (value is string str)
         {
+            // The reverse lookup mirrors PortTypeDisplayName: the same six types, so a
+            // round trip through the converter cannot invent a type the forward map
+            // does not name.
             return str switch
             {
-                _ when str == Strings.Get("PortTypeAprsIs") || str == "APRS-IS" => typeof(AprsIsSettings),
-                _ when str == Strings.Get("PortTypeKiss") || str == "KISS" => typeof(KissSettings),
-                _ when str == Strings.Get("PortTypeAfsk") || str == "AFSK" => typeof(AfskSettings),
-                _ when str == Strings.Get("TransportTcp") || str == "TCP" => typeof(TcpKissTransportSettings),
-                _ when str == Strings.Get("TransportBluetoothClassicSpp") || str == "Bluetooth Classic (SPP)" => typeof(BluetoothClassicKissTransportSettings),
-                _ when str == Strings.Get("TransportBluetoothLe") || str == "Bluetooth LE" => typeof(BluetoothLeKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(AprsIsSettings)) || str == "APRS-IS" => typeof(AprsIsSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(KissSettings)) || str == "KISS" => typeof(KissSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(AfskSettings)) || str == "AFSK" => typeof(AfskSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(TcpKissTransportSettings)) || str == "TCP" => typeof(TcpKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(BluetoothClassicKissTransportSettings)) || str == "Bluetooth Classic (SPP)" => typeof(BluetoothClassicKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForType(typeof(BluetoothLeKissTransportSettings)) || str == "Bluetooth LE" => typeof(BluetoothLeKissTransportSettings),
                 _ => null
             };
         }

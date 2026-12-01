@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -554,9 +553,6 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
 
     private static readonly AprsAllowlistAttribute AprsIsToRfAllowlistRule = new();
 
-    [GeneratedRegex("^[A-Z0-9]{1,6}$")]
-    private static partial Regex CallsignFormatPattern();
-
     private static IReadOnlyList<string> ValidateCallsign(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -564,7 +560,9 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
             return [Strings.ValidationCallsignRequired];
         }
 
-        return CallsignFormatPattern().IsMatch(value)
+        // The rule is SettingsValidation's, so the page cannot accept a callsign the
+        // settings document would reject when the value is saved.
+        return SettingsValidation.IsValidCallsign(value)
             ? []
             : [Strings.ValidationCallsignFormat];
     }
@@ -679,6 +677,11 @@ public partial class SettingsViewModel : ViewModelBase, IPageLoadable, IDisposab
         {
             await previousSave.ConfigureAwait(true);
             await _configurationService.UpdateAsync(update).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // A save raced the page closing or a newer edit. The newer edit carries
+            // the whole value, so this one has nothing left to write.
         }
         catch (Exception ex)
         {

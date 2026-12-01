@@ -19,27 +19,14 @@ namespace AetherAprs.Services.Startup;
 /// Decides which runtime permissions the enabled ports need and asks for exactly
 /// those, so a launch that runs no port never prompts the operator.
 /// </summary>
+/// <remarks>
+/// Which permission a port needs is <see cref="PortPermissions.GetRequiredPermissions"/>'s
+/// question, not this type's: the startup burst only unions the answer across the
+/// enabled ports, so a new transport or modulation is described in one place and
+/// both the launch and the enable-a-port-later prompt see it.
+/// </remarks>
 internal static class PortStartupPermissions
 {
-    /// <summary>
-    /// Gets whether an enabled port needs the notification permission, which the
-    /// platform requires before a foreground service can run.
-    /// </summary>
-    public static bool RequiresNotification(IReadOnlyList<PortConfig> ports) =>
-        ports.Any(port => port.IsEnabled);
-
-    /// <summary>
-    /// Gets whether an enabled port opens a Bluetooth transport.
-    /// </summary>
-    public static bool RequiresBluetooth(IReadOnlyList<PortConfig> ports) =>
-        ports.Any(port => port.IsEnabled && IsBluetoothKiss(port));
-
-    /// <summary>
-    /// Gets whether an enabled port needs the microphone.
-    /// </summary>
-    public static bool RequiresAudio(IReadOnlyList<PortConfig> ports) =>
-        ports.Any(port => port.IsEnabled && port.TypeSettings is AfskSettings);
-
     /// <summary>
     /// Requests the permissions the enabled ports need.
     /// </summary>
@@ -62,49 +49,31 @@ internal static class PortStartupPermissions
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(logger);
 
-        if (!RequiresNotification(ports))
+        List<PermissionKind> kinds = [.. ports
+            .Where(port => port.IsEnabled)
+            .SelectMany(PortPermissions.GetRequiredPermissions)
+            .Distinct()];
+
+        if (kinds.Count == 0)
         {
-            logger.LogInformation("No port is enabled, so startup requests no runtime permission.");
+            logger.LogInformation("No port is enabled, so startup requests no port runtime permission.");
             return;
         }
 
-        List<PermissionKind> kinds = [PermissionKind.Notifications];
-
-        if (RequiresBluetooth(ports))
-        {
-            kinds.Add(PermissionKind.Bluetooth);
-        }
-
-        if (RequiresAudio(ports))
-        {
-            kinds.Add(PermissionKind.Audio);
-        }
+        // Order the prompts so the one the operator most likely understands first
+        // is also the one the foreground service needs, regardless of port order.
+        kinds.Sort((left, right) => RequestOrder(left).CompareTo(RequestOrder(right)));
 
         await PortPermissions
             .RequestAsync(kinds, permissions, logger, cancellationToken, attention)
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Requests the permissions one port needs when the operator enables it after
-    /// the startup burst, so the prompt appears with the action that needs it.
-    /// </summary>
-    public static Task RequestForPortAsync(
-        PortConfig port,
-        IPermissionService permissions,
-        ILogger logger,
-        CancellationToken cancellationToken,
-        IPermissionAttentionReporter? attention = null) =>
-        PortPermissions.RequestAsync(
-            PortPermissions.GetRequiredPermissions(port),
-            permissions,
-            logger,
-            cancellationToken,
-            attention);
-
-    private static bool IsBluetoothKiss(PortConfig port) =>
-        port.TypeSettings is KissSettings
-        {
-            Transport: BluetoothClassicKissTransportSettings or BluetoothLeKissTransportSettings
-        };
+    private static int RequestOrder(PermissionKind kind) => kind switch
+    {
+        PermissionKind.Notifications => 0,
+        PermissionKind.Bluetooth => 1,
+        PermissionKind.Audio => 2,
+        _ => 3
+    };
 }

@@ -34,13 +34,6 @@ namespace AetherAprs.Android.Services.Platform;
 /// </summary>
 public class LocationService(ILogger<LocationService>? logger = null) : ILocationService
 {
-    private const int LocationPermissionRequestCode = 1001;
-    private static readonly string[] RequiredPermissions =
-    [
-        Manifest.Permission.AccessFineLocation,
-        Manifest.Permission.AccessCoarseLocation
-    ];
-
     // Interval for fused provider update requests (first fix is what matters;
     // updates are removed as soon as one fix arrives).
     private const int FusedIntervalMs = 1000;
@@ -77,51 +70,24 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
     /// <inheritdoc/>
     public async Task<bool> RequestLocationPermissionAsync()
     {
-        Context context = global::Android.App.Application.Context;
-
         // Check if we already have permission
         if (HasLocationPermission())
         {
             return true;
         }
 
-        // Permissions are requested by MainActivity.OnResume()
-        // If we get here and don't have permission, request it again
         MainActivity? activity = MainActivity.Instance;
         if (activity == null)
         {
             return false;
         }
 
-        // TaskCreationOptions.RunContinuationsAsynchronously prevents the permission
-        // callback thread from being hijacked by the awaiting continuation.
-        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
-        {
-            if (requestCode == LocationPermissionRequestCode)
-            {
-                MainActivity.OnPermissionResult -= OnPermissionResultHandler;
-                bool granted = grantResults.Any(r => r == Permission.Granted);
-                tcs.TrySetResult(granted);
-            }
-        }
-
-        // If no callback ever arrives (e.g. activity recreated while the dialog was
-        // pending), the handler must not leak in the static event invocation list and
-        // the caller must not hang forever: cancel after a bounded wait.
-        using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(30));
-        using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
-        {
-            MainActivity.OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetCanceled(timeoutCts.Token);
-        });
-
-        MainActivity.OnPermissionResult += OnPermissionResultHandler;
-
-        ActivityCompat.RequestPermissions(activity, RequiredPermissions, LocationPermissionRequestCode);
-
-        return await tcs.Task.ConfigureAwait(false);
+        // The activity owns the request code and the result, so there is one source of
+        // truth for a location prompt. A second implementation here subscribed to the
+        // same static OnPermissionResult event with the same request code, so two
+        // concurrent prompts each settled the other's wait and the grant could be
+        // attributed to the wrong caller.
+        return await activity.RequestLocationPermissionsAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

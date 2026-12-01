@@ -100,8 +100,13 @@ internal sealed class SessionTelemetryIntake : IAsyncDisposable
             return true;
         }
 
+        // The rollback has to wake any flush already waiting, because a dropped
+        // observation is never handled: without this signal the flush compares its
+        // seen counts once more, sees nothing outstanding, and returns. Leaving it
+        // out let a flush wait on an idle signal that only a consumer could raise.
         Interlocked.Decrement(ref _posted);
         Interlocked.Increment(ref _dropped);
+        SignalIdle();
         return false;
     }
 

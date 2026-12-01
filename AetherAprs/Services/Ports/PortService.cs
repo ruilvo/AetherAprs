@@ -47,6 +47,18 @@ public sealed class PortService : IPortService, IAsyncDisposable
     private readonly ILogger<PortService> _logger;
     private readonly IPortPermissionPrompter? _permissionPrompter;
 
+    /// <summary>
+    /// How long a caller waiting on the first connect attempt is held before it is
+    /// answered with whatever the supervisor knows.
+    /// </summary>
+    /// <remarks>
+    /// This bounds the caller's wait, not the attempt. A Bluetooth Classic connect
+    /// can spend a minute in RFCOMM retries, and the operator's toggle must not
+    /// freeze behind it. Supervision keeps working either way, and the card reports
+    /// the outcome when the attempt actually ends.
+    /// </remarks>
+    private static readonly TimeSpan FirstAttemptWait = TimeSpan.FromSeconds(5);
+
     private bool _disposed;
 
     public PortService(
@@ -109,7 +121,7 @@ public sealed class PortService : IPortService, IAsyncDisposable
         if (port.IsEnabled)
         {
             await RequestPortPermissionsAsync(port).ConfigureAwait(false);
-            _ = await _supervisor.StartPortAsync(port.Id, CancellationToken.None).ConfigureAwait(false);
+            _ = await StartAndWaitForFirstAttemptAsync(port.Id).ConfigureAwait(false);
         }
     }
 
@@ -218,9 +230,7 @@ public sealed class PortService : IPortService, IAsyncDisposable
             // launch is asked about now, not only during the startup burst.
             await RequestPortPermissionsAsync(current).ConfigureAwait(false);
 
-            PortSessionStatus status = await _supervisor
-                .StartPortAsync(current.Id, CancellationToken.None)
-                .ConfigureAwait(false);
+            PortSessionStatus status = await StartAndWaitForFirstAttemptAsync(current.Id).ConfigureAwait(false);
 
             if (status.State is PortSessionState.Degraded)
             {
@@ -296,6 +306,47 @@ public sealed class PortService : IPortService, IAsyncDisposable
                 port.Id);
         }
     }
+
+    /// <summary>
+    /// Starts a port and waits for the first attempt, but only for a bounded time.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="IPortSessionSupervisor.StartPortAsync"/> arms the port and then
+    /// blocks until the first connect attempt ends. That attempt can be long — a
+    /// Bluetooth Classic RFCOMM connect retries for up to a minute — and the caller
+    /// here is the operator's toggle. Waiting on the whole attempt froze the page
+    /// while supervision was already doing the right thing in the background, so the
+    /// wait is bounded and the supervisor's current status is reported instead.
+    /// </remarks>
+    /// <param name="portId">Port to start.</param>
+    /// <returns>
+    /// The status after the attempt, or the status the supervisor currently reports
+    /// when the wait expires first. Never a failure — the port stays armed.
+    /// </returns>
+    private async Task<PortSessionStatus> StartAndWaitForFirstAttemptAsync(Guid portId)
+    {
+        Task<PortSessionStatus> attempt = _supervisor.StartPortAsync(portId, CancellationToken.None);
+
+        try
+        {
+            return await attempt.WaitAsync(FirstAttemptWait).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The attempt is still running under supervision. Observing it is not
+            // needed for correctness, but leaving it unobserved would raise an
+            // unobserved-exception fault if it fails later.
+            ObserveFailure(attempt);
+            return _supervisor.FindStatus(portId)
+                ?? new PortSessionStatus(portId, PortSessionState.Connecting);
+        }
+    }
+
+    private static void ObserveFailure(Task task) => _ = task.ContinueWith(
+        static completed => _ = completed.Exception,
+        CancellationToken.None,
+        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+        TaskScheduler.Default);
 
     private void OnPortsChanged(object? sender, EventArgs args) => PortsChanged?.Invoke(this, EventArgs.Empty);
 

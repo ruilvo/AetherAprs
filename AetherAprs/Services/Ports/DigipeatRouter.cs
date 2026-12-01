@@ -36,8 +36,9 @@ internal sealed class DigipeatRouter : IDigipeatRouter
     private readonly Lock _startLock = new();
     private Task? _consumerTask;
 
-    // Intentionally not disposed: in-flight transmissions may still reference the
-    // token, and disposing it can throw ObjectDisposedException into modem threads.
+    // Disposed by DisposeAsync once the consumer has ended. Until then, in-flight
+    // transmissions may still reference the token, and disposing it early can throw
+    // ObjectDisposedException into modem threads.
     private readonly CancellationTokenSource _disposalCts = new();
 
     // Discards are counted per ingress port so a saturated or blocked forwarding
@@ -402,6 +403,10 @@ internal sealed class DigipeatRouter : IDigipeatRouter
         {
             // Expected during disposal.
         }
+
+        // Disposing the source is safe once the consumer has ended: the token it
+        // held is no longer read, so nothing can observe ObjectDisposedException.
+        _disposalCts.Dispose();
     }
 
     private sealed record DigipeatCandidate(

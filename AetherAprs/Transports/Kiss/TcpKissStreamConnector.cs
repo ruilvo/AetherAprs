@@ -78,7 +78,10 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
         {
             await client.ConnectAsync(tcpSettings.Host, tcpSettings.Port, cancellationToken).ConfigureAwait(false);
             EnableKeepAlive(client);
-            TcpClientNetworkStream stream = new(client);
+
+            // NetworkStream owns the socket, so disposing the stream closes the
+            // client without a wrapper that only forwards every member.
+            NetworkStream stream = new(client.Client, ownsSocket: true);
             context.Report(KissConnectionProgress.Ready(Transport));
             return stream;
         }
@@ -140,75 +143,6 @@ public sealed class TcpKissStreamConnector : IKissStreamConnector
             // Keep-alive is an enhancement, not a requirement: a platform that
             // refuses the option still has a working connection, and the receive
             // loop reports a real peer failure through the usual fault path.
-        }
-    }
-
-    /// <summary>
-    /// NetworkStream wrapper that owns the underlying <see cref="TcpClient"/>.
-    /// </summary>
-    private sealed class TcpClientNetworkStream(TcpClient client) : Stream
-    {
-        private readonly NetworkStream _stream = client.GetStream();
-        private bool _disposed;
-
-        public override bool CanRead => _stream.CanRead;
-
-        public override bool CanSeek => _stream.CanSeek;
-
-        public override bool CanWrite => _stream.CanWrite;
-
-        public override long Length => _stream.Length;
-
-        public override long Position
-        {
-            get => _stream.Position;
-            set => _stream.Position = value;
-        }
-
-        public override void Flush() => _stream.Flush();
-
-        public override Task FlushAsync(CancellationToken cancellationToken) =>
-            _stream.FlushAsync(cancellationToken);
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            _stream.Read(buffer, offset, count);
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            _stream.ReadAsync(buffer, offset, count, cancellationToken);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _stream.ReadAsync(buffer, cancellationToken);
-
-        public override long Seek(long offset, SeekOrigin origin) =>
-            _stream.Seek(offset, origin);
-
-        public override void SetLength(long value) =>
-            _stream.SetLength(value);
-
-        public override void Write(byte[] buffer, int offset, int count) =>
-            _stream.Write(buffer, offset, count);
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            _stream.WriteAsync(buffer, offset, count, cancellationToken);
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _stream.WriteAsync(buffer, cancellationToken);
-
-        protected override void Dispose(bool disposing)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            if (disposing)
-            {
-                _stream.Dispose();
-                client.Dispose();
-            }
-
-            _disposed = true;
-            base.Dispose(disposing);
         }
     }
 }

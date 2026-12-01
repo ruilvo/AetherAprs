@@ -295,11 +295,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 
     private string GenerateDefaultPortName()
     {
-        string key = SelectedPortSettingsType == typeof(AprsIsSettings)
-            ? "DefaultAprsIsPortName"
-            : SelectedPortSettingsType == typeof(AfskSettings)
-                ? "DefaultAfskPortName"
-                : "DefaultKissPortName";
+        string key = PortTypeDisplayName.DefaultNameTemplate(SelectedPortSettingsType);
         return Strings.Format(key, _portNumber);
     }
 
@@ -434,19 +430,6 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         BleDevices.Clear();
         SelectedBleDevice = null;
 
-        try
-        {
-            await _bleScanner.EnsurePermissionAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            // The adapter's message names Android internals; the category names the
-            // action (grant the permission, enable Bluetooth) the operator can take.
-            _logger?.LogWarning(ex, "Bluetooth LE permission check failed");
-            BleStatusText = UserFacingFailure.Describe(ex);
-            return;
-        }
-
         // A scan that is still unwinding is cancelled before its source is replaced;
         // the loop that owns the source disposes it in its own finally, so nothing
         // disposes a token another loop may still be waiting on.
@@ -518,7 +501,8 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 
         try
         {
-            await _classicDeviceProvider.EnsurePermissionAsync().ConfigureAwait(true);
+            // GetBondedDevicesAsync ensures the Bluetooth permission itself, so the
+            // prompt belongs to the layer that needs it rather than this one.
             IReadOnlyList<BluetoothClassicDevice> devices = await _classicDeviceProvider.GetBondedDevicesAsync().ConfigureAwait(true);
             string? selectedAddress = SelectedSppDevice?.Address;
 

@@ -15,9 +15,6 @@ namespace AetherAprs.Modems.Afsk;
 /// </summary>
 public static class HdlcFramer
 {
-    /// <summary>HDLC flag byte.</summary>
-    public const byte Flag = 0x7E;
-
     /// <summary>CRC-16/X.25 generator polynomial in reflected form.</summary>
     private const ushort Polynomial = 0x8408;
 

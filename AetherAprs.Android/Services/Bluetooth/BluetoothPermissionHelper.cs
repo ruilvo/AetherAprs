@@ -49,6 +49,13 @@ internal static class BluetoothPermissionHelper
     /// Ensures both Bluetooth permissions are granted, prompting through the
     /// activity's permission queue when they are not.
     /// </summary>
+    /// <remarks>
+    /// An unanswered prompt is asked once more before it fails: the first request
+    /// is often shown while the queue is still busy with another permission, and
+    /// its deadline can expire before the dialog ever reaches the screen. Only a
+    /// read of the live grant decides success, so a granted permission whose
+    /// prompt was reported as unanswered still proceeds.
+    /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="cancellationToken"/> was cancelled while the prompt was open.
     /// </exception>
@@ -69,16 +76,31 @@ internal static class BluetoothPermissionHelper
         // The activity owns the request id and settles exactly one prompt with it, so
         // a second request while a dialog is open queues behind this one instead of
         // being dropped by the platform.
-        PermissionPromptResult result = await activity
+        PermissionPromptResult prompt = await activity
             .RequestBluetoothPermissionAsync()
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        switch (result)
+        BluetoothPermissionAction action = BluetoothPermissionDecision.Classify(
+            prompt,
+            HasBluetoothPermissions());
+
+        if (action == BluetoothPermissionAction.PromptNotAnswered)
         {
-            case PermissionPromptResult.Granted:
+            cancellationToken.ThrowIfCancellationRequested();
+            prompt = await activity
+                .RequestBluetoothPermissionAsync()
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            action = BluetoothPermissionDecision.Classify(prompt, HasBluetoothPermissions());
+        }
+
+        switch (action)
+        {
+            case BluetoothPermissionAction.Proceed:
                 return;
-            case PermissionPromptResult.Abandoned:
+            case BluetoothPermissionAction.PromptNotAnswered:
                 throw new TimeoutException("The Bluetooth permission prompt was not answered.");
             default:
                 throw new UnauthorizedAccessException("Bluetooth permissions were not granted.");

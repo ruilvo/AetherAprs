@@ -18,19 +18,14 @@ namespace AetherAprs.Android.Services.Platform;
 
 /// <summary>
 /// Android implementation of permission service.
-/// Waits for MainActivity to complete permission requests.
 /// </summary>
-public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) : IPermissionService, IPermissionGrantReader, IPermissionGrantRechecker
+public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) : IPermissionService, IPermissionGrantRechecker
 {
-    private static readonly TaskCompletionSource<bool> _permissionsCompleteTcs = new();
-
     // Android reports "should show rationale" as false both before the first
     // request and after a permanent denial, so the service remembers which kinds
     // it already asked about. Only a kind that was asked before and no longer
     // suggests a rationale is a permanent denial.
     private static readonly ConcurrentDictionary<PermissionKind, bool> _promptedKinds = new();
-
-    private static readonly TimeSpan _permissionWaitTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ILogger<AndroidPermissionService> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -38,42 +33,12 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
     // outlive a single read.
     private readonly PermissionGrantTracker _grantTracker = new();
 
-    /// <summary>
-    /// Called by MainActivity when initial permission requests are complete.
-    /// </summary>
-    internal static void SignalPermissionsComplete() => _permissionsCompleteTcs.TrySetResult(true);
-
-    private static async Task WaitForPermissionsAsync(CancellationToken cancellationToken)
-    {
-        // Wait for MainActivity to complete permission requests, with timeout
-        Task timeoutTask = Task.Delay(_permissionWaitTimeout, cancellationToken);
-        Task completedTask = await Task.WhenAny(_permissionsCompleteTcs.Task, timeoutTask).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (completedTask != _permissionsCompleteTcs.Task)
-        {
-            throw new TimeoutException("Timeout waiting for MainActivity permission requests");
-        }
-    }
-
     /// <inheritdoc/>
     public async Task<PermissionRequestResult> RequestAsync(
         PermissionKind kind,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await WaitForPermissionsAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Without the startup burst there is no reliable prompt host, so the
-            // permission is treated as unavailable instead of silently denied.
-            _logger.LogWarning(exception, "Permission check for {Permission} timed out", kind);
-            return PermissionRequestResult.Unavailable(kind);
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         MainActivity? activity = MainActivity.Instance;
         if (activity == null || activity.IsDestroyed)
@@ -140,7 +105,13 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Reads the current grant for a permission without prompting the operator,
+    /// so a resumed activity can notice a grant revoked or restored in the system
+    /// settings.
+    /// </summary>
+    /// <param name="kind">The permission to read.</param>
+    /// <returns>The grant state, or <see cref="PermissionGrant.Unsupported"/>.</returns>
     public PermissionGrant Read(PermissionKind kind)
     {
         MainActivity? activity = MainActivity.Instance;

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration.Settings;
 using AetherAprs.Data.Entities;
 using AetherAprs.Imaging;
+using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Maintenance;
@@ -74,6 +75,13 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
     private const int MaxTrailPointsPerStation = 20;
     private const double MaxTrailJumpMeters = 100_000;
     private const double MaxTrailResolutionMetersPerPixel = 1_000;
+
+    /// <summary>
+    /// A viewport scale change smaller than this does not re-cluster the beacons.
+    /// Shared with the user-location layer so both layers agree on what counts as a
+    /// zoom the operator can see.
+    /// </summary>
+    private const double ResolutionChangeThreshold = 0.05;
 
     private readonly IPortService _portService;
     private readonly IPacketQueryService _packetQueryService;
@@ -483,21 +491,10 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         return feature;
     }
 
-    private static double GetDistanceMeters(double latitude1, double longitude1, double latitude2, double longitude2)
-    {
-        const double earthRadiusMeters = 6_371_000;
-        double latitudeDelta = DegreesToRadians(latitude2 - latitude1);
-        double longitudeDelta = DegreesToRadians(longitude2 - longitude1);
-        double sineLatitude = Math.Sin(latitudeDelta / 2);
-        double sineLongitude = Math.Sin(longitudeDelta / 2);
-        double a = sineLatitude * sineLatitude
-            + Math.Cos(DegreesToRadians(latitude1))
-            * Math.Cos(DegreesToRadians(latitude2))
-            * sineLongitude * sineLongitude;
-        return earthRadiusMeters * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-    }
-
-    private static double DegreesToRadians(double degrees) => degrees * Math.PI / 180;
+    private static double GetDistanceMeters(double latitude1, double longitude1, double latitude2, double longitude2) =>
+        GeoMath.DistanceMeters(
+            new Geo.Coordinate(latitude1, longitude1),
+            new Geo.Coordinate(latitude2, longitude2));
 
     /// <summary>
     /// Applies the operator's filter text to a station or object identity. The store
@@ -777,7 +774,7 @@ public sealed class ReceivedBeaconsMapLayerService : IReceivedBeaconsMapLayerSer
         }
 
         if (!double.IsNaN(_currentResolution) &&
-            Math.Abs(resolution - _currentResolution) / _currentResolution < 0.05)
+            Math.Abs(resolution - _currentResolution) / _currentResolution < ResolutionChangeThreshold)
         {
             return;
         }

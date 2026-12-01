@@ -269,7 +269,8 @@ public sealed class SettingsViewModelTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("N0CALL-9")]
-    [InlineData("n0call")]
+    [InlineData("N")]
+    [InlineData("TOOLONGCALL")]
     public async Task InvalidCallsignIsRejectedAndLeavesTheSavedValue(string callsign)
     {
         TestConfigurationService configuration = new();
@@ -307,6 +308,27 @@ public sealed class SettingsViewModelTests
 
         Assert.Empty(viewModel.GetErrors(nameof(SettingsViewModel.Callsign)));
         Assert.False(viewModel.HasErrors);
+        Assert.Equal("N0CALL", configuration.Current.Aprs.Callsign);
+    }
+
+    /// <summary>
+    /// A lower-case typing of a valid callsign is what the operator will produce, and
+    /// the settings document upper-cases it. Rejecting it in the page while the
+    /// document accepts it made the form contradict the rule that saves the value.
+    /// </summary>
+    [Fact]
+    public async Task LowercaseCallsignIsAcceptedAndUpperCased()
+    {
+        TestConfigurationService configuration = new();
+        TestNavigationService navigation = new();
+        AprsSymbolPickerViewModel symbolPicker = new(new TestSymbolBitmapProvider());
+        using SettingsViewModel viewModel = new(
+            configuration, navigation, symbolPicker);
+
+        viewModel.Callsign = "n0call";
+        await viewModel.CurrentSaveTask.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
+
+        Assert.Empty(viewModel.GetErrors(nameof(SettingsViewModel.Callsign)));
         Assert.Equal("N0CALL", configuration.Current.Aprs.Callsign);
     }
 

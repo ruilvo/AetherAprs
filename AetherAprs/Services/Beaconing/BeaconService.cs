@@ -442,7 +442,7 @@ public sealed class BeaconService : IBeaconService, IAsyncDisposable
         // "not transmit" evaluation cannot consume/advance course state.
         if (_lastCourseDegrees.HasValue && courseChangeThreshold > 0)
         {
-            double courseDelta = Math.Abs(NormalizeAngleDifference(courseDegrees - _lastCourseDegrees.Value));
+            double courseDelta = Math.Abs(GeoMath.NormalizeAngleDifference(courseDegrees - _lastCourseDegrees.Value));
             if (courseDelta >= courseChangeThreshold)
             {
                 _lastCourseDegrees = courseDegrees;
@@ -519,21 +519,6 @@ public sealed class BeaconService : IBeaconService, IAsyncDisposable
         }
 
         return config.FastIntervalSeconds;
-    }
-
-    private static double NormalizeAngleDifference(double angleDegrees)
-    {
-        while (angleDegrees > 180)
-        {
-            angleDegrees -= 360;
-        }
-
-        while (angleDegrees < -180)
-        {
-            angleDegrees += 360;
-        }
-
-        return angleDegrees;
     }
 
     public async ValueTask DisposeAsync()

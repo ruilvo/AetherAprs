@@ -17,8 +17,6 @@ namespace AetherAprs.Converters.Aprs;
 /// </summary>
 public class AprsSsidConverter : IValueConverter
 {
-    public static readonly AprsSsidConverter Instance = new();
-
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not AprsSsid ssid)

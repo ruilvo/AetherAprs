@@ -58,21 +58,20 @@ namespace AetherAprs.Android;
         | ConfigChanges.Density)]
 public class MainActivity : AvaloniaMainActivity
 {
-    // The initial permission burst is intentionally process-scoped: Android
-    // re-creates the activity for configuration changes that are not listed
-    // above, and running the burst again would orphan the first instance's
-    // pending waiter. A fresh process starts unset and asks the user again.
-    private static readonly ProcessLifetimeFlag _initialPermissionPromptRequested = new();
-
     // Android constructs the activity, so it cannot take an injected logger;
     // ApplicationLog resolves the container's category once Avalonia is up.
     private static readonly ILogger _logger = ApplicationLog.For<MainActivity>();
+
+    // The location helper is shared by two prompts, so their codes live here
+    // rather than as locals; the legacy OnPermissionResult telemetry branches in
+    // OnRequestPermissionsResult match on the same values.
+    private const int LocationPermissionRequestCode = 1001;
+    private const int BackgroundLocationPermissionRequestCode = 1002;
 
     private INavigationService? navigationService;
     private BackInvokedCallback? backInvokedCallback;
     private bool _backCallbackRegistered;
     private bool _destroyed;
-    private bool _initialPermissionBurstStarted;
     private AprsAddress? pendingConversationPeer;
 
     // The queue owns the waiters, so a prompt answered after this activity was
@@ -250,16 +249,9 @@ public class MainActivity : AvaloniaMainActivity
             }
         }
 
-        // Request permissions on the first resume of this process only. The flag
-        // is process-scoped (see the field comment) so an activity re-created for
-        // a configuration change does not re-run the burst.
-        if (_initialPermissionPromptRequested.TrySet())
-        {
-            // Marked before starting: the burst can complete synchronously when
-            // every permission is already granted.
-            _initialPermissionBurstStarted = true;
-            _ = RequestInitialPermissionsAsync();
-        }
+        // Permission prompts belong to the startup sequence
+        // (PortStartupPermissions), which derives them from the enabled ports;
+        // the activity only hosts the dialogs the queue asks for.
 
         navigationService?.CurrentViewModelChanged += OnCurrentViewModelChanged;
         UpdateBackCallback();
@@ -412,45 +404,6 @@ public class MainActivity : AvaloniaMainActivity
         navigationService.NavigateTo<ConversationViewModel>(conversation => conversation.Initialize(target));
     }
 
-    private async Task RequestInitialPermissionsAsync()
-    {
-        try
-        {
-            _logger.LogDebug("Requesting the initial permission burst");
-
-            PermissionPromptResult notificationResult = await RequestNotificationPermissionAsync().ConfigureAwait(false);
-            PermissionPromptResult bluetoothResult = await RequestBluetoothPermissionAsync().ConfigureAwait(false);
-            bool locationGranted = await RequestLocationPermissionsAsync().ConfigureAwait(false);
-            PermissionPromptResult audioResult = await RequestAudioPermissionAsync().ConfigureAwait(false);
-
-            // Request background location (non-fatal when denied; Android 11+
-            // routes this to the app settings page)
-            bool backgroundLocationGranted = await RequestBackgroundLocationPermissionAsync().ConfigureAwait(false);
-            ReportBackgroundLocation(backgroundLocationGranted);
-
-            // One bounded summary instead of a line per step: the individual
-            // methods already report their own status at debug level.
-            _logger.LogDebug(
-                "Initial permission burst finished: notifications {Notifications}, Bluetooth {Bluetooth}, location {Location}, audio {Audio}, background location {BackgroundLocation}",
-                notificationResult,
-                bluetoothResult,
-                locationGranted,
-                audioResult,
-                backgroundLocationGranted);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Requesting the initial permissions failed");
-        }
-        finally
-        {
-            // Signal completion on every path, including a burst aborted by the
-            // activity being destroyed, so the waiting core service does not sit
-            // until its own timeout.
-            Services.Platform.AndroidPermissionService.SignalPermissionsComplete();
-        }
-    }
-
     /// <summary>
     /// Requests location permissions and waits for user response.
     /// </summary>
@@ -484,70 +437,15 @@ public class MainActivity : AvaloniaMainActivity
         // Request permissions and wait for result
         _logger.LogDebug("Requesting the location permissions");
 
-        // Use the LocationService's existing request code to avoid conflicts
-        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using CancellationTokenSource locationTimeoutCts = new(TimeSpan.FromSeconds(30));
-        using CancellationTokenRegistration locationRegistration = locationTimeoutCts.Token.Register(() =>
-        {
-            OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetCanceled(locationTimeoutCts.Token);
-        });
-        void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
-        {
-            if (requestCode == 1001) // LocationPermissionRequestCode from LocationService
-            {
-                OnPermissionResult -= OnPermissionResultHandler;
-                bool granted = grantResults.Any(r => r == Permission.Granted);
-                tcs.TrySetResult(granted);
-            }
-        }
-
-        try
-        {
-            OnPermissionResult += OnPermissionResultHandler;
-            RequestPermissions(
+        bool result = await RequestPermissionsAndWaitAsync(
             [
                 global::Android.Manifest.Permission.AccessFineLocation,
                 global::Android.Manifest.Permission.AccessCoarseLocation
-            ], 1001); // Use LocationService's request code
-            bool result = await tcs.Task.ConfigureAwait(false);
-            _logger.LogDebug("Location permission result: {Granted}", result);
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Requesting the location permissions failed");
-            OnPermissionResult -= OnPermissionResultHandler;
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Tells the permission banner whether background tracking is limited. A refusal
-    /// is reported as permanent because only the application settings can grant it.
-    /// </summary>
-    private static void ReportBackgroundLocation(bool granted)
-    {
-        try
-        {
-            if (Avalonia.Application.Current is not AetherAprs.App app)
-            {
-                return;
-            }
-
-            if (app.ServiceProvider.GetService<IPermissionAttentionReporter>() is not { } reporter)
-            {
-                return;
-            }
-
-            reporter.Report(granted
-                ? PermissionRequestResult.Granted(PermissionKind.BackgroundLocation)
-                : PermissionRequestResult.PermanentlyDenied(PermissionKind.BackgroundLocation));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Reporting the background location outcome failed");
-        }
+            ],
+            LocationPermissionRequestCode,
+            requireAny: true).ConfigureAwait(false);
+        _logger.LogDebug("Location permission result: {Granted}", result);
+        return result;
     }
 
     /// <summary>
@@ -561,8 +459,6 @@ public class MainActivity : AvaloniaMainActivity
         {
             return false;
         }
-
-        const int backgroundLocationRequestCode = 1002;
 
         // Android 10 (Q) introduced ACCESS_BACKGROUND_LOCATION; SupportedOSPlatformVersion is 33.
         if (CheckSelfPermission(global::Android.Manifest.Permission.AccessBackgroundLocation) == Permission.Granted)
@@ -582,34 +478,57 @@ public class MainActivity : AvaloniaMainActivity
 
         _logger.LogDebug("Requesting the background location permission");
 
+        bool result = await RequestPermissionsAndWaitAsync(
+            [global::Android.Manifest.Permission.AccessBackgroundLocation],
+            BackgroundLocationPermissionRequestCode,
+            requireAny: false).ConfigureAwait(false);
+        _logger.LogDebug("Background location permission result: {Granted}", result);
+        return result;
+    }
+
+    /// <summary>
+    /// Shows a permission dialog and waits for its answer, bounded so a dialog the
+    /// operator never answers cannot leave the caller waiting forever.
+    /// </summary>
+    /// <param name="permissions">The permissions to request.</param>
+    /// <param name="requestCode">Identifies this request in the result callback.</param>
+    /// <param name="requireAny">
+    /// Whether one granted permission is enough, as for fine-or-coarse location, or
+    /// every requested permission must be granted.
+    /// </param>
+    /// <returns>Whether the request was satisfied; <c>false</c> on denial or timeout.</returns>
+    private async Task<bool> RequestPermissionsAndWaitAsync(string[] permissions, int requestCode, bool requireAny)
+    {
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using CancellationTokenSource backgroundTimeoutCts = new(TimeSpan.FromSeconds(30));
-        using CancellationTokenRegistration backgroundRegistration = backgroundTimeoutCts.Token.Register(() =>
+        using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(30));
+        using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
         {
             OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetCanceled(backgroundTimeoutCts.Token);
+            tcs.TrySetCanceled(timeoutCts.Token);
         });
-        void OnPermissionResultHandler(int requestCode, string[] permissions, Permission[] grantResults)
+
+        void OnPermissionResultHandler(int resultCode, string[] _, Permission[] grantResults)
         {
-            if (requestCode == backgroundLocationRequestCode)
+            if (resultCode != requestCode)
             {
-                OnPermissionResult -= OnPermissionResultHandler;
-                bool granted = grantResults.Length > 0 && grantResults[0] == Permission.Granted;
-                tcs.TrySetResult(granted);
+                return;
             }
+
+            OnPermissionResult -= OnPermissionResultHandler;
+            tcs.TrySetResult(requireAny
+                ? grantResults.Any(granted => granted == Permission.Granted)
+                : grantResults.Length > 0 && grantResults[0] == Permission.Granted);
         }
 
         try
         {
             OnPermissionResult += OnPermissionResultHandler;
-            RequestPermissions([global::Android.Manifest.Permission.AccessBackgroundLocation], backgroundLocationRequestCode);
-            bool result = await tcs.Task.ConfigureAwait(false);
-            _logger.LogDebug("Background location permission result: {Granted}", result);
-            return result;
+            RequestPermissions(permissions, requestCode);
+            return await tcs.Task.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Requesting the background location permission failed");
+            _logger.LogWarning(ex, "Requesting permission {RequestCode} failed", requestCode);
             OnPermissionResult -= OnPermissionResultHandler;
             return false;
         }
@@ -713,14 +632,6 @@ public class MainActivity : AvaloniaMainActivity
 
         DisposeBackCallback();
         CompletePendingPermissionRequests();
-
-        if (_initialPermissionBurstStarted)
-        {
-            // The burst cannot continue on this destroyed instance and the process
-            // flag prevents a re-created activity from running it again, so tell
-            // the waiting core service now instead of letting it time out.
-            Services.Platform.AndroidPermissionService.SignalPermissionsComplete();
-        }
 
         // Clear instance reference
         if (Instance == this)
