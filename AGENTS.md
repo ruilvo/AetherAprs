@@ -148,6 +148,37 @@ needs an ADR with the alternatives that lost, because the code records *what* wa
   with the UTC `DateTime`, not with a `DateTimeOffset`; keep protocol time separate from
   receipt time.
 
+## Typing and shape rules
+
+`docs/prompts/deslop.md` is the work order for removing accumulated drift (duplication, stringly
+types, god files, helper sprawl). Read it before any structural refactor. The rules below are the
+standing gates; they apply to every change, not only to cleanup slices.
+
+- A `string` that can only hold one of a known set is an `enum` or a sealed hierarchy. String
+  literals for a closed set exist in exactly one file: the mapper that translates to storage
+  (`PortRecordMapper` owns `"aprs-is"`, `"kiss"`, `"afsk"`, `"tcp"`, `"bt-spp"`, `"ble"`).
+- Every enum that is persisted or transmitted declares explicit numeric values plus a test
+  asserting the mapping, so reordering members can never change a stored value.
+- No primitive obsession across a method boundary: a raw `int`/`double`/`string`/`bool` carrying a
+  domain meaning (frequency, baud, callsign, port id, latitude) is a validated value object. Two
+  adjacent `string` or `bool` parameters are a finding — the caller can swap them silently.
+- No `Dictionary<string, …>` as a model: it may not be returned from a service, passed between
+  services, or bound to a ViewModel. Convert to a record at the serialization edge.
+  `Dictionary<string, object>` is never acceptable.
+- No `object`, `dynamic`, `Type.GetType`, or `Activator.CreateInstance` in `Services/`,
+  `ViewModels/`, `Models/`, `Modems/`, `Transports/`. Composition root, JSON contexts and mappers
+  only, each with a comment naming why the type system cannot express it.
+- Switch over a closed set exhaustively, or throw `ArgumentOutOfRangeException` in the `default`
+  arm. A `default` that returns a fallback silently absorbs the next member someone adds.
+- A `bool` parameter that selects behavior is two methods or a small enum.
+- Parse, don't validate: a validated value is passed as a type that proves it (`TryCreate`), not
+  re-checked by every caller.
+- Classes and records are `sealed` unless designed for inheritance.
+- An interface earns its existence through two real implementations or by marking a boundary the
+  architecture rules name. A single-implementation wrapper is deleted, not kept.
+- When a concept has one authoritative home, delete the other one in the same change. Do not mark
+  it `[Obsolete]`, do not leave a forwarding shim — there is no external consumer of this library.
+
 ## Localization and licensing
 
 - All user-facing text is localized: `{loc:Loc Key}` in AXAML, `Strings.Get`/`Strings.Format`
