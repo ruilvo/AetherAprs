@@ -363,7 +363,7 @@ internal sealed class PortSessionManager : IPortSessionManager
                 port.Name,
                 port.Id);
 
-            return PortSessionStartResult.Started(port.Id, modem.TransportName);
+            return PortSessionStartResult.Started(port.Id);
         }
         catch (OperationCanceledException ex) when (_disposalCts.IsCancellationRequested)
         {

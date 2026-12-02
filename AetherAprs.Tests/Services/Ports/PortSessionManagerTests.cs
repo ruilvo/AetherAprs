@@ -45,8 +45,8 @@ public sealed class PortSessionManagerTests
             manager.StartAsync(port, TestContext.Current.CancellationToken));
 
         Assert.Equal(1, factory.CreateCount);
-        Assert.Single(results, result => result.Status == PortSessionStartStatus.Started);
-        Assert.Single(results, result => result.Status == PortSessionStartStatus.AlreadyRunning);
+        Assert.Single(results, result => result.Outcome == PortSessionStartOutcome.Started);
+        Assert.Single(results, result => result.Outcome == PortSessionStartOutcome.AlreadyRunning);
         Assert.True(manager.IsRunning(port.Id));
     }
 
@@ -130,7 +130,7 @@ public sealed class PortSessionManagerTests
 
         PortSessionStartResult restart = await manager.StartAsync(port, TestContext.Current.CancellationToken);
 
-        Assert.Equal(PortSessionStartStatus.Started, restart.Status);
+        Assert.Equal(PortSessionStartOutcome.Started, restart.Outcome);
         Assert.True(manager.IsRunning(port.Id));
     }
 
@@ -187,8 +187,8 @@ public sealed class PortSessionManagerTests
 
         // Removing runtime state must not poison a later start of the same port.
         Assert.Equal(
-            PortSessionStartStatus.Started,
-            (await manager.StartAsync(port, TestContext.Current.CancellationToken)).Status);
+            PortSessionStartOutcome.Started,
+            (await manager.StartAsync(port, TestContext.Current.CancellationToken)).Outcome);
         Assert.Equal(1, manager.TrackedPortCount);
     }
 
@@ -226,9 +226,8 @@ public sealed class PortSessionManagerTests
 
         PortSessionStartResult result = await manager.StartAsync(port, TestContext.Current.CancellationToken);
 
-        Assert.Equal(PortSessionStartStatus.Failed, result.Status);
+        Assert.Equal(PortSessionStartOutcome.Failed, result.Outcome);
         Assert.Same(expected, result.Error);
-        Assert.False(result.IsRunning);
         Assert.False(manager.IsRunning(port.Id));
     }
 
@@ -275,8 +274,8 @@ public sealed class PortSessionManagerTests
         PortSessionStartResult first = await manager.StartAsync(port, TestContext.Current.CancellationToken);
         PortSessionStartResult second = await manager.StartAsync(port, TestContext.Current.CancellationToken);
 
-        Assert.Equal(PortSessionStartStatus.Failed, first.Status);
-        Assert.Equal(PortSessionStartStatus.Started, second.Status);
+        Assert.Equal(PortSessionStartOutcome.Failed, first.Outcome);
+        Assert.Equal(PortSessionStartOutcome.Started, second.Outcome);
 
         // The connector sees one-based attempts, so a reconnecting session is
         // distinguishable from the first attempt instead of always reporting 1.

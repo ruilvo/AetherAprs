@@ -46,22 +46,41 @@ public sealed class PortSessionController(
             .StartAsync(port, cancellationToken)
             .ConfigureAwait(false);
 
-        if (result.IsRunning)
+        switch (result.Outcome)
         {
-            return;
-        }
+            case PortSessionStartOutcome.Started:
+                return;
 
-        // The coordinator decides whether to retry from what it observes here, so a
-        // cancelled connect must surface as cancellation and every other failure as
-        // an error that still carries the original exception.
-        if (result.Status == PortSessionStartStatus.Cancelled && result.Error is not null)
-        {
-            ExceptionDispatchInfo.Capture(result.Error).Throw();
-        }
+            case PortSessionStartOutcome.Cancelled:
+                // The coordinator decides whether to retry from what it observes here,
+                // so a cancelled connect must surface as cancellation instead of a
+                // generic start failure.
+                if (result.Error is not null)
+                {
+                    ExceptionDispatchInfo.Capture(result.Error).Throw();
+                }
 
-        throw new InvalidOperationException(
-            $"Port {portId} could not be started: {result.Status}.",
-            result.Error);
+                throw new InvalidOperationException(
+                    $"Port {portId} was cancelled without an exception.",
+                    result.Error);
+
+            case PortSessionStartOutcome.AlreadyRunning:
+                // A refusal to do the work is not a successful connect on this
+                // attempt: the caller must not report the port as live because the
+                // manager declined to create a session.
+                throw new InvalidOperationException(
+                    $"Port {portId} could not be started: {result.Outcome}.",
+                    result.Error);
+
+            case PortSessionStartOutcome.Failed:
+                throw new InvalidOperationException(
+                    $"Port {portId} could not be started: {result.Outcome}.",
+                    result.Error);
+
+            default:
+                throw new InvalidOperationException(
+                    $"Unsupported start outcome for port {portId}: {result.Outcome}.");
+        }
     }
 
     public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
