@@ -84,7 +84,7 @@ public sealed class SessionStartupTests
     private static SessionCoordinator CreateCoordinator()
     {
         ISessionPortController controller = Substitute.For<ISessionPortController>();
-        controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+        controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         controller.IsLive(Arg.Any<Guid>()).Returns(true);
 

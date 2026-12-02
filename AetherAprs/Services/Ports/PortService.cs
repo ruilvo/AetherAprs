@@ -395,7 +395,7 @@ public sealed class PortService : IPortService, IAsyncDisposable
         // Stop sessions through the supervisor that owns them, bounded so a transport
         // that never answers cannot make disposal hang. A port that cannot be
         // reached is reported rather than allowed to block shutdown.
-        using CancellationTokenSource teardown = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource teardown = new(SessionCoordinator.TeardownTimeout);
         IReadOnlyList<PortSessionStopResult> stops = await _supervisor
             .StopAllPortsAsync(teardown.Token)
             .ConfigureAwait(false);

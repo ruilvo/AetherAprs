@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 | Date | 2026-12-02 |
 | Author | Rui Oliveira |
 | Scope | Nine phases, T-001 through T-121 |
-| Decisions | 30 ADRs in `docs/adr/` |
+| Decisions | 31 ADRs in `docs/adr/` |
 | Supersedes | The 2026-11-29 roadmap (absorbed; M1–M7 kept, foundation phase added) |
 
 This document is the work order for the next phase of AetherAprs. It is a single ordered task list.
@@ -578,7 +578,8 @@ that the release scripts ran. Say so when reporting a gate.
 | [0027](adr/0027-icom-usb-civ-transport.md) | USB CI-V transport sharing the CI-V codec | M7 |
 | [0028](adr/0028-usb-audio-via-os-devices.md) | USB audio only through OS device selection | M7 |
 | [0029](adr/0029-synthetic-verification-corpus.md) | Synthetic golden vectors now, off-air corpus later | All |
-| [0030](adr/0030-size-classes-not-dates.md) | Size classes and falsification, not dates | — |
+| [0030](adr/0030-size-classes-not-dates.md) | Size classes and falsification, not dates | - |
+| [0031](adr/0031-session-liveness-has-one-owner.md) | Session liveness has one owner | - |
 
 ## 11. Decisions this roadmap will add
 

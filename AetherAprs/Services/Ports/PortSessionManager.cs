@@ -63,23 +63,22 @@ internal sealed class PortSessionManager : IPortSessionManager
     public event EventHandler<PortConnectionProgressEventArgs>? ConnectionProgress;
 
     /// <inheritdoc />
-    public IReadOnlyList<Guid> RunningPortIds
-    {
-        get
-        {
-            lock (_stateLock)
-            {
-                return [.. _slots.Values.Where(slot => slot.Session is not null).Select(slot => slot.PortId)];
-            }
-        }
-    }
+    public bool IsRunning(Guid portId) => GetLiveness(portId) is PortSessionLiveness.Live;
 
     /// <inheritdoc />
-    public bool IsRunning(Guid portId)
+    public PortSessionLiveness GetLiveness(Guid portId)
     {
         lock (_stateLock)
         {
-            return _slots.TryGetValue(portId, out SessionSlot? slot) && slot.Session is not null;
+            if (!_slots.TryGetValue(portId, out SessionSlot? slot) || slot.Session is null)
+            {
+                return PortSessionLiveness.NotRunning;
+            }
+
+            // A stop keeps the session installed until its modem is torn down, so a
+            // reader observes Stopping instead of guessing from a null session that
+            // the port is already free to start again.
+            return slot.Closing ? PortSessionLiveness.Stopping : PortSessionLiveness.Live;
         }
     }
 
@@ -101,27 +100,20 @@ internal sealed class PortSessionManager : IPortSessionManager
         }
     }
 
-    /// <summary>
-    /// Ports that still hold runtime state. Exposed to tests so the pruning rule
-    /// is asserted directly instead of inferred from timing.
-    /// </summary>
-    internal int TrackedPortCount
-    {
-        get
-        {
-            lock (_stateLock)
-            {
-                return _slots.Count;
-            }
-        }
-    }
+    /// <inheritdoc />
+    public Task<PortSessionStartResult> StartAsync(
+        PortConfig port,
+        CancellationToken cancellationToken = default) =>
+        StartAsync(port, attempt: 1, cancellationToken);
 
     /// <inheritdoc />
     public async Task<PortSessionStartResult> StartAsync(
         PortConfig port,
+        int attempt,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(port);
+        ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
 
         // The caller's token (session supervision) and disposal both abort a
         // transport that is still opening. BLE/RFCOMM connects can block for many
@@ -147,7 +139,7 @@ internal sealed class PortSessionManager : IPortSessionManager
                 }
             }
 
-            return await StartCoreAsync(slot, port, startToken).ConfigureAwait(false);
+            return await StartCoreAsync(slot, port, attempt, startToken).ConfigureAwait(false);
         }
         finally
         {
@@ -170,35 +162,6 @@ internal sealed class PortSessionManager : IPortSessionManager
     /// <inheritdoc />
     public Task<PortSessionStopResult> RemoveAsync(Guid portId, CancellationToken cancellationToken = default) =>
         StopCoreAsync(portId, DefaultSendDrainTimeout, retireSlot: true, cancellationToken);
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<PortSessionStopResult>> StopAllAsync(
-        CancellationToken cancellationToken = default)
-    {
-        Guid[] portIds;
-        lock (_stateLock)
-        {
-            portIds = [.. _slots.Values.Where(slot => slot.Session is not null).Select(slot => slot.PortId)];
-        }
-
-        // One attempt per session: a port that refuses to stop must not leave the
-        // remaining ports running, and the caller still learns which ones failed.
-        List<PortSessionStopResult> results = [with(portIds.Length)];
-        foreach (Guid portId in portIds)
-        {
-            try
-            {
-                results.Add(await StopAsync(portId, null, cancellationToken).ConfigureAwait(false));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Stopping port {PortId} failed before its modem could be reached.", portId);
-                results.Add(PortSessionStopResult.Failed(portId, ex));
-            }
-        }
-
-        return results;
-    }
 
     /// <inheritdoc />
     public async Task<PortSessionSendStatus> SendAsync(
@@ -249,7 +212,31 @@ internal sealed class PortSessionManager : IPortSessionManager
         // Abort transports that are still opening; teardown below uses no token so
         // a shutdown can never be the reason a modem stays running.
         await _disposalCts.CancelAsync().ConfigureAwait(false);
-        await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
+
+        // Disposal releases the manager's own slots. The public restart sweep belongs
+        // to the coordinator, which owns intent and reports one result per port.
+        Guid[] running;
+        lock (_stateLock)
+        {
+            running = [.. _slots.Values
+                .Where(slot => slot.Session is not null)
+                .Select(slot => slot.PortId)];
+        }
+
+        foreach (Guid portId in running)
+        {
+            try
+            {
+                await StopAsync(portId, sendDrainTimeout: null, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Stopping port {PortId} during disposal failed before its modem could be reached.",
+                    portId);
+            }
+        }
 
         SessionSlot[] slots;
         lock (_stateLock)
@@ -271,17 +258,9 @@ internal sealed class PortSessionManager : IPortSessionManager
     private async Task<PortSessionStartResult> StartCoreAsync(
         SessionSlot slot,
         PortConfig port,
+        int attempt,
         CancellationToken cancellationToken)
     {
-        int attempt;
-        lock (_stateLock)
-        {
-            // One-based attempt number within the running session: the supervisor
-            // retries a failed connect, and the connector must report which attempt
-            // it is on so the operator can see the reconnect progress.
-            attempt = slot.FailedAttempts + 1;
-        }
-
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -324,10 +303,6 @@ internal sealed class PortSessionManager : IPortSessionManager
                         PacketHandler = packetHandler,
                         ReceiveErrorHandler = errorHandler
                     };
-
-                    // A successful connect ends the retry sequence; the next fault
-                    // starts a fresh attempt count.
-                    slot.FailedAttempts = 0;
 
                     // A new session invalidates anything captured against the previous
                     // one: frames heard on the old connection must not be replayed here.
@@ -382,11 +357,6 @@ internal sealed class PortSessionManager : IPortSessionManager
         }
         catch (Exception ex)
         {
-            lock (_stateLock)
-            {
-                slot.FailedAttempts++;
-            }
-
             _logger.LogError(ex, "Failed to start modem for port {PortName} ({PortId}).", port.Name, port.Id);
             return PortSessionStartResult.Failed(port.Id, ex);
         }
@@ -468,12 +438,13 @@ internal sealed class PortSessionManager : IPortSessionManager
             lock (_stateLock)
             {
                 session = slot.Session;
-                slot.Session = null;
 
                 if (session is not null)
                 {
                     // Refuse new sends and remember whether any are still in flight,
-                    // so the modem is not disposed while a send is inside it.
+                    // so the modem is not disposed while a send is inside it. The
+                    // session stays installed until the finally below, so a reader
+                    // observes Stopping rather than NotRunning for the whole teardown.
                     slot.Closing = true;
                     if (slot.ActiveSends > 0)
                     {
@@ -486,12 +457,6 @@ internal sealed class PortSessionManager : IPortSessionManager
 
             if (session is null)
             {
-                // The port never connected, but a stop still ends the retry sequence.
-                lock (_stateLock)
-                {
-                    slot.FailedAttempts = 0;
-                }
-
                 return PortSessionStopResult.NotRunning(portId);
             }
 
@@ -506,17 +471,18 @@ internal sealed class PortSessionManager : IPortSessionManager
             }
             finally
             {
-                // The drain flag decides whether sends are refused; it must be cleared
-                // even when teardown throws, or every later send reports NotRunning for
-                // a port that starts again perfectly well.
+                // Clearing the flag and the session here, after teardown, is what
+                // makes the Stopping window observable. A transport fault may already
+                // have released the session, so only this stop clears its own install.
                 lock (_stateLock)
                 {
+                    if (ReferenceEquals(slot.Session, session))
+                    {
+                        slot.Session = null;
+                    }
+
                     slot.Closing = false;
                     slot.Drained = null;
-
-                    // An operator stop ends the retry sequence, so a later manual start
-                    // reports the first attempt again.
-                    slot.FailedAttempts = 0;
                 }
             }
 
@@ -785,13 +751,6 @@ internal sealed class PortSessionManager : IPortSessionManager
         public bool Retired { get; set; }
 
         public ActiveSession? Session { get; set; }
-
-        /// <summary>
-        /// Number of consecutive failed starts since the last successful session.
-        /// Guarded by the manager's lock; it feeds the attempt number a connector
-        /// reports, so a reconnect is distinguishable from the first attempt.
-        /// </summary>
-        public int FailedAttempts { get; set; }
 
         /// <summary>
         /// Number of sessions installed for this port. It only grows, so a caller can

@@ -62,7 +62,10 @@ public sealed class PortSessionControllerConnectCancellationTests
             TestSessionManager.Create(TestModemFactory.Create()));
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => controller.ConnectAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+            () => controller.ConnectAsync(
+                Guid.NewGuid(),
+                attempt: 1,
+                TestContext.Current.CancellationToken));
     }
 
     private static async Task AssertCancellationIsForwardedAsync(
@@ -71,7 +74,7 @@ public sealed class PortSessionControllerConnectCancellationTests
         BlockingConnector connector)
     {
         using CancellationTokenSource cts = new();
-        Task connect = controller.ConnectAsync(portId, cts.Token);
+        Task connect = controller.ConnectAsync(portId, attempt: 1, cts.Token);
 
         await connector.Entered.Task.WaitAsync(
             TestTimeouts.TestTimeout,

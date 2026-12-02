@@ -188,6 +188,136 @@ public sealed class PortSessionSeamTests
         Assert.Equal(PortSessionState.Degraded, settled.State);
         Assert.NotEqual(PortSessionState.Connected, settled.State);
         Assert.Equal(2, controller.ConnectAttempts);
+
+        // A transport fault ends the session, so the next supervision run starts a
+        // fresh sequence: the reconnect is attempt one, not a continuation of the
+        // dead session's count.
+        Assert.Equal([1, 1], controller.Attempts);
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("stop")]
+    [InlineData("fault")]
+    [InlineData("reconnect")]
+    [InlineData("cancel")]
+    [InlineData("dispose")]
+    public async Task EveryTransition_LeavesBothOwnersConsistent(string transition)
+    {
+        Guid portId = Guid.NewGuid();
+        PortConfig port = CreateKissPort(portId);
+        using TempAppDatabase db = TempAppDatabase.Create(port);
+
+        ScriptedPortModem first = new();
+        ScriptedPortModem second = new();
+        bool reconnectSucceeds = transition is "reconnect";
+        await using PortSessionManager manager = TestSessionManager.Create(
+            new ReconnectingModemFactory(first, second, reconnectSucceeds));
+
+        IPortConfigurationSource configuration = Substitute.For<IPortConfigurationSource>();
+        configuration.Find(portId).Returns(port);
+        PortSessionController controller = new(configuration, manager);
+
+        bool parkReconnects = transition is "fault" or "cancel";
+        TaskCompletionSource reconnectParked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            _ = delay;
+            reconnectParked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using SessionCoordinator coordinator = new(
+            controller,
+            StoreFactory.CreateSessionStateStore(db),
+            delayAsync: parkReconnects
+                ? DelayAsync
+                : (_, _) => Task.CompletedTask,
+            diagnosticPersistInterval: TimeSpan.Zero);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus started = await coordinator.StartPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(PortSessionState.Connected, started.State);
+        AssertAgreement(coordinator, manager, portId);
+
+        switch (transition)
+        {
+            case "start":
+                break;
+
+            case "stop":
+                await coordinator.StopPortAsync(portId, TestContext.Current.CancellationToken);
+                break;
+
+            case "fault":
+                await RaiseFaultAsync(first, portId, coordinator);
+                await reconnectParked.Task.WaitAsync(
+                    TestTimeouts.TestTimeout,
+                    TestContext.Current.CancellationToken);
+                break;
+
+            case "reconnect":
+                await RaiseFaultAsync(first, portId, coordinator);
+                await WaitForAsync(() =>
+                    manager.GetLiveness(portId) is PortSessionLiveness.Live &&
+                    coordinator.FindStatus(portId) is { State: PortSessionState.Connected });
+                break;
+
+            case "cancel":
+                await RaiseFaultAsync(first, portId, coordinator);
+                await reconnectParked.Task.WaitAsync(
+                    TestTimeouts.TestTimeout,
+                    TestContext.Current.CancellationToken);
+                await coordinator.StopAllPortsAsync(TestContext.Current.CancellationToken);
+                break;
+
+            case "dispose":
+                await coordinator.DisposeAsync();
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(transition));
+        }
+
+        AssertAgreement(coordinator, manager, portId);
+    }
+
+    private static async Task RaiseFaultAsync(
+        ScriptedPortModem modem,
+        Guid portId,
+        SessionCoordinator coordinator)
+    {
+        IOException fault = new("socket lost");
+        modem.RaiseReceiveError(fault);
+        await coordinator
+            .ReportPortFaultAsync(portId, fault, TestContext.Current.CancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static void AssertAgreement(
+        SessionCoordinator coordinator,
+        IPortSessionManager manager,
+        Guid portId)
+    {
+        PortSessionStatus status = Assert.IsType<PortSessionStatus>(coordinator.FindStatus(portId));
+        PortSessionLiveness liveness = manager.GetLiveness(portId);
+
+        // The only liveness fact is the manager's. The coordinator's state is a
+        // projection of that fact, never an independent opinion.
+        Assert.Equal(liveness is PortSessionLiveness.Live, status.State is PortSessionState.Connected);
+        Assert.Equal(liveness is PortSessionLiveness.Live, manager.IsRunning(portId));
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        for (int attempt = 0; attempt < 100 && !condition(); attempt++)
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(condition(), "The expected session state did not settle.");
     }
 
     private static TestPortService.PortRuntime CreateRuntime(
@@ -249,6 +379,34 @@ public sealed class PortSessionSeamTests
         }
     }
 
+    /// <summary>
+    /// Opens a modem once, then either fails every later attempt or opens a second
+    /// modem, depending on the transition under test.
+    /// </summary>
+    private sealed class ReconnectingModemFactory(
+        IPortModem first,
+        IPortModem second,
+        bool reconnectSucceeds) : IModemFactory
+    {
+        private int _created;
+
+        public Task<IPortModem> CreateAsync(
+            PortConfig port,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (Interlocked.Increment(ref _created) == 1)
+            {
+                return Task.FromResult(first);
+            }
+
+            return reconnectSucceeds
+                ? Task.FromResult(second)
+                : throw new IOException("The transport is gone.");
+        }
+    }
+
     private sealed class ScriptedPortModem : IPortModem
     {
         public string TransportName => "Scripted";
@@ -283,9 +441,12 @@ public sealed class PortSessionSeamTests
 
         public int ConnectAttempts { get; private set; }
 
-        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+        public List<int> Attempts { get; } = [];
+
+        public Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken)
         {
             ConnectAttempts++;
+            Attempts.Add(attempt);
             return Task.CompletedTask;
         }
 

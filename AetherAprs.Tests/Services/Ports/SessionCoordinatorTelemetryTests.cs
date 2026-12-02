@@ -143,7 +143,7 @@ public sealed class SessionCoordinatorTelemetryTests
     {
         public int ConnectAttempts { get; private set; }
 
-        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+        public Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken)
         {
             ConnectAttempts++;
             return Task.CompletedTask;

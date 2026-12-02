@@ -210,7 +210,7 @@ public sealed class ApplicationSessionControlTests
 
         public bool IsLive(Guid portId) => true;
 
-        public async Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+        public async Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken)
         {
             ConnectAttempts++;
             ConnectStarted.TrySetResult();
@@ -237,7 +237,7 @@ public sealed class ApplicationSessionControlTests
     /// </summary>
     private sealed class ThrowingController : ISessionPortController
     {
-        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public bool IsLive(Guid portId) => true;
 
@@ -264,7 +264,7 @@ public sealed class ApplicationSessionControlTests
 
         public void ReleaseDisconnect() => _gate.TrySetResult();
 
-        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public bool IsLive(Guid portId) => true;
 

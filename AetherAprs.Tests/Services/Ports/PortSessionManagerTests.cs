@@ -135,38 +135,35 @@ public sealed class PortSessionManagerTests
     }
 
     [Fact]
-    public async Task StopAll_AttemptsEverySessionAndReportsAggregateFailures()
+    public async Task DisposeAsync_StopsEveryRunningSession()
     {
-        Dictionary<Guid, ScriptedModem> modems = [];
-        ModemFactory factory = new(port =>
+        List<ScriptedModem> modems = [];
+        ModemFactory factory = new(_ =>
         {
-            ScriptedModem modem = new() { ThrowOnStop = port.Name == "Broken" };
-            modems[port.Id] = modem;
+            ScriptedModem modem = new();
+            modems.Add(modem);
             return modem;
         });
-        await using PortSessionManager manager = TestSessionManager.Create(factory);
+        PortSessionManager manager = TestSessionManager.Create(factory);
 
         PortConfig[] ports =
         [
             CreateKissPort("Healthy"),
-            CreateKissPort("Broken"),
-            CreateKissPort("Also healthy")
+            CreateKissPort("Also healthy"),
+            CreateKissPort("Third")
         ];
 
-        foreach (PortConfig? port in ports)
+        foreach (PortConfig port in ports)
         {
             await manager.StartAsync(port, TestContext.Current.CancellationToken);
         }
 
-        IReadOnlyList<PortSessionStopResult> results = await manager.StopAllAsync(TestContext.Current.CancellationToken);
+        await manager.DisposeAsync();
 
-        Assert.Equal(ports.Length, results.Count);
-        Assert.Equal(2, results.Count(result => result.Status == PortSessionStopStatus.Stopped));
-        PortSessionStopResult failure = Assert.Single(results, result => result.Status == PortSessionStopStatus.Failed);
-        Assert.Equal(ports[1].Id, failure.PortId);
-        Assert.NotNull(failure.Error);
-        Assert.All(modems.Values, modem => Assert.Equal(1, modem.DisposeCount));
-        Assert.Empty(manager.RunningPortIds);
+        Assert.Equal(ports.Length, modems.Count);
+        Assert.All(modems, modem => Assert.Equal(1, modem.DisposeCount));
+        Assert.All(ports, port =>
+            Assert.Equal(PortSessionLiveness.NotRunning, manager.GetLiveness(port.Id)));
     }
 
     [Fact]
@@ -180,7 +177,7 @@ public sealed class PortSessionManagerTests
         PortSessionStopResult removed = await manager.RemoveAsync(port.Id, TestContext.Current.CancellationToken);
 
         Assert.Equal(PortSessionStopStatus.Stopped, removed.Status);
-        Assert.Equal(0, manager.TrackedPortCount);
+        Assert.Equal(0, manager.GetSessionGeneration(port.Id));
         Assert.Equal(
             PortSessionStopStatus.NotRunning,
             (await manager.StopAsync(port.Id, null, TestContext.Current.CancellationToken)).Status);
@@ -189,7 +186,7 @@ public sealed class PortSessionManagerTests
         Assert.Equal(
             PortSessionStartOutcome.Started,
             (await manager.StartAsync(port, TestContext.Current.CancellationToken)).Outcome);
-        Assert.Equal(1, manager.TrackedPortCount);
+        Assert.Equal(1, manager.GetSessionGeneration(port.Id));
     }
 
     [Fact]
@@ -203,6 +200,60 @@ public sealed class PortSessionManagerTests
         PortSessionStopResult again = await manager.StopAsync(port.Id, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(PortSessionStopStatus.NotRunning, again.Status);
+    }
+
+    [Fact]
+    public async Task GetLiveness_ReportsNotRunningBeforeASessionStarts()
+    {
+        await using PortSessionManager manager = TestSessionManager.Create(
+            new ModemFactory(_ => new ScriptedModem()));
+        PortConfig port = CreateKissPort();
+
+        Assert.Equal(PortSessionLiveness.NotRunning, manager.GetLiveness(port.Id));
+        Assert.False(manager.IsRunning(port.Id));
+    }
+
+    [Fact]
+    public async Task GetLiveness_ReportsLiveWhileTheSessionCanSend()
+    {
+        await using PortSessionManager manager = TestSessionManager.Create(
+            new ModemFactory(_ => new ScriptedModem()));
+        PortConfig port = CreateKissPort();
+
+        await manager.StartAsync(port, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortSessionLiveness.Live, manager.GetLiveness(port.Id));
+        Assert.True(manager.IsRunning(port.Id));
+    }
+
+    [Fact]
+    public async Task GetLiveness_ReportsStoppingUntilTheModemIsTornDown()
+    {
+        ScriptedModem modem = new() { BlockStop = true };
+        await using PortSessionManager manager = TestSessionManager.Create(new ModemFactory(_ => modem));
+        PortConfig port = CreateKissPort();
+        await manager.StartAsync(port, TestContext.Current.CancellationToken);
+
+        Task<PortSessionStopResult> stopTask = manager.StopAsync(
+            port.Id,
+            sendDrainTimeout: null,
+            TestContext.Current.CancellationToken);
+        await modem.StopEntered.WaitAsync(
+            TestTimeouts.TestTimeout,
+            TestContext.Current.CancellationToken);
+
+        // The session is still installed while its modem is being torn down, so the
+        // port is neither live nor free to start again.
+        Assert.Equal(PortSessionLiveness.Stopping, manager.GetLiveness(port.Id));
+        Assert.False(manager.IsRunning(port.Id));
+
+        modem.ReleaseStop();
+        PortSessionStopResult stop = await stopTask.WaitAsync(
+            TestTimeouts.TestTimeout,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(PortSessionStopStatus.Stopped, stop.Status);
+        Assert.Equal(PortSessionLiveness.NotRunning, manager.GetLiveness(port.Id));
     }
 
     [Fact]
@@ -265,36 +316,49 @@ public sealed class PortSessionManagerTests
     }
 
     [Fact]
-    public async Task RetriedStart_ReportsTheAttemptNumberToTheConnector()
+    public async Task StartAsync_ForwardsTheCallerAttemptNumberToTheConnector()
     {
         AttemptRecordingFactory factory = new(failuresBeforeSuccess: 1);
         await using PortSessionManager manager = TestSessionManager.Create(factory);
         PortConfig port = CreateKissPort();
 
-        PortSessionStartResult first = await manager.StartAsync(port, TestContext.Current.CancellationToken);
-        PortSessionStartResult second = await manager.StartAsync(port, TestContext.Current.CancellationToken);
+        PortSessionStartResult first = await manager.StartAsync(
+            port,
+            attempt: 1,
+            cancellationToken: TestContext.Current.CancellationToken);
+        PortSessionStartResult second = await manager.StartAsync(
+            port,
+            attempt: 2,
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(PortSessionStartOutcome.Failed, first.Outcome);
         Assert.Equal(PortSessionStartOutcome.Started, second.Outcome);
 
-        // The connector sees one-based attempts, so a reconnecting session is
-        // distinguishable from the first attempt instead of always reporting 1.
+        // The caller owns the one-based sequence; the manager only forwards it.
         Assert.Equal([1, 2], factory.Attempts);
         Assert.Equal(2, manager.GetConnectionProgress(port.Id)?.Attempt);
     }
 
     [Fact]
-    public async Task Stop_ResetsTheAttemptNumber()
+    public async Task Stop_DoesNotResetTheCallerOwnedAttemptNumber()
     {
         AttemptRecordingFactory factory = new(failuresBeforeSuccess: 1);
         await using PortSessionManager manager = TestSessionManager.Create(factory);
         PortConfig port = CreateKissPort();
 
-        await manager.StartAsync(port, TestContext.Current.CancellationToken);
+        await manager.StartAsync(
+            port,
+            attempt: 1,
+            cancellationToken: TestContext.Current.CancellationToken);
         await manager.StopAsync(port.Id, null, TestContext.Current.CancellationToken);
-        await manager.StartAsync(port, TestContext.Current.CancellationToken);
+        await manager.StartAsync(
+            port,
+            attempt: 5,
+            cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal([1, 1], factory.Attempts);
+        // A stop cannot reset a counter it does not own; the next caller attempt is
+        // whatever it says, not one the manager invented.
+        Assert.Equal([1, 5], factory.Attempts);
     }
 
     private static PortConfig CreateKissPort(string name = "KISS") => new()
@@ -383,6 +447,10 @@ public sealed class PortSessionManagerTests
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _sendRelease =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _stopEntered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _stopRelease =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _disposeCount;
 
         public string TransportName => "Scripted";
@@ -392,6 +460,8 @@ public sealed class PortSessionManagerTests
         public event EventHandler<Exception>? ReceiveError;
 
         public bool BlockSends { get; init; }
+
+        public bool BlockStop { get; init; }
 
         public Exception? StartException { get; init; }
 
@@ -405,7 +475,11 @@ public sealed class PortSessionManagerTests
 
         public Task SendEntered => _sendEntered.Task;
 
+        public Task StopEntered => _stopEntered.Task;
+
         public void ReleaseSend() => _sendRelease.TrySetResult();
+
+        public void ReleaseStop() => _stopRelease.TrySetResult();
 
         public void Start()
         {
@@ -419,13 +493,20 @@ public sealed class PortSessionManagerTests
 
         public void RaiseReceiveError(Exception exception) => ReceiveError?.Invoke(this, exception);
 
-        public Task StopAsync()
+        public async Task StopAsync()
         {
             StopCount++;
 
-            return ThrowOnStop
-                ? Task.FromException(new InvalidOperationException("stop refused"))
-                : Task.CompletedTask;
+            if (ThrowOnStop)
+            {
+                throw new InvalidOperationException("stop refused");
+            }
+
+            if (BlockStop)
+            {
+                _stopEntered.TrySetResult();
+                await _stopRelease.Task.ConfigureAwait(false);
+            }
         }
 
         public async Task SendAsync(AprsPacket packet, CancellationToken cancellationToken = default)

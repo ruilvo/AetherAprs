@@ -157,7 +157,7 @@ public sealed class DiagnosticsTests
 
     private sealed class FakePortController : ISessionPortController
     {
-        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) =>
+        public Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public bool IsLive(Guid portId) => true;

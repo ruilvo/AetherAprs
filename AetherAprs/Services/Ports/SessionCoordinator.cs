@@ -18,19 +18,22 @@ namespace AetherAprs.Services.Ports;
 
 public enum SessionLifecycleState
 {
-    Stopped,
-    Starting,
-    Running,
-    Degraded,
-    Stopping
+    // These values are persisted by SessionStateStore. They are the ones EF Core
+    // already stored implicitly, pinned so a reorder can never change a saved row.
+    Stopped = 0,
+    Starting = 1,
+    Running = 2,
+    Degraded = 3,
+    Stopping = 4
 }
 
 public enum PortSessionState
 {
-    Stopped,
-    Connecting,
-    Connected,
-    Degraded
+    // Persisted with the aggregate state above; see the note there.
+    Stopped = 0,
+    Connecting = 1,
+    Connected = 2,
+    Degraded = 3
 }
 
 public sealed record PortSessionStatus(
@@ -53,7 +56,17 @@ public sealed class SessionStateChangedEventArgs(SessionSnapshot snapshot) : Eve
 
 public interface ISessionPortController
 {
-    Task ConnectAsync(Guid portId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Connects the port for one supervised attempt.
+    /// </summary>
+    /// <param name="portId">The port to connect.</param>
+    /// <param name="attempt">
+    /// One-based attempt number from the coordinator, the only retry counter. It
+    /// travels to the connector so reconnect progress is reported against the same
+    /// sequence the coordinator uses for backoff and status.
+    /// </param>
+    /// <param name="cancellationToken">Aborts a transport that is still opening.</param>
+    Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether the port has a live session right now.
@@ -190,9 +203,14 @@ public interface IPortSessionSupervisor : ISessionStatusSource
 /// </remarks>
 public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSupervisor
 {
+    /// <summary>
+    /// The one deadline shared by session teardown and the port service that drives
+    /// it, so a wedged transport is bounded identically on every stop path.
+    /// </summary>
+    internal static readonly TimeSpan TeardownTimeout = TimeSpan.FromSeconds(10);
+
     private static readonly TimeSpan DefaultInitialBackoff = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DefaultMaximumBackoff = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan DefaultTeardownTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DefaultDiagnosticPersistInterval = TimeSpan.FromMinutes(1);
 
     private readonly ISessionPortController _portController;
@@ -208,7 +226,11 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     private readonly IDiagnosticEventSink? _diagnostics;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, PortSessionStatus> _ports = [];
-    private readonly Dictionary<Guid, PortSupervision> _supervisions = [];
+
+    // Per-port supervision lifetime. This is not a gate: the manager's slot gate
+    // serializes connect attempts. The handle only lets stop and dispose cancel and
+    // await the retry loop that policy owns.
+    private readonly Dictionary<Guid, PortLoop> _loops = [];
 
     private CancellationTokenSource? _sessionCts;
     private SessionIntent _intent = SessionIntent.Disarmed;
@@ -243,7 +265,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         _jitter = jitter ?? (() => Random.Shared.NextDouble());
         _initialBackoff = initialBackoff ?? DefaultInitialBackoff;
         _maximumBackoff = maximumBackoff ?? DefaultMaximumBackoff;
-        _teardownTimeout = teardownTimeout ?? DefaultTeardownTimeout;
+        _teardownTimeout = teardownTimeout ?? TeardownTimeout;
         _diagnosticPersistInterval = diagnosticPersistInterval ?? DefaultDiagnosticPersistInterval;
         _diagnostics = diagnostics;
 
@@ -461,7 +483,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
 
         try
         {
-            await _portController.ConnectAsync(portId, cancellationToken).ConfigureAwait(false);
+            await _portController.ConnectAsync(portId, attempt: 1, cancellationToken).ConfigureAwait(false);
 
             if (!_portController.IsLive(portId))
             {
@@ -522,21 +544,21 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     {
         ThrowIfDisposed();
 
-        PortSupervision? supervision;
+        PortLoop? loop;
         lock (_gate)
         {
             _intent = SessionIntent.Armed(_intent.PortIds.Where(id => id != portId));
-            _supervisions.Remove(portId, out supervision);
+            _loops.Remove(portId, out loop);
         }
 
-        // The supervision owns its token source and disposes it when its loop ends,
-        // so cancelling here can never reach a disposed source.
-        supervision?.Cancel();
+        // The loop owns its token source and disposes it when its run ends, so
+        // cancelling here can never reach a disposed source.
+        loop?.Cancel();
 
         using CancellationTokenSource teardown = new(_teardownTimeout);
         PortSessionStopResult result = await StopOneAsync(
             portId,
-            supervision?.Loop,
+            loop?.Completion,
             teardown.Token).ConfigureAwait(false);
 
         PublishTransition();
@@ -555,21 +577,21 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     {
         ThrowIfDisposed();
 
-        PortSupervision? supervision;
+        PortLoop? loop;
         lock (_gate)
         {
             _intent = SessionIntent.Armed(_intent.PortIds.Where(id => id != portId));
-            _supervisions.Remove(portId, out supervision);
+            _loops.Remove(portId, out loop);
         }
 
-        supervision?.Cancel();
+        loop?.Cancel();
 
         using CancellationTokenSource teardown = new(_teardownTimeout);
-        if (supervision is not null)
+        if (loop is not null)
         {
             try
             {
-                await supervision.Loop.WaitAsync(teardown.Token).ConfigureAwait(false);
+                await loop.Completion.WaitAsync(teardown.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -684,7 +706,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         _sessionCts ??= new CancellationTokenSource();
         CancellationToken parentToken = _sessionCts.Token;
 
-        if (_supervisions.TryGetValue(portId, out PortSupervision? running) && !running.Loop.IsCompleted)
+        if (_loops.TryGetValue(portId, out PortLoop? running) && !running.Completion.IsCompleted)
         {
             return false;
         }
@@ -713,9 +735,9 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         // whole session reading Stopped while a modem is being opened.
         UpdateAggregateStateLocked();
 
-        PortSupervision supervision = new(portId, ReconnectLoopAsync, parentToken);
-        _supervisions[portId] = supervision;
-        supervision.Start(firstAttempt);
+        PortLoop loop = new(parentToken);
+        _loops[portId] = loop;
+        loop.Start(cancellationToken => ReconnectLoopAsync(portId, firstAttempt, cancellationToken));
         return true;
     }
 
@@ -785,8 +807,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         {
             if (_sessionCts is null ||
                 _state is SessionLifecycleState.Stopping or SessionLifecycleState.Stopped ||
-                (_supervisions.TryGetValue(portId, out PortSupervision? supervision) &&
-                    !supervision.Loop.IsCompleted))
+                (_loops.TryGetValue(portId, out PortLoop? loop) && !loop.Completion.IsCompleted))
             {
                 return Task.CompletedTask;
             }
@@ -813,7 +834,7 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
         lock (_gate)
         {
             if (_state is SessionLifecycleState.Stopped
-                && _supervisions.Count == 0
+                && _loops.Count == 0
                 && _ports.Count == 0)
             {
                 return [];
@@ -822,8 +843,8 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             _intent = SessionIntent.Disarmed;
             _state = SessionLifecycleState.Stopping;
             ports = [.. _ports.Keys];
-            loops = [.. _supervisions.Values.Select(supervision => supervision.Loop)];
-            _supervisions.Clear();
+            loops = [.. _loops.Values.Select(loop => loop.Completion)];
+            _loops.Clear();
             _sessionCts?.Cancel();
         }
 
@@ -981,7 +1002,9 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
 
             try
             {
-                await _portController.ConnectAsync(portId, cancellationToken).ConfigureAwait(false);
+                await _portController
+                    .ConnectAsync(portId, retryCount + 1, cancellationToken)
+                    .ConfigureAwait(false);
 
                 if (!_portController.IsLive(portId))
                 {
@@ -1306,39 +1329,31 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
     }
 
     /// <summary>
-    /// One port's supervision loop together with the token source it runs on.
+    /// One port's retry loop together with the token source it runs on.
     /// </summary>
     /// <remarks>
-    /// The source is disposed only once the loop has ended, and every cancellation
-    /// is serialized against that disposal. Disposing it from the stop path instead
-    /// left the loop's pending <c>Task.Delay</c> holding a token whose source was
-    /// already gone, which surfaced as an unobserved <see cref="ObjectDisposedException"/>.
+    /// This handle owns cancellation and completion; it is not a gate. The session
+    /// manager's per-slot gate is the only serialization point for connect attempts.
+    /// The source is disposed only once the loop has ended, and every cancellation is
+    /// serialized against that disposal: disposing it from the stop path instead left
+    /// a pending delay holding a token whose source was already gone.
     /// </remarks>
-    private sealed class PortSupervision : IDisposable
+    private sealed class PortLoop : IDisposable
     {
-        private readonly Guid _portId;
-        private readonly Func<Guid, TaskCompletionSource<PortSessionStatus>?, CancellationToken, Task> _loop;
         private readonly CancellationTokenSource _cts;
         private readonly Lock _lock = new();
-        private TaskCompletionSource<PortSessionStatus>? _firstAttempt;
         private bool _disposed;
 
-        public PortSupervision(
-            Guid portId,
-            Func<Guid, TaskCompletionSource<PortSessionStatus>?, CancellationToken, Task> loop,
-            CancellationToken parentToken)
+        public PortLoop(CancellationToken parentToken)
         {
-            _portId = portId;
-            _loop = loop;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
         }
 
-        public Task Loop { get; private set; } = Task.CompletedTask;
+        public Task Completion { get; private set; } = Task.CompletedTask;
 
-        public void Start(TaskCompletionSource<PortSessionStatus>? firstAttempt)
+        public void Start(Func<CancellationToken, Task> loop)
         {
-            _firstAttempt = firstAttempt;
-            Loop = RunAsync();
+            Completion = RunAsync(loop);
         }
 
         public void Cancel()
@@ -1354,11 +1369,11 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             }
         }
 
-        private async Task RunAsync()
+        private async Task RunAsync(Func<CancellationToken, Task> loop)
         {
             try
             {
-                await _loop(_portId, _firstAttempt, _cts.Token).ConfigureAwait(false);
+                await loop(_cts.Token).ConfigureAwait(false);
             }
             finally
             {

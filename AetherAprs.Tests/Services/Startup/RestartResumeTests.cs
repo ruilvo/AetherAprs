@@ -58,7 +58,7 @@ public sealed class RestartResumeTests
             ]));
 
         ISessionPortController controller = Substitute.For<ISessionPortController>();
-        controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+        controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         controller.IsLive(Arg.Any<Guid>()).Returns(true);
 
@@ -88,8 +88,14 @@ public sealed class RestartResumeTests
         await EventuallyAsync(() => coordinator.Ports.Any(status =>
             status.PortId == stillEnabled.Id && status.State == PortSessionState.Connected));
 
-        await controller.Received(1).ConnectAsync(stillEnabled.Id, Arg.Any<CancellationToken>());
-        await controller.DidNotReceive().ConnectAsync(disabledSince.Id, Arg.Any<CancellationToken>());
+        await controller.Received(1).ConnectAsync(
+            stillEnabled.Id,
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
+        await controller.DidNotReceive().ConnectAsync(
+            disabledSince.Id,
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
     }
 
     private static SessionCoordinator CreateCoordinator(
@@ -99,7 +105,7 @@ public sealed class RestartResumeTests
         if (controller is null)
         {
             controller = Substitute.For<ISessionPortController>();
-            controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(Task.CompletedTask);
         }
 

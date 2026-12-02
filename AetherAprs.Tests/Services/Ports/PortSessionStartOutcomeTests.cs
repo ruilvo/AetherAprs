@@ -51,7 +51,7 @@ public sealed class PortSessionStartOutcomeTests
         PortSessionController controller = new(new SinglePortConfiguration(port), manager);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => controller.ConnectAsync(port.Id, TestContext.Current.CancellationToken));
+            () => controller.ConnectAsync(port.Id, attempt: 1, TestContext.Current.CancellationToken));
     }
 
     private static PortConfig CreateKissPort() => new()

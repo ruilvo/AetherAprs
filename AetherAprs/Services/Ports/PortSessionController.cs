@@ -32,7 +32,7 @@ public sealed class PortSessionController(
     IPortConfigurationSource configuration,
     IPortSessionManager sessionManager) : ISessionPortController
 {
-    public async Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+    public async Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken)
     {
         PortConfig? port = configuration.Find(portId);
         if (port is null)
@@ -43,7 +43,7 @@ public sealed class PortSessionController(
         }
 
         PortSessionStartResult result = await sessionManager
-            .StartAsync(port, cancellationToken)
+            .StartAsync(port, attempt, cancellationToken)
             .ConfigureAwait(false);
 
         switch (result.Outcome)
@@ -83,7 +83,8 @@ public sealed class PortSessionController(
         }
     }
 
-    public bool IsLive(Guid portId) => sessionManager.IsRunning(portId);
+    public bool IsLive(Guid portId) =>
+        sessionManager.GetLiveness(portId) is PortSessionLiveness.Live;
 
     public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
         // A failed stop has already been reported by the session manager and has

@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -351,6 +352,35 @@ public sealed class SessionCoordinatorTests
         Assert.Empty(replaced.Ports);
     }
 
+    [Fact]
+    public async Task StopAllPorts_ReportsOneResultPerPortIncludingFailures()
+    {
+        Guid healthy = Guid.NewGuid();
+        Guid broken = Guid.NewGuid();
+        Guid alsoHealthy = Guid.NewGuid();
+        FakePortController controller = new();
+        controller.FailingDisconnects.Add(broken);
+
+        await using SessionCoordinator coordinator = CreateCoordinator(
+            controller,
+            new RecordingStateStore());
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        await coordinator.StartAsync(
+            [healthy, broken, alsoHealthy],
+            TestContext.Current.CancellationToken);
+
+        IReadOnlyList<PortSessionStopResult> results = await coordinator.StopAllPortsAsync(
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, results.Count);
+        Assert.Equal(2, results.Count(result => result.Status is PortSessionStopStatus.Stopped));
+        PortSessionStopResult failure = Assert.Single(
+            results,
+            result => result.Status is PortSessionStopStatus.Failed);
+        Assert.Equal(broken, failure.PortId);
+        Assert.NotNull(failure.Error);
+    }
+
     private static SessionCoordinator CreateCoordinator(
         FakePortController controller,
         RecordingStateStore store,
@@ -376,11 +406,12 @@ public sealed class SessionCoordinatorTests
         public bool Live { get; set; } = true;
         public int ConnectAttempts { get; private set; }
         public int DisconnectAttempts { get; private set; }
+        public HashSet<Guid> FailingDisconnects { get; } = [];
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool IsLive(Guid portId) => Live;
 
-        public async Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+        public async Task ConnectAsync(Guid portId, int attempt, CancellationToken cancellationToken)
         {
             ConnectAttempts++;
             ConnectStarted.TrySetResult();
@@ -399,6 +430,11 @@ public sealed class SessionCoordinatorTests
         public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken)
         {
             DisconnectAttempts++;
+
+            if (FailingDisconnects.Contains(portId))
+            {
+                throw new InvalidOperationException("simulated disconnect failure");
+            }
 
             if (BlockDisconnect)
             {

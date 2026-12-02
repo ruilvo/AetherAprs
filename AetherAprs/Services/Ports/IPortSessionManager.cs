@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -96,9 +95,6 @@ public enum PortSessionSendStatus
 /// </remarks>
 public interface IPortSessionManager : IAsyncDisposable
 {
-    /// <summary>Ports whose modem session is currently running.</summary>
-    IReadOnlyList<Guid> RunningPortIds { get; }
-
     /// <summary>Raised after a packet has been received and parsed by a modem.</summary>
     event EventHandler<PortPacketReceivedEventArgs>? PacketReceived;
 
@@ -111,14 +107,21 @@ public interface IPortSessionManager : IAsyncDisposable
     /// </summary>
     event EventHandler<PortConnectionProgressEventArgs>? ConnectionProgress;
 
-    /// <summary>Whether the port currently has a running session.</summary>
+    /// <summary>Whether the port is live and able to send.</summary>
     bool IsRunning(Guid portId);
 
     /// <summary>
-    /// Number of sessions ever installed for the port. It changes whenever a session
-    /// is (re)started, so a consumer can capture it when work is queued and compare it
-    /// before transmitting: a mismatch means the work belongs to a connection that is
-    /// gone and must not be replayed on the new one. Zero when the port never ran.
+    /// The one liveness value for the port: <see cref="PortSessionLiveness.NotRunning"/>,
+    /// <see cref="PortSessionLiveness.Live"/> or <see cref="PortSessionLiveness.Stopping"/>.
+    /// </summary>
+    PortSessionLiveness GetLiveness(Guid portId);
+
+    /// <summary>
+    /// Number of sessions ever installed for the port while its runtime slot exists.
+    /// It changes whenever a session is (re)started, so a consumer can capture it when
+    /// work is queued and compare it before transmitting: a mismatch means the work
+    /// belongs to a connection that is gone and must not be replayed on the new one.
+    /// Zero when the port has no runtime state.
     /// </summary>
     long GetSessionGeneration(Guid portId);
 
@@ -140,6 +143,21 @@ public interface IPortSessionManager : IAsyncDisposable
     Task<PortSessionStartResult> StartAsync(PortConfig port, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Starts a session for the port and tells the transport which supervised
+    /// attempt this is.
+    /// </summary>
+    /// <param name="port">The port configuration to start.</param>
+    /// <param name="attempt">
+    /// One-based attempt number from the only retry counter, the coordinator's. The
+    /// caller owns the sequence; the manager never invents or resets it.
+    /// </param>
+    /// <param name="cancellationToken">Aborts a transport that is still opening.</param>
+    Task<PortSessionStartResult> StartAsync(
+        PortConfig port,
+        int attempt,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Stops the port's session, waiting up to <paramref name="sendDrainTimeout"/>
     /// for in-flight sends before the modem is disposed.
     /// </summary>
@@ -153,12 +171,6 @@ public interface IPortSessionManager : IAsyncDisposable
     /// gate or session behind for a port that is no longer configured.
     /// </summary>
     Task<PortSessionStopResult> RemoveAsync(Guid portId, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Stops every running session, attempting all of them and returning one result
-    /// per session so failures are reported together instead of aborting the sweep.
-    /// </summary>
-    Task<IReadOnlyList<PortSessionStopResult>> StopAllAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sends a packet through the port's running session.
