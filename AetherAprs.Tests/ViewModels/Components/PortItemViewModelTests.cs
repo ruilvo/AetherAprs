@@ -334,6 +334,61 @@ public sealed class PortItemViewModelTests : TestFixtureBase
         Assert.Contains(Localization.Strings.Format("PortLastTransmit", expectedTransmit), vm.ActivityText);
     }
 
+    [Fact]
+    public void StatisticsSection_IsHiddenUntilTheModemPublishesASnapshot()
+    {
+        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new AfskSettings() });
+
+        Assert.False(vm.HasStatistics);
+        Assert.Null(vm.StatisticsDecodedText);
+
+        vm.ApplyStatistics(CreateStatistics());
+
+        Assert.True(vm.HasStatistics);
+    }
+
+    [Fact]
+    public void StatisticsSection_RendersEveryRowFromTheSnapshot()
+    {
+        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new AfskSettings() });
+
+        vm.ApplyStatistics(CreateStatistics());
+
+        Assert.Equal(
+            Localization.Strings.Format("PortStatisticsFramesDecoded", "3"),
+            vm.StatisticsDecodedText);
+        Assert.Equal(
+            Localization.Strings.Format("PortStatisticsFramesRejected", "1"),
+            vm.StatisticsRejectedText);
+        Assert.Equal(
+            Localization.Strings.Format(
+                "PortStatisticsCarrierOffset",
+                (-12.5).ToString("0.0", CultureInfo.CurrentCulture),
+                Localization.Strings.Get("PortStatisticsTuningLocked")),
+            vm.StatisticsOffsetText);
+        Assert.Equal(
+            Localization.Strings.Format(
+                "PortStatisticsTimingError",
+                0.05.ToString("0.00", CultureInfo.CurrentCulture)),
+            vm.StatisticsTimingText);
+        Assert.Equal(
+            Localization.Strings.Format(
+                "PortStatisticsSampleRate",
+                AetherAprs.Models.Quantities.SampleRate.CdAudio.Value.ToString(CultureInfo.CurrentCulture)),
+            vm.StatisticsRateText);
+    }
+
+    private static AetherAprs.Modems.ModemStatistics CreateStatistics() => new(
+        framesDecoded: 3,
+        framesRejectedByFcs: 1,
+        estimatedCarrierOffset: AetherAprs.Models.Quantities.FrequencyOffset.From(-12.5),
+        timingError: 0.05,
+        droppedSampleBlocks: 0,
+        negotiatedSampleRate: AetherAprs.Models.Quantities.SampleRate.CdAudio,
+        channelCount: 1,
+        fx25CorrectedBytes: 0,
+        tuningLocked: true);
+
     private static PortItemViewModel Create(PortConfig config) =>
         new(
             config,

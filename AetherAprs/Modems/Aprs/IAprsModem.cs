@@ -27,6 +27,13 @@ public interface IAprsModem
     ModemCapabilities Capabilities { get; }
 
     /// <summary>
+    /// Gets what this modem's receiver has done since it started, or
+    /// <see langword="null"/> when the modem decodes no audio itself and therefore has
+    /// no receiver to report on — a KISS radio or an APRS-IS link.
+    /// </summary>
+    ModemStatistics? Statistics { get; }
+
+    /// <summary>
     /// Raised when a valid APRS packet has been received and parsed.
     /// </summary>
     event EventHandler<AprsPacket>? PacketReceived;

@@ -6,6 +6,7 @@ using System;
 using System.Threading.Tasks;
 
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Packets;
 using AetherAprs.Transports.Kiss;
 
@@ -87,6 +88,12 @@ public interface IRuntimePortTelemetry
     /// still reports the stage its last attempt stopped at.
     /// </summary>
     KissConnectionProgress? GetConnectionProgress(Guid portId);
+
+    /// <summary>
+    /// The receiver statistics of the port's running modem, or <see langword="null"/>
+    /// when the port has no session or its modem decodes no audio.
+    /// </summary>
+    ModemStatistics? GetStatistics(Guid portId);
 }
 
 /// <summary>
@@ -152,6 +159,10 @@ internal sealed class PortRuntimeTelemetry : IRuntimePortTelemetry, IAsyncDispos
     /// <inheritdoc />
     public KissConnectionProgress? GetConnectionProgress(Guid portId) =>
         _sessionManager.GetConnectionProgress(portId);
+
+    /// <inheritdoc />
+    public ModemStatistics? GetStatistics(Guid portId) =>
+        _sessionManager.GetStatistics(portId);
 
     /// <inheritdoc />
     public void ReportTransmitted(Guid portId, AprsPacket packet)

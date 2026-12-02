@@ -119,6 +119,10 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
     /// </summary>
     public ModemCapabilities Capabilities => ModemCapabilities.NetworkLink;
 
+    /// <inheritdoc />
+    /// <remarks>An APRS-IS link decodes no audio, so it has no receiver statistics.</remarks>
+    public ModemStatistics? Statistics => null;
+
     /// <summary>
     /// Gets a task that completes once the current connection is authenticated.
     /// </summary>

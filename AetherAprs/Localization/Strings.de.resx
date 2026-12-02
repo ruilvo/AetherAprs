@@ -593,4 +593,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>Der TX-Nachlauf muss 0 Millisekunden oder mehr betragen</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>Die Slotzeit muss 0 Millisekunden oder mehr betragen</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>Die Persistenz muss zwischen 0 und 255 liegen</value></data>
+  <data name="PortStatisticsSection" xml:space="preserve"><value>Empfängerdaten</value></data>
+  <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Decodiert: {0}</value></data>
+  <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>FCS-Fehler: {0}</value></data>
+  <data name="PortStatisticsCarrierOffset" xml:space="preserve"><value>Trägerablage: {0} Hz ({1})</value></data>
+  <data name="PortStatisticsTuningLocked" xml:space="preserve"><value>eingerastet</value></data>
+  <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>nicht eingerastet</value></data>
+  <data name="PortStatisticsTimingError" xml:space="preserve"><value>Zeitfehler: {0} Bit</value></data>
+  <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Abtastrate: {0} Hz</value></data>
 </root>

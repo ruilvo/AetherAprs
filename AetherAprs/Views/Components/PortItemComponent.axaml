@@ -89,6 +89,32 @@ xmlns:loc="clr-namespace:AetherAprs.Localization;assembly=AetherAprs"
                    Classes="Caption"
                    IsVisible="{Binding HasActivity}"
                    Foreground="{DynamicResource MaterialBodyLightBrush}" />
+
+        <!-- Receiver statistics. A KISS or APRS-IS port decodes no audio, so it has
+             none to show and the section stays collapsed. -->
+        <StackPanel Spacing="2"
+                    Margin="0,6,0,0"
+                    IsVisible="{Binding HasStatistics}">
+          <TextBlock Text="{loc:Loc PortStatisticsSection}"
+                     Classes="Caption"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsDecodedText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsRejectedText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsOffsetText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsTimingText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsRateText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
+        </StackPanel>
       </StackPanel>
 
       <!-- Port actions -->

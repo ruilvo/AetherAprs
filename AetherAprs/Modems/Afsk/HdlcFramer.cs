@@ -136,6 +136,13 @@ public sealed class HdlcDeframer
     private int _ones;
 
     /// <summary>
+    /// Number of frames that completed between two flags but failed their FCS. It is
+    /// cumulative for the lifetime of the instance: a receiver that only hears noise
+    /// must be distinguishable from one that is not running.
+    /// </summary>
+    public long FcsRejections { get; private set; }
+
+    /// <summary>
     /// Feeds a single received bit (0 or 1). Returns the data payload (FCS
     /// stripped) when a valid frame completes, otherwise null.
     /// </summary>
@@ -260,6 +267,7 @@ public sealed class HdlcDeframer
 
         if (!HdlcFramer.IsFcsValid(bytes))
         {
+            FcsRejections++;
             return null;
         }
 

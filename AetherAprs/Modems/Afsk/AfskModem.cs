@@ -39,6 +39,12 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     private bool _disposed;
 
     /// <summary>
+    /// The capture contract is mono, so a receiver always reports one channel; the
+    /// per-port DSP worker becomes the owner of the negotiated count in M2 (ADR-0011).
+    /// </summary>
+    private const int CaptureChannels = 1;
+
+    /// <summary>
     /// Initializes a new instance of <see cref="AfskModem"/>.
     /// </summary>
     /// <param name="audioStream">The audio capture source. Must not be null.</param>
@@ -111,6 +117,24 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
 
     /// <inheritdoc/>
     public ModemCapabilities Capabilities { get; }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The counters come from the demodulator, which is the only owner of them. No
+    /// block is dropped today because capture and decoding share one thread; the
+    /// per-port DSP worker reports its own drops in M2 (ADR-0011). FX.25 repaired bytes
+    /// stay zero until M3 installs the decoder.
+    /// </remarks>
+    public ModemStatistics? Statistics => new(
+        _demodulator.FramesDecoded,
+        _demodulator.FramesRejectedByFcs,
+        _demodulator.EstimatedOffset,
+        _demodulator.TimingError,
+        0,
+        SampleRate.FromDevice(_audioStream.SampleRate),
+        CaptureChannels,
+        0,
+        _demodulator.OffsetLocked);
 
     /// <summary>
     /// Starts audio capture and the demodulation pipeline.

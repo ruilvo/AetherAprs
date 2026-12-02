@@ -60,6 +60,10 @@ public sealed class AprsRfModem : IAprsModem, IAsyncDisposable
     /// </summary>
     public ModemCapabilities Capabilities => ModemCapabilities.NoLocalDecoder;
 
+    /// <inheritdoc />
+    /// <remarks>A KISS radio decodes no audio, so it has no receiver statistics.</remarks>
+    public ModemStatistics? Statistics => null;
+
     /// <summary>
     /// Starts the modem's receive loop and hooks the underlying KISS modem events.
     /// </summary>

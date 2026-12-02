@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
+using AetherAprs.Modems;
 using AetherAprs.Services.Ports;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -45,6 +46,7 @@ public partial class PortItemViewModel : ViewModelBase
     private readonly ILogger<PortItemViewModel>? _logger;
     private PortConfig _config;
     private PortSessionStatus? _sessionStatus;
+    private ModemStatistics? _statistics;
 
     public Guid Id => _config.Id;
 
@@ -151,6 +153,48 @@ public partial class PortItemViewModel : ViewModelBase
     /// <summary>Whether <see cref="ErrorText"/> has something to show.</summary>
     public bool HasError => ErrorText is not null;
 
+    /// <summary>
+    /// Whether the port's modem published receiver statistics. A KISS or APRS-IS port
+    /// decodes no audio, so it has none and the card shows no section.
+    /// </summary>
+    public bool HasStatistics => _statistics is not null;
+
+    /// <summary>Frames the receiver decoded and handed to the packet parser.</summary>
+    public string? StatisticsDecodedText => FormatStatistics(
+        "PortStatisticsFramesDecoded",
+        statistics => statistics.FramesDecoded.ToString(CultureInfo.CurrentCulture));
+
+    /// <summary>
+    /// Frames that completed but failed their FCS. A receiver that only hears noise
+    /// reports rejections; a receiver that is not running reports nothing at all.
+    /// </summary>
+    public string? StatisticsRejectedText => FormatStatistics(
+        "PortStatisticsFramesRejected",
+        statistics => statistics.FramesRejectedByFcs.ToString(CultureInfo.CurrentCulture));
+
+    /// <summary>The measured carrier offset, with whether the receiver is tracking it.</summary>
+    public string? StatisticsOffsetText => _statistics is { } statistics
+        ? Localization.Strings.Format(
+            "PortStatisticsCarrierOffset",
+            statistics.EstimatedCarrierOffset.Value.ToString("0.0", CultureInfo.CurrentCulture),
+            Localization.Strings.Get(statistics.TuningLocked
+                ? "PortStatisticsTuningLocked"
+                : "PortStatisticsTuningUnlocked"))
+        : null;
+
+    /// <summary>The symbol timing error, in bit periods.</summary>
+    public string? StatisticsTimingText => FormatStatistics(
+        "PortStatisticsTimingError",
+        statistics => statistics.TimingError.ToString("0.00", CultureInfo.CurrentCulture));
+
+    /// <summary>The sample rate the capture device actually reported.</summary>
+    public string? StatisticsRateText => FormatStatistics(
+        "PortStatisticsSampleRate",
+        statistics => statistics.NegotiatedSampleRate.Value.ToString(CultureInfo.CurrentCulture));
+
+    private string? FormatStatistics(string key, Func<ModemStatistics, string> format) =>
+        _statistics is { } statistics ? Localization.Strings.Format(key, format(statistics)) : null;
+
     private static string? FormatActivity(DateTimeOffset? utc) =>
         utc?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.CurrentCulture);
 
@@ -170,6 +214,21 @@ public partial class PortItemViewModel : ViewModelBase
     {
         _sessionStatus = status;
         RaiseStatusProperties();
+    }
+
+    /// <summary>
+    /// Applies the receiver statistics the port's modem published, or
+    /// <see langword="null"/> when it has none to report.
+    /// </summary>
+    public void ApplyStatistics(ModemStatistics? statistics)
+    {
+        _statistics = statistics;
+        OnPropertyChanged(nameof(HasStatistics));
+        OnPropertyChanged(nameof(StatisticsDecodedText));
+        OnPropertyChanged(nameof(StatisticsRejectedText));
+        OnPropertyChanged(nameof(StatisticsOffsetText));
+        OnPropertyChanged(nameof(StatisticsTimingText));
+        OnPropertyChanged(nameof(StatisticsRateText));
     }
 
     /// <summary>

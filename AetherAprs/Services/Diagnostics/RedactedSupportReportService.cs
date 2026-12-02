@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Modems;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 
@@ -59,7 +60,7 @@ public sealed class RedactedSupportReportService(
             ["session"] = new JsonObject
             {
                 ["state"] = coordinator.State.ToString(),
-                ["ports"] = ToArray(ports, BuildPort)
+                ["ports"] = ToArray(ports, port => BuildPort(port, portTelemetry))
             },
             ["diagnostics"] = ToArray(diagnostics.Events, BuildDiagnostic),
             ["lifecycle"] = lifecycle is null
@@ -99,14 +100,39 @@ public sealed class RedactedSupportReportService(
     private static JsonArray ToArray<T>(IEnumerable<T> items, Func<T, JsonNode?> map) =>
         [with([.. items.Select(map)])];
 
-    private static JsonObject BuildPort(PortSessionStatus port) => new()
+    private static JsonObject BuildPort(PortSessionStatus port, IRuntimePortTelemetry? telemetry)
     {
-        ["PortId"] = port.PortId,
-        ["state"] = port.State.ToString(),
-        ["LastReceiveUtc"] = Optional(port.LastReceiveUtc),
-        ["LastTransmitUtc"] = Optional(port.LastTransmitUtc),
-        ["RetryCount"] = port.RetryCount,
-        ["NextRetryUtc"] = Optional(port.NextRetryUtc)
+        JsonObject report = new()
+        {
+            ["PortId"] = port.PortId,
+            ["state"] = port.State.ToString(),
+            ["LastReceiveUtc"] = Optional(port.LastReceiveUtc),
+            ["LastTransmitUtc"] = Optional(port.LastTransmitUtc),
+            ["RetryCount"] = port.RetryCount,
+            ["NextRetryUtc"] = Optional(port.NextRetryUtc)
+        };
+
+        // A port whose modem decodes audio carries its receiver counters; a KISS or
+        // APRS-IS port has no receiver and therefore no section.
+        if (telemetry?.GetStatistics(port.PortId) is { } statistics)
+        {
+            report["modem"] = BuildModemStatistics(statistics);
+        }
+
+        return report;
+    }
+
+    private static JsonObject BuildModemStatistics(ModemStatistics statistics) => new()
+    {
+        ["framesDecoded"] = statistics.FramesDecoded,
+        ["framesRejectedByFcs"] = statistics.FramesRejectedByFcs,
+        ["carrierOffsetHz"] = statistics.EstimatedCarrierOffset.Value,
+        ["tuningLocked"] = statistics.TuningLocked,
+        ["timingErrorBits"] = statistics.TimingError,
+        ["droppedSampleBlocks"] = statistics.DroppedSampleBlocks,
+        ["negotiatedSampleRate"] = statistics.NegotiatedSampleRate.Value,
+        ["channelCount"] = statistics.ChannelCount,
+        ["fx25CorrectedBytes"] = statistics.Fx25CorrectedBytes
     };
 
     private static JsonObject BuildDiagnostic(DiagnosticEvent diagnostic) => new()

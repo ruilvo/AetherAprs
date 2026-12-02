@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Ports;
 using AetherAprs.Tests.Helpers;
@@ -235,6 +236,8 @@ public sealed class SessionCoordinatorTelemetryTests
         public long GetDroppedForwardCount(Guid portId) => 0;
 
         public KissConnectionProgress? GetConnectionProgress(Guid portId) => null;
+
+        public ModemStatistics? GetStatistics(Guid portId) => null;
 
         public void RaisePacketTransmitted(Guid portId, AprsPacket packet) =>
             PacketTransmitted?.Invoke(this, new PortPacketTransmittedEventArgs(portId, packet));

@@ -400,6 +400,8 @@ public sealed class PortSessionSeamTests
 
         public ModemCapabilities Capabilities => ModemCapabilities.NoLocalDecoder;
 
+        public ModemStatistics? Statistics => null;
+
         public event EventHandler<AprsPacket>? PacketReceived;
 
         public event EventHandler<Exception>? ReceiveError;

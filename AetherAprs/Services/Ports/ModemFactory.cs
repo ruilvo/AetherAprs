@@ -179,6 +179,9 @@ internal sealed class OwnedPortModem(
     public ModemCapabilities Capabilities => modem.Capabilities;
 
     /// <inheritdoc />
+    public ModemStatistics? Statistics => modem.Statistics;
+
+    /// <inheritdoc />
     public event EventHandler<AprsPacket>? PacketReceived
     {
         add => modem.PacketReceived += value;

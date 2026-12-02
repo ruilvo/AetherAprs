@@ -593,4 +593,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>Ogon TX musi wynosić 0 lub więcej milisekund</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>Czas szczeliny musi wynosić 0 lub więcej milisekund</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>Persystencja musi mieścić się w zakresie od 0 do 255</value></data>
+  <data name="PortStatisticsSection" xml:space="preserve"><value>Statystyki odbiornika</value></data>
+  <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Zdekodowane: {0}</value></data>
+  <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>Odrzucenia FCS: {0}</value></data>
+  <data name="PortStatisticsCarrierOffset" xml:space="preserve"><value>Odchylenie częstotliwości nośnej: {0} Hz ({1})</value></data>
+  <data name="PortStatisticsTuningLocked" xml:space="preserve"><value>zablokowane</value></data>
+  <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>niezablokowane</value></data>
+  <data name="PortStatisticsTimingError" xml:space="preserve"><value>Błąd synchronizacji: {0} bit</value></data>
+  <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Częstotliwość próbkowania: {0} Hz</value></data>
 </root>

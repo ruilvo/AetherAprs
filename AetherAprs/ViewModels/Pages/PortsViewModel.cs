@@ -32,6 +32,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
     private readonly ITransientFeedbackService? _transientFeedbackService;
     private readonly IUiDispatcher? _uiDispatcher;
     private readonly ISessionStatusSource? _sessionStatusSource;
+    private readonly IRuntimePortTelemetry? _portTelemetry;
     private readonly ILogger<PortsViewModel> _logger;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -50,7 +51,8 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         ILoggerFactory loggerFactory,
         ITransientFeedbackService? transientFeedbackService = null,
         IUiDispatcher? uiDispatcher = null,
-        ISessionStatusSource? sessionStatusSource = null)
+        ISessionStatusSource? sessionStatusSource = null,
+        IRuntimePortTelemetry? portTelemetry = null)
     {
         _portService = portService;
         _configurationService = configurationService;
@@ -59,6 +61,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
         _transientFeedbackService = transientFeedbackService;
         _uiDispatcher = uiDispatcher;
         _sessionStatusSource = sessionStatusSource;
+        _portTelemetry = portTelemetry;
         _logger = logger;
         _loggerFactory = loggerFactory;
         _portService.PortsChanged += OnPortsChanged;
@@ -129,6 +132,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
                     _loggerFactory.CreateLogger<PortItemViewModel>());
                 PortItems.Add(item);
                 item.ApplySessionStatus(FindSessionStatus(port.Id));
+                item.ApplyStatistics(_portTelemetry?.GetStatistics(port.Id));
                 continue;
             }
 
@@ -137,6 +141,7 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             // value the database actually holds.
             item.ApplyConfiguration(port);
             item.ApplySessionStatus(FindSessionStatus(port.Id));
+            item.ApplyStatistics(_portTelemetry?.GetStatistics(port.Id));
         }
 
         OnPropertyChanged(nameof(HasPorts));
@@ -187,6 +192,11 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
             }
 
             item.ApplySessionStatus(status);
+
+            // Receiver counters change with every decoded frame and a received packet
+            // already moves the session status, so the card re-reads the snapshot the
+            // modem owns whenever the status settles.
+            item.ApplyStatistics(_portTelemetry?.GetStatistics(item.Id));
         }
     }
 

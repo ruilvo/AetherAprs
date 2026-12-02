@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 using AetherAprs.Models.Quantities;
 
@@ -85,6 +86,7 @@ public sealed class AfskDemodulator
     private bool _previousToneMark = true;
 
     private readonly HdlcDeframer _deframer = new();
+    private long _framesDecoded;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AfskDemodulator"/>.
@@ -149,6 +151,19 @@ public sealed class AfskDemodulator
     /// <see cref="OffsetBound"/>, which is what the tuning indicator renders (ADR-0016).
     /// </summary>
     public bool OffsetLocked => _offset.Locked;
+
+    /// <summary>
+    /// Frames that verified their FCS and were returned to the caller, since this
+    /// receiver was constructed.
+    /// </summary>
+    public long FramesDecoded => Interlocked.Read(ref _framesDecoded);
+
+    /// <summary>
+    /// Frames that completed between two flags but failed their FCS, since this
+    /// receiver was constructed. The count only grows: <see cref="Reset"/> restarts the
+    /// decoder, it does not erase what the receiver has already heard.
+    /// </summary>
+    public long FramesRejectedByFcs => _deframer.FcsRejections;
 
     /// <summary>
     /// Processes a block of PCM samples, returning any AX.25 frames decoded
@@ -253,6 +268,7 @@ public sealed class AfskDemodulator
         byte[]? frame = _deframer.Feed(dataBit);
         if (frame is not null)
         {
+            Interlocked.Increment(ref _framesDecoded);
             frames.Add(frame);
         }
 

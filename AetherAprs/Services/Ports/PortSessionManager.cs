@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Transports.Kiss;
 
@@ -97,6 +98,17 @@ internal sealed class PortSessionManager : IPortSessionManager
         lock (_stateLock)
         {
             return _slots.TryGetValue(portId, out SessionSlot? slot) ? slot.LastConnectionProgress : null;
+        }
+    }
+
+    /// <inheritdoc />
+    public ModemStatistics? GetStatistics(Guid portId)
+    {
+        lock (_stateLock)
+        {
+            // Read through to the modem instead of copying: a copy would be a second
+            // source of truth for a counter only the receiver can measure.
+            return _slots.TryGetValue(portId, out SessionSlot? slot) ? slot.Session?.Modem.Statistics : null;
         }
     }
 

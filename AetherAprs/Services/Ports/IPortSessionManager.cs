@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Transports.Kiss;
 
@@ -131,6 +132,13 @@ public interface IPortSessionManager : IAsyncDisposable
     /// can still name the stage a failed connect stopped at.
     /// </summary>
     KissConnectionProgress? GetConnectionProgress(Guid portId);
+
+    /// <summary>
+    /// The statistics snapshot of the port's running modem, or
+    /// <see langword="null"/> when the port has no session or its modem decodes no
+    /// audio and therefore has no receiver to report on.
+    /// </summary>
+    ModemStatistics? GetStatistics(Guid portId);
 
     /// <summary>
     /// Starts a session for the port, or reports why it could not be started.
