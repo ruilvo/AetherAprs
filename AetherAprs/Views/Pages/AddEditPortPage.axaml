@@ -14,6 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
              xmlns:configuration="using:AetherAprs.Configuration"
              xmlns:sys="using:System"
              xmlns:bt="using:AetherAprs.Services.Bluetooth"
+             xmlns:kiss="using:AetherAprs.Transports.Kiss"
               xmlns:controls="clr-namespace:Material.Styles.Controls;assembly=Material.Styles"
               xmlns:avalonia="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
               xmlns:wpf="clr-namespace:Material.Styles.Assists;assembly=Material.Styles"
@@ -24,7 +25,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
   <UserControl.Resources>
     <converters:EnumDisplayConverter x:Key="EnumDisplayConverter" />
-    <converters:TypeNameToIsVisibleConverter x:Key="TypeNameToIsVisibleConverter" />
     <converters:RssiFormatConverter x:Key="RssiFormatConverter" />
   </UserControl.Resources>
 
@@ -139,11 +139,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
                      Text="{loc:Loc KissSettings}"
                      Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
 
-          <ComboBox ItemsSource="{Binding AvailableKissTransportTypes}"
-                    SelectedItem="{Binding SelectedKissTransportType}"
+          <ComboBox ItemsSource="{Binding AvailableKissTransportKinds}"
+                    SelectedItem="{Binding SelectedKissTransportKind}"
                     wpf:ComboBoxAssist.Label="{loc:Loc Transport}">
             <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="sys:Type">
+              <DataTemplate x:DataType="kiss:KissTransportKind">
                 <TextBlock Text="{Binding Converter={StaticResource EnumDisplayConverter}}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
@@ -169,7 +169,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
           <!-- TCP -->
           <StackPanel Spacing="12"
-                      IsVisible="{Binding SelectedKissTransportType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=TcpKissTransportSettings}">
+                      IsVisible="{Binding IsTcpSectionVisible}">
             <TextBox Text="{Binding TcpHost}"
                      PlaceholderText="{loc:Loc HostPlaceholder}"
                      wpf:TextFieldAssist.Label="{loc:Loc Host}"
@@ -182,7 +182,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
           <!-- Bluetooth LE -->
           <StackPanel Spacing="12"
-                      IsVisible="{Binding SelectedKissTransportType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=BluetoothLeKissTransportSettings}">
+                      IsVisible="{Binding IsBluetoothLeSectionVisible}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button MinHeight="48"
                       Padding="16,0"
@@ -229,7 +229,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
           <!-- Bluetooth Classic SPP -->
           <StackPanel Spacing="12"
-                      IsVisible="{Binding SelectedKissTransportType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=BluetoothClassicKissTransportSettings}">
+                      IsVisible="{Binding IsBluetoothClassicSectionVisible}">
             <Button MinHeight="48"
                     Padding="16,0"
                     HorizontalAlignment="Left"

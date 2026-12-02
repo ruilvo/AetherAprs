@@ -8,7 +8,9 @@ using System.Globalization;
 using AetherAprs.Configuration;
 using AetherAprs.Localization;
 using AetherAprs.Models;
+using AetherAprs.Transports.Kiss;
 
+using Avalonia.Data;
 using Avalonia.Data.Converters;
 
 namespace AetherAprs.Converters.UI;
@@ -22,14 +24,14 @@ public class EnumDisplayConverter : IValueConverter
             return Strings.Get("Default");
         }
 
-        if (value is Type type)
-        {
-            return PortTypeDisplayName.ForTransportType(type);
-        }
-
         if (value is PortType portType)
         {
             return PortTypeDisplayName.ForType(portType);
+        }
+
+        if (value is KissTransportKind transportKind)
+        {
+            return KissConnectionStatusText.TransportDisplayName(transportKind);
         }
 
         if (value is DynamicBeaconMode mode)
@@ -56,22 +58,11 @@ public class EnumDisplayConverter : IValueConverter
         return value;
     }
 
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is string str)
-        {
-            // The reverse lookup mirrors PortTypeDisplayName: the same six types, so a
-            // round trip through the converter cannot invent a type the forward map
-            // does not name.
-            return str switch
-            {
-                _ when str == PortTypeDisplayName.ForTransportType(typeof(TcpKissTransportSettings)) || str == "TCP" => typeof(TcpKissTransportSettings),
-                _ when str == PortTypeDisplayName.ForTransportType(typeof(BluetoothClassicKissTransportSettings)) || str == "Bluetooth Classic (SPP)" => typeof(BluetoothClassicKissTransportSettings),
-                _ when str == PortTypeDisplayName.ForTransportType(typeof(BluetoothLeKissTransportSettings)) || str == "Bluetooth LE" => typeof(BluetoothLeKissTransportSettings),
-                _ => null
-            };
-        }
-
-        return null;
-    }
+    /// <summary>
+    /// The converter names a value for display only. A binding that writes back keeps
+    /// the value it already holds, so localized text is never parsed back into an
+    /// identity.
+    /// </summary>
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        BindingOperations.DoNothing;
 }

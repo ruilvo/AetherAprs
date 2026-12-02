@@ -8,6 +8,7 @@ using System.Globalization;
 using AetherAprs.Configuration;
 using AetherAprs.Converters.UI;
 using AetherAprs.Localization;
+using AetherAprs.Transports.Kiss;
 
 using Avalonia.Data;
 using Avalonia.Data.Converters;
@@ -61,34 +62,12 @@ public sealed class DisplayConverterTests
     }
 
     [Fact]
-    public void TypeNameToIsVisibleConverter_MatchesTypeName()
-    {
-        TypeNameToIsVisibleConverter converter = new();
-
-        object? result = converter.Convert(typeof(TestType), typeof(bool), "TestType", Culture);
-
-        Assert.Equal(true, result);
-    }
-
-    [Fact]
-    public void TypeNameToIsVisibleConverter_DoesNotMatchDifferentTypeName()
-    {
-        TypeNameToIsVisibleConverter converter = new();
-
-        object? result = converter.Convert(typeof(TestType), typeof(bool), "OtherType", Culture);
-
-        Assert.Equal(false, result);
-    }
-
-    [Fact]
-    public void EnumDisplayConverter_ForwardsPortTypeAndTransportType()
+    public void EnumDisplayConverter_ForwardsPortTypeAndTransportKind()
     {
         EnumDisplayConverter converter = new();
 
         Assert.Equal(Strings.Get("PortTypeAfsk"), converter.Convert(PortType.Afsk, typeof(string), null, Culture));
-        Assert.Equal(Strings.Get("TransportTcp"), converter.Convert(typeof(TcpKissTransportSettings), typeof(string), null, Culture));
-        Assert.Equal(typeof(TcpKissTransportSettings), converter.ConvertBack(Strings.Get("TransportTcp"), typeof(Type), null, Culture));
-        Assert.Equal(typeof(TcpKissTransportSettings), converter.ConvertBack("TCP", typeof(Type), null, Culture));
+        Assert.Equal(Strings.Get("TransportTcp"), converter.Convert(KissTransportKind.Tcp, typeof(string), null, Culture));
     }
 
     [Theory]
@@ -106,7 +85,7 @@ public sealed class DisplayConverterTests
     [InlineData(typeof(PacketDisplayTimeRangeConverter))]
     [InlineData(typeof(ThemeModeConverter))]
     [InlineData(typeof(TileSourceTypeConverter))]
-    [InlineData(typeof(TypeNameToIsVisibleConverter))]
+    [InlineData(typeof(EnumDisplayConverter))]
     public void DisplayConverters_ConvertBack_DoNothing(Type converterType)
     {
         IValueConverter converter = (IValueConverter)Activator.CreateInstance(converterType)!;
@@ -114,9 +93,5 @@ public sealed class DisplayConverterTests
         object? result = converter.ConvertBack("display text", typeof(object), null, Culture);
 
         Assert.Same(BindingOperations.DoNothing, result);
-    }
-
-    private sealed class TestType
-    {
     }
 }

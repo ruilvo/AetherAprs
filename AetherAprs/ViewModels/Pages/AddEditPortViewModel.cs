@@ -42,10 +42,10 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     private bool _isNameManuallyEdited;
     private int _portNumber;
     private Guid? _editingPortId;
-    private Type? _fallbackTransportType;
-    private readonly ObservableCollection<Type> _availableKissTransportTypes = [];
+    private KissTransportKind? _fallbackTransportKind;
+    private readonly ObservableCollection<KissTransportKind> _availableKissTransportKinds = [];
     private IKissTransportSettings? _storedTransport;
-    private Type? _storedTransportType;
+    private KissTransportKind? _storedTransportKind;
 
     [ObservableProperty]
     public partial bool IsSaving { get; set; }
@@ -74,7 +74,10 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     public AprsIsFilterBuilderViewModel FilterBuilder { get; }
 
     [ObservableProperty]
-    public partial Type SelectedKissTransportType { get; set; } = typeof(TcpKissTransportSettings);
+    [NotifyPropertyChangedFor(nameof(IsTcpSectionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBluetoothLeSectionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBluetoothClassicSectionVisible))]
+    public partial KissTransportKind SelectedKissTransportKind { get; set; } = KissTransportKind.Tcp;
 
     [ObservableProperty]
     public partial string TcpHost { get; set; } = TcpKissTransportSettings.DefaultHost;
@@ -188,6 +191,15 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// <summary>Whether the AFSK form section applies to the selected type.</summary>
     public bool IsAfskSectionVisible => SelectedPortSettingsType is PortType.Afsk;
 
+    /// <summary>Whether the TCP form section applies to the selected transport.</summary>
+    public bool IsTcpSectionVisible => SelectedKissTransportKind is KissTransportKind.Tcp;
+
+    /// <summary>Whether the Bluetooth LE form section applies to the selected transport.</summary>
+    public bool IsBluetoothLeSectionVisible => SelectedKissTransportKind is KissTransportKind.BluetoothLe;
+
+    /// <summary>Whether the Bluetooth Classic form section applies to the selected transport.</summary>
+    public bool IsBluetoothClassicSectionVisible => SelectedKissTransportKind is KissTransportKind.BluetoothClassicSpp;
+
     /// <summary>
     /// Transmitter keying modes the operator can choose. A platform without a
     /// physical PTT control only offers <see cref="PttMode.Vox"/>, because promising
@@ -213,7 +225,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// port that names a transport this platform cannot open keeps that entry so the
     /// configuration is shown as it was saved instead of being rewritten.
     /// </summary>
-    public IReadOnlyList<Type> AvailableKissTransportTypes => _availableKissTransportTypes;
+    public IReadOnlyList<KissTransportKind> AvailableKissTransportKinds => _availableKissTransportKinds;
 
     /// <summary>
     /// Whether the platform's connector set is known. A host that registers no
@@ -221,7 +233,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// not support Bluetooth" from "nothing is wired up here", so it must not label
     /// every transport unavailable.
     /// </summary>
-    private bool CanDetectUnavailableTransports => _fallbackTransportType is null;
+    private bool CanDetectUnavailableTransports => _fallbackTransportKind is null;
 
     public AddEditPortViewModel(
         INavigationService navigationService,
@@ -260,22 +272,22 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         IReadOnlyCollection<Type> supported = _kissStreamFactory.SupportedTransports;
         foreach (Type transportType in supported)
         {
-            _availableKissTransportTypes.Add(transportType);
+            _availableKissTransportKinds.Add(KissTransportKindResolver.FromSettingsType(transportType));
         }
 
-        if (_availableKissTransportTypes.Count == 0)
+        if (_availableKissTransportKinds.Count == 0)
         {
             // No connector is registered (the desktop test host), so the editor still
             // has to offer one valid route rather than an empty list. The fallback is
             // the only transport in the list, and it is presented as usable because
             // nothing else can be chosen.
-            _fallbackTransportType = typeof(TcpKissTransportSettings);
-            _availableKissTransportTypes.Add(typeof(TcpKissTransportSettings));
+            _fallbackTransportKind = KissTransportKind.Tcp;
+            _availableKissTransportKinds.Add(KissTransportKind.Tcp);
         }
 
-        SelectedKissTransportType = _availableKissTransportTypes.Contains(typeof(TcpKissTransportSettings))
-            ? typeof(TcpKissTransportSettings)
-            : _availableKissTransportTypes[0];
+        SelectedKissTransportKind = _availableKissTransportKinds.Contains(KissTransportKind.Tcp)
+            ? KissTransportKind.Tcp
+            : _availableKissTransportKinds[0];
 
         Name = string.Empty;
         Passcode = AprsIsSettings.DefaultPasscode;
@@ -551,9 +563,9 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         }
     }
 
-    partial void OnSelectedKissTransportTypeChanged(Type value)
+    partial void OnSelectedKissTransportKindChanged(KissTransportKind value)
     {
-        if (value != typeof(BluetoothLeKissTransportSettings))
+        if (value is not KissTransportKind.BluetoothLe)
         {
             StopBleScan();
         }
@@ -568,12 +580,21 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void UpdateUnavailableTransportText()
     {
-        UnavailableTransportText = SelectedKissTransportType is not { } transportType
-            || !CanDetectUnavailableTransports
-            || transportType == _fallbackTransportType
-            || _kissStreamFactory.IsTransportSupported(transportType)
+        if (!CanDetectUnavailableTransports
+            || SelectedKissTransportKind == _fallbackTransportKind
+            || SelectedKissTransportKind is KissTransportKind.Unknown)
+        {
+            // A port with no transport configured has no route to declare
+            // unavailable, and the fallback is the only route on a host with no
+            // connectors, so it is presented as usable.
+            UnavailableTransportText = string.Empty;
+            return;
+        }
+
+        UnavailableTransportText =
+            _kissStreamFactory.IsTransportSupported(KissTransportKindResolver.SettingsType(SelectedKissTransportKind))
                 ? string.Empty
-                : KissConnectionStatusText.DescribeUnavailableTransport(transportType);
+                : KissConnectionStatusText.DescribeUnavailableTransport(SelectedKissTransportKind);
     }
 
     partial void OnSelectedPortSettingsTypeChanged(PortType value)
@@ -616,21 +637,21 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 
         if (config.TypeSettings is KissSettings kiss)
         {
-            Type? transportType = kiss.Transport?.GetType();
-            if (transportType is not null && AvailableKissTransportTypes.Contains(transportType))
+            KissTransportKind transportKind = KissTransportKindResolver.FromSettings(kiss.Transport);
+            if (transportKind is not KissTransportKind.Unknown && AvailableKissTransportKinds.Contains(transportKind))
             {
-                SelectedKissTransportType = transportType;
+                SelectedKissTransportKind = transportKind;
             }
-            else if (transportType is not null && CanDetectUnavailableTransports)
+            else if (transportKind is not KissTransportKind.Unknown && CanDetectUnavailableTransports)
             {
                 // The stored transport has no connector on this platform. Keep it in
                 // the list so the saved configuration is shown as it is and stays
                 // visibly unavailable, instead of being silently replaced by whichever
                 // transport happened to be selected.
-                _storedTransportType = transportType;
+                _storedTransportKind = transportKind;
                 _storedTransport = kiss.Transport;
-                _availableKissTransportTypes.Add(transportType);
-                SelectedKissTransportType = transportType;
+                _availableKissTransportKinds.Add(transportKind);
+                SelectedKissTransportKind = transportKind;
             }
 
             switch (kiss.Transport)
@@ -814,7 +835,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     {
         error = string.Empty;
 
-        if (SelectedKissTransportType == typeof(TcpKissTransportSettings))
+        if (SelectedKissTransportKind is KissTransportKind.Tcp)
         {
             if (string.IsNullOrWhiteSpace(TcpHost))
             {
@@ -838,8 +859,8 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         }
 
         bool needsBluetoothDevice =
-            (SelectedKissTransportType == typeof(BluetoothLeKissTransportSettings) && SelectedBleDevice is null) ||
-            (SelectedKissTransportType == typeof(BluetoothClassicKissTransportSettings) && SelectedSppDevice is null);
+            (SelectedKissTransportKind is KissTransportKind.BluetoothLe && SelectedBleDevice is null) ||
+            (SelectedKissTransportKind is KissTransportKind.BluetoothClassicSpp && SelectedSppDevice is null);
 
         if (needsBluetoothDevice)
         {
@@ -909,7 +930,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 
     private IKissTransportSettings BuildKissTransportSettings()
     {
-        if (_storedTransport is not null && SelectedKissTransportType == _storedTransportType)
+        if (_storedTransport is not null && SelectedKissTransportKind == _storedTransportKind)
         {
             // The transport has no connector on this platform, so the editor cannot
             // build it from the form fields. Saving the rest of the port keeps the
@@ -918,49 +939,51 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             return _storedTransport;
         }
 
-        if (SelectedKissTransportType == typeof(TcpKissTransportSettings))
+        KissTransportKind kind = SelectedKissTransportKind;
+        return kind switch
         {
-            return new TcpKissTransportSettings
+            KissTransportKind.Tcp => new TcpKissTransportSettings
             {
                 Host = string.IsNullOrWhiteSpace(TcpHost) ? TcpKissTransportSettings.DefaultHost : TcpHost,
                 Port = TcpPort
-            };
-        }
-
-        if (SelectedKissTransportType == typeof(BluetoothLeKissTransportSettings))
-        {
-            Guid serviceUuid = BluetoothLeKissTransportSettings.DefaultServiceUuid;
-            Guid rxCharacteristicUuid = BluetoothLeKissTransportSettings.DefaultRxCharacteristicUuid;
-            Guid txCharacteristicUuid = BluetoothLeKissTransportSettings.DefaultTxCharacteristicUuid;
-
-            if (SelectedBleDevice?.ServiceUuids.Contains(
-                    BluetoothLeKissTransportSettings.LoRaAprsTrackerServiceUuid) == true)
-            {
-                serviceUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerServiceUuid;
-                rxCharacteristicUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerRxCharacteristicUuid;
-                txCharacteristicUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerTxCharacteristicUuid;
-            }
-
-            return new BluetoothLeKissTransportSettings
-            {
-                DeviceAddress = SelectedBleDevice?.Address ?? string.Empty,
-                DeviceName = SelectedBleDevice?.Name,
-                ServiceUuid = serviceUuid,
-                RxCharacteristicUuid = rxCharacteristicUuid,
-                TxCharacteristicUuid = txCharacteristicUuid
-            };
-        }
-
-        if (SelectedKissTransportType == typeof(BluetoothClassicKissTransportSettings))
-        {
-            return new BluetoothClassicKissTransportSettings
+            },
+            KissTransportKind.BluetoothLe => BuildBluetoothLeTransportSettings(),
+            KissTransportKind.BluetoothClassicSpp => new BluetoothClassicKissTransportSettings
             {
                 DeviceAddress = SelectedSppDevice?.Address ?? string.Empty,
                 DeviceName = SelectedSppDevice?.Name
-            };
+            },
+            KissTransportKind.Unknown => throw new InvalidOperationException(
+                "A KISS port cannot be saved without a transport kind."),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(kind),
+                kind,
+                "Unsupported KISS transport kind.")
+        };
+    }
+
+    private BluetoothLeKissTransportSettings BuildBluetoothLeTransportSettings()
+    {
+        Guid serviceUuid = BluetoothLeKissTransportSettings.DefaultServiceUuid;
+        Guid rxCharacteristicUuid = BluetoothLeKissTransportSettings.DefaultRxCharacteristicUuid;
+        Guid txCharacteristicUuid = BluetoothLeKissTransportSettings.DefaultTxCharacteristicUuid;
+
+        if (SelectedBleDevice?.ServiceUuids.Contains(
+                BluetoothLeKissTransportSettings.LoRaAprsTrackerServiceUuid) == true)
+        {
+            serviceUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerServiceUuid;
+            rxCharacteristicUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerRxCharacteristicUuid;
+            txCharacteristicUuid = BluetoothLeKissTransportSettings.LoRaAprsTrackerTxCharacteristicUuid;
         }
 
-        throw new InvalidOperationException($"Unsupported KISS transport type '{SelectedKissTransportType.Name}'.");
+        return new BluetoothLeKissTransportSettings
+        {
+            DeviceAddress = SelectedBleDevice?.Address ?? string.Empty,
+            DeviceName = SelectedBleDevice?.Name,
+            ServiceUuid = serviceUuid,
+            RxCharacteristicUuid = rxCharacteristicUuid,
+            TxCharacteristicUuid = txCharacteristicUuid
+        };
     }
 
     /// <inheritdoc />

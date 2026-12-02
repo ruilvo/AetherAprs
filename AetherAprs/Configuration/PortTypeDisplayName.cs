@@ -9,15 +9,14 @@ using AetherAprs.Localization;
 namespace AetherAprs.Configuration;
 
 /// <summary>
-/// The one place a port or transport settings type is turned into the name an
-/// operator reads.
+/// The one place a port settings type is turned into the name an operator reads.
 /// </summary>
 /// <remarks>
-/// Four surfaces name a type — the port card, the port type picker, the transport
-/// picker and the "transport unavailable" warning. Each used to carry its own switch,
-/// so a new transport could ship named on one surface and fall through to a raw type
-/// name on another. Keeping the mapping here means a type is either named everywhere
-/// or missing everywhere, which a test can see.
+/// The port card and the port type picker both name a port type. Each used to carry
+/// its own switch, so a new type could ship named on one surface and fall through to a
+/// raw enum name on another. Keeping the mapping here means a type is either named
+/// everywhere or missing everywhere, which a test can see. A KISS transport family is
+/// a different closed set and is named by the transport status text, not here.
 /// </remarks>
 public static class PortTypeDisplayName
 {
@@ -66,37 +65,4 @@ public static class PortTypeDisplayName
         PortType.Kiss => "DefaultKissPortName",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
     };
-
-    /// <summary>
-    /// Names a KISS transport settings type.
-    /// </summary>
-    /// <param name="settingsType">A transport settings type.</param>
-    /// <returns>A localized name.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="settingsType"/> is not a known KISS transport settings type.
-    /// </exception>
-    public static string ForTransportType(Type settingsType)
-    {
-        ArgumentNullException.ThrowIfNull(settingsType);
-
-        if (settingsType == typeof(TcpKissTransportSettings))
-        {
-            return Strings.Get("TransportTcp");
-        }
-
-        if (settingsType == typeof(BluetoothClassicKissTransportSettings))
-        {
-            return Strings.Get("TransportBluetoothClassicSpp");
-        }
-
-        if (settingsType == typeof(BluetoothLeKissTransportSettings))
-        {
-            return Strings.Get("TransportBluetoothLe");
-        }
-
-        throw new ArgumentOutOfRangeException(
-            nameof(settingsType),
-            settingsType,
-            "Unknown KISS transport settings type.");
-    }
 }

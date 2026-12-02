@@ -294,7 +294,7 @@ public readonly record struct KissConnectionContext(IKissConnectionObserver? Obs
 }
 
 /// <summary>
-/// Maps a settings type onto the transport family it belongs to.
+/// Maps a settings type onto the transport family it belongs to, and back.
 /// </summary>
 public static class KissTransportKindResolver
 {
@@ -315,6 +315,51 @@ public static class KissTransportKindResolver
             nameof(settings),
             settings,
             "Unsupported KISS transport settings type.")
+    };
+
+    /// <summary>
+    /// Returns the transport family of a settings type, for registries that key on
+    /// the type rather than on an instance.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="settingsType"/> is not a known KISS transport settings type.
+    /// </exception>
+    public static KissTransportKind FromSettingsType(Type settingsType)
+    {
+        ArgumentNullException.ThrowIfNull(settingsType);
+
+        return settingsType == typeof(TcpKissTransportSettings)
+            ? KissTransportKind.Tcp
+            : settingsType == typeof(BluetoothClassicKissTransportSettings)
+                ? KissTransportKind.BluetoothClassicSpp
+                : settingsType == typeof(BluetoothLeKissTransportSettings)
+                    ? KissTransportKind.BluetoothLe
+                    : throw new ArgumentOutOfRangeException(
+                        nameof(settingsType),
+                        settingsType,
+                        "Unsupported KISS transport settings type.");
+    }
+
+    /// <summary>
+    /// The settings type a transport family is configured with.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="kind"/> is <see cref="KissTransportKind.Unknown"/> or not a
+    /// member of <see cref="KissTransportKind"/>.
+    /// </exception>
+    public static Type SettingsType(KissTransportKind kind) => kind switch
+    {
+        KissTransportKind.Tcp => typeof(TcpKissTransportSettings),
+        KissTransportKind.BluetoothClassicSpp => typeof(BluetoothClassicKissTransportSettings),
+        KissTransportKind.BluetoothLe => typeof(BluetoothLeKissTransportSettings),
+        KissTransportKind.Unknown => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "A transport with no family has no settings type."),
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "Unsupported KISS transport kind.")
     };
 }
 

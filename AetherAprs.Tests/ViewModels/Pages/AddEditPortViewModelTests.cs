@@ -64,7 +64,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     {
         AddEditPortViewModel viewModel = CreateViewModel();
         viewModel.SelectedPortSettingsType = PortType.Kiss;
-        viewModel.SelectedKissTransportType = typeof(BluetoothLeKissTransportSettings);
+        viewModel.SelectedKissTransportKind = KissTransportKind.BluetoothLe;
 
         BluetoothLeAdvertisement device = new(
             "AA:BB:CC:DD:EE:FF",
@@ -145,7 +145,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         Assert.Equal("KISS Port", viewModel.Name);
         Assert.Equal(PortType.Kiss, viewModel.SelectedPortSettingsType);
-        Assert.Equal(typeof(TcpKissTransportSettings), viewModel.SelectedKissTransportType);
+        Assert.Equal(KissTransportKind.Tcp, viewModel.SelectedKissTransportKind);
         Assert.Equal("192.168.1.100", viewModel.TcpHost);
         Assert.Equal(8001, viewModel.TcpPort);
     }
@@ -389,7 +389,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     {
         PortEditingHarness harness = CreateHarness();
         harness.ViewModel.SelectedPortSettingsType = PortType.Kiss;
-        harness.ViewModel.SelectedKissTransportType = typeof(BluetoothLeKissTransportSettings);
+        harness.ViewModel.SelectedKissTransportKind = KissTransportKind.BluetoothLe;
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
 
@@ -440,8 +440,8 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         harness.ViewModel.PopulateFrom(StoredBluetoothLePort());
 
-        Assert.Equal(typeof(BluetoothLeKissTransportSettings), harness.ViewModel.SelectedKissTransportType);
-        Assert.Contains(typeof(BluetoothLeKissTransportSettings), harness.ViewModel.AvailableKissTransportTypes);
+        Assert.Equal(KissTransportKind.BluetoothLe, harness.ViewModel.SelectedKissTransportKind);
+        Assert.Contains(KissTransportKind.BluetoothLe, harness.ViewModel.AvailableKissTransportKinds);
         Assert.Equal(
             Strings.Format("KissTransportUnavailable", Strings.Get("TransportBluetoothLe")),
             harness.ViewModel.UnavailableTransportText);
@@ -453,7 +453,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         PortEditingHarness harness = CreateHarness(CreateFactory(typeof(TcpKissTransportSettings)));
 
         harness.ViewModel.PopulateFrom(StoredBluetoothLePort());
-        harness.ViewModel.SelectedKissTransportType = typeof(TcpKissTransportSettings);
+        harness.ViewModel.SelectedKissTransportKind = KissTransportKind.Tcp;
 
         Assert.Equal(string.Empty, harness.ViewModel.UnavailableTransportText);
     }
@@ -472,8 +472,8 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
                 new UnsupportedBluetoothLeKissStreamConnector()
             ]));
 
-        Assert.Equal(typeof(TcpKissTransportSettings), harness.ViewModel.SelectedKissTransportType);
-        Assert.Equal([typeof(TcpKissTransportSettings)], harness.ViewModel.AvailableKissTransportTypes);
+        Assert.Equal(KissTransportKind.Tcp, harness.ViewModel.SelectedKissTransportKind);
+        Assert.Equal([KissTransportKind.Tcp], harness.ViewModel.AvailableKissTransportKinds);
         Assert.Equal(string.Empty, harness.ViewModel.UnavailableTransportText);
     }
 

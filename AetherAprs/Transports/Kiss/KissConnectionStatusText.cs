@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 
-using AetherAprs.Configuration;
 using AetherAprs.Localization;
 
 namespace AetherAprs.Transports.Kiss;
@@ -127,22 +126,26 @@ public static class KissConnectionStatusText
     /// Builds the warning shown when the configured transport has no connector on
     /// this platform, so an unavailable route is stated instead of silently replaced.
     /// </summary>
-    /// <param name="settingsType">Configured transport settings type.</param>
-    public static string DescribeUnavailableTransport(Type settingsType)
-    {
-        ArgumentNullException.ThrowIfNull(settingsType);
-
-        return Strings.Format("KissTransportUnavailable", TransportDisplayName(settingsType));
-    }
+    /// <param name="kind">Configured transport family.</param>
+    public static string DescribeUnavailableTransport(KissTransportKind kind) =>
+        Strings.Format("KissTransportUnavailable", TransportDisplayName(kind));
 
     /// <summary>
-    /// Localized name of a KISS transport settings type.
+    /// Localized name of a KISS transport family.
     /// </summary>
-    /// <param name="settingsType">Transport settings type.</param>
-    public static string TransportDisplayName(Type settingsType)
+    /// <param name="kind">Transport family.</param>
+    public static string TransportDisplayName(KissTransportKind kind) => kind switch
     {
-        ArgumentNullException.ThrowIfNull(settingsType);
-
-        return PortTypeDisplayName.ForTransportType(settingsType);
-    }
+        KissTransportKind.Tcp => Strings.Get("TransportTcp"),
+        KissTransportKind.BluetoothClassicSpp => Strings.Get("TransportBluetoothClassicSpp"),
+        KissTransportKind.BluetoothLe => Strings.Get("TransportBluetoothLe"),
+        KissTransportKind.Unknown => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "A transport with no family has no display name."),
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "Unsupported KISS transport kind.")
+    };
 }
