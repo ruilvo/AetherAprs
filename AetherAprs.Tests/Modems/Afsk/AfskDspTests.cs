@@ -18,23 +18,31 @@ namespace AetherAprs.Tests.Modems.Afsk;
 
 public class AfskDspTests
 {
-    // 48000 Hz gives an integer 40 samples per bit (48000 / 1200), so the
-    // modulator and demodulator bit grids align exactly.
+    // The capture contract's rates. The symbol clock is recovered by the loop, so a
+    // fractional bit period (44100 / 1200 = 36.75 samples) is a supported case rather
+    // than a precondition.
     private const int AudioSampleRateHz = 48000;
 
     private static readonly SampleRate AudioRate = SampleRate.FromDevice(AudioSampleRateHz);
     private static readonly ModemProfile Bell202 = ModemProfiles.For(ModemMode.Bell202_1200);
-    private static readonly AfskModulator Modulator = new(Bell202);
+
+    private static float[] Modulate(ReadOnlySpan<byte> bits, ModemProfile profile, SampleRate sampleRate) =>
+        new AfskModulator(profile).Modulate(bits, sampleRate);
+
+    private static List<byte[]> Demodulate(float[] samples, ModemProfile profile, SampleRate sampleRate)
+    {
+        AfskDemodulator demodulator = new(sampleRate, profile);
+        return [.. demodulator.Process(samples), .. demodulator.Flush()];
+    }
 
     [Fact]
     public void Modulate_ThenDemodulate_RecoversFrame()
     {
         byte[] data = Encoding.ASCII.GetBytes("APRS TEST 123");
         byte[] bits = HdlcFramer.Encode(data);
-        float[] samples = Modulator.Modulate(bits, AudioRate);
+        float[] samples = Modulate(bits, Bell202, AudioRate);
 
-        AfskDemodulator demodulator = new(AudioRate, Bell202);
-        List<byte[]> frames = [.. demodulator.Process(samples), .. demodulator.Flush()];
+        List<byte[]> frames = Demodulate(samples, Bell202, AudioRate);
 
         Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
     }
@@ -50,10 +58,9 @@ public class AfskDspTests
         SampleRate sampleRate = SampleRate.FromDevice(sampleRateHz);
         byte[] data = Encoding.ASCII.GetBytes("APRS TEST 123");
         byte[] bits = HdlcFramer.Encode(data);
-        float[] samples = Modulator.Modulate(bits, sampleRate);
+        float[] samples = Modulate(bits, Bell202, sampleRate);
 
-        AfskDemodulator demodulator = new(sampleRate, Bell202);
-        List<byte[]> frames = [.. demodulator.Process(samples), .. demodulator.Flush()];
+        List<byte[]> frames = Demodulate(samples, Bell202, sampleRate);
 
         Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
     }
@@ -63,24 +70,48 @@ public class AfskDspTests
     {
         byte[] data = [0xFF, 0x00, 0x7E, 0x55, 0xAA];
         byte[] bits = HdlcFramer.Encode(data);
-        float[] samples = Modulator.Modulate(bits, AudioRate);
+        float[] samples = Modulate(bits, Bell202, AudioRate);
 
-        AfskDemodulator demodulator = new(AudioRate, Bell202);
-        List<byte[]> frames = [.. demodulator.Process(samples), .. demodulator.Flush()];
+        List<byte[]> frames = Demodulate(samples, Bell202, AudioRate);
+
+        Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
+    }
+
+    [Fact]
+    public void Modulate_ThenDemodulate_UsesTheProfilesTonePair()
+    {
+        // A mode is data: the same bit stream over a tone pair the DSP has never seen
+        // must round-trip without a 1200 or 2200 Hz literal anywhere in the path.
+        ModemProfile shifted = new(
+            ModemMode.Bell202_1200,
+            BaudRate.From(1200),
+            Hertz.From(1500.0),
+            Hertz.From(2500.0),
+            Hertz.Zero,
+            false,
+            DetectorKind.Correlator,
+            SampleRate.FromDevice(8000));
+
+        byte[] data = Encoding.ASCII.GetBytes("PROFILE");
+        byte[] bits = HdlcFramer.Encode(data);
+        float[] samples = Modulate(bits, shifted, AudioRate);
+
+        List<byte[]> frames = Demodulate(samples, shifted, AudioRate);
 
         Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
     }
 
     [Fact]
     public void Modulate_EmptyBitStream_ReturnsEmptySamples() =>
-        Assert.Empty(Modulator.Modulate([], AudioRate));
+        Assert.Empty(Modulate([], Bell202, AudioRate));
 
     [Fact]
     public void Modulate_InvalidAmplitude_Throws()
     {
         byte[] bits = HdlcFramer.Encode([0x01]);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Modulator.Modulate(bits, AudioRate, 0.0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Modulator.Modulate(bits, AudioRate, 1.5));
+        AfskModulator modulator = new(Bell202);
+        Assert.Throws<ArgumentOutOfRangeException>(() => modulator.Modulate(bits, AudioRate, 0.0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => modulator.Modulate(bits, AudioRate, 1.5));
     }
 
     [Fact]
@@ -100,7 +131,7 @@ public class AfskDspTests
         float[] expected = new float[expectedBytes.Length / sizeof(float)];
         Buffer.BlockCopy(expectedBytes, 0, expected, 0, expectedBytes.Length);
 
-        float[] actual = Modulator.Modulate(bits, AudioRate);
+        float[] actual = Modulate(bits, Bell202, AudioRate);
 
         Assert.Equal(expected, actual);
     }
@@ -110,7 +141,7 @@ public class AfskDspTests
     {
         byte[] data = Encoding.ASCII.GetBytes("HELLO");
         byte[] bits = HdlcFramer.Encode(data);
-        float[] samples = Modulator.Modulate(bits, AudioRate);
+        float[] samples = Modulate(bits, Bell202, AudioRate);
 
         AfskDemodulator demodulator = new(AudioRate, Bell202);
         demodulator.Process(samples);

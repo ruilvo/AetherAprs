@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Services.Platform;
 
@@ -25,6 +26,13 @@ public sealed class AfskModemTests
 {
     private static readonly Callsign Source = new("N0CALL");
     private static readonly Callsign Dest = new("APZ001");
+
+    /// <summary>
+    /// The profile this file runs every case under. The port settings do not carry a
+    /// mode yet, so the modem resolves Bell 202; naming it here keeps each case
+    /// explicit about the DSP it exercises when M4 and M5 add rows.
+    /// </summary>
+    private static readonly ModemProfile Bell202 = ModemProfiles.For(ModemMode.Bell202_1200);
 
     private static PositionPacket CreatePositionPacket() => new()
     {
@@ -59,15 +67,33 @@ public sealed class AfskModemTests
 
     private static AfskModem CreateModem(
         AfskSettings settings,
+        ModemProfile? profile = null,
         IAudioStreamService? audioStream = null,
         IAudioPlaybackService? playback = null,
         IPttService? ptt = null,
-        TxTiming? txTiming = null) => new(
+        TxTiming? txTiming = null)
+    {
+        AfskModem modem = new(
             audioStream ?? CreateAudioStream(),
             playback ?? CreatePlayback(),
             ptt ?? Substitute.For<IPttService>(),
             settings,
             txTiming: txTiming ?? new TxTiming(new FixedRandom(0)));
+
+        // Each case names the profile it runs under; the settings must resolve to it.
+        Assert.Equal((profile ?? Bell202).Mode, Assert.Single(modem.Capabilities.SupportedModes));
+
+        return modem;
+    }
+
+    [Fact]
+    public void Capabilities_ReportTheProfileTheSettingsResolveTo()
+    {
+        AfskModem modem = CreateModem(new AfskSettings());
+
+        Assert.Equal(Bell202.Mode, Assert.Single(modem.Capabilities.SupportedModes));
+        Assert.Equal(Bell202.MinimumSampleRate, modem.Capabilities.MinimumSampleRate);
+    }
 
     [Fact]
     public async Task DisposeAsync_DoesNotDisposeTheSharedAudioStream()
