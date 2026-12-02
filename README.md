@@ -46,6 +46,12 @@ full station:
   sequence with per-step failure reporting, pre-migration database backups, atomic
   settings writes, and an architecture rule suite that fails the build when a boundary
   is crossed.
+- **A receiver that is measured, not assumed.** The AFSK demodulator recovers the symbol
+  clock and the carrier offset by itself, and the numbers are asserted as tests rather
+  than described: on a synthetic channel with 3 kHz of noise, ±40 Hz of carrier offset
+  and ±0.5 % of sample-clock error it decodes at least 95 % of frames at 10 dB SNR and
+  at least 80 % at 8 dB, and reports the carrier offset to within 5 Hz RMS. Ten thousand
+  bursts of noise alone produced no frame with a valid checksum.
 
 AetherAprs is built on Avalonia 12 and .NET 11: the UI is XAML/MVVM, the data layer is EF
 Core over SQLite, and the packet stack (AX.25, KISS, APRS parsing/serialization, AFSK
@@ -66,7 +72,7 @@ independently and can be enabled, disabled and reconnected separately.
 | **KISS over TCP** | Direwolf, a TNC on your LAN, a Raspberry Pi gateway | Host and port (default `127.0.0.1:8001`) |
 | **KISS over Bluetooth Classic (SPP)** | Serial-style Bluetooth TNCs and radios | Device address and remembered name |
 | **KISS over Bluetooth LE (GATT)** | BLE TNCs and trackers | Service/RX/TX characteristic UUIDs; defaults to the Nordic UART Service, with built-in UUIDs for LoRa APRS trackers |
-| **AFSK modem (audio)** | No TNC at all — just a phone, a cable and a radio | 1200 baud Bell 202 (1200/2200 Hz) software modem, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence |
+| **AFSK modem (audio)** | No TNC at all — just a phone, a cable and a radio | 1200 baud Bell 202 (1200/2200 Hz) software modem with adaptive timing and carrier recovery, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence |
 
 Per-port controls: **receive**, **transmit**, **show on map** (history is kept while
 hidden and comes back when re-enabled) and **allow digipeat**.
@@ -273,7 +279,7 @@ Warnings are errors (`TreatWarningsAsErrors`), the analyzer set is pinned rather
 floating, and every new file needs REUSE-accepted SPDX headers — `reuse lint` is part of
 CI. See [`AGENTS.md`](AGENTS.md) for the architecture rules and contribution workflows.
 
-**Test suite**: 3,300+ tests, including an architecture suite that scans the production
+**Test suite**: 3,600+ tests, including an architecture suite that scans the production
 source for boundary violations (no EF access from feature code, no UI dispatch outside the
 UI adapters, no modem construction outside the factory, Android export/`PendingIntent`/
 wake-lock/permission rules, workflow pinning, SBOM and release-script behaviour), and the
