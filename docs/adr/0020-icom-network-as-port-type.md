@@ -25,12 +25,14 @@ The existing port model is `IPortTypeSettings` with three derivations — `AprsI
 It is worth quoting the existing KISS design because it is the precedent:
 
 ```csharp
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
-[JsonDerivedType(typeof(TcpKissTransportSettings), "tcp")]
-[JsonDerivedType(typeof(BtClassicKissTransportSettings), "bt-spp")]
-[JsonDerivedType(typeof(BtLeKissTransportSettings), "ble")]
 public interface IKissTransportSettings { IKissTransportSettings Clone(); }
 ```
+
+> Note (2026-12-02): ADR-0033 removed the `[JsonPolymorphic]`/`[JsonDerivedType]` attributes this ADR
+> originally showed. Port configuration is stored in SQLite, not the settings JSON, and
+> `PortRecordMapper` is the only place that translates a port or transport to its stored discriminator.
+> Read the shapes below as settings types, not as JSON metadata; the mapper gains the `IcomSettings` arm
+> when M6 adds `PortType.Icom`.
 
 A port type (`KissSettings`) with a polymorphic *transport* beneath it. The same shape fits Icom exactly:
 one port type, with a polymorphic link (network now, USB in M7).
@@ -55,9 +57,9 @@ modem rather than a second modem.**
 Shape:
 
 ```csharp
-[JsonDerivedType(typeof(IcomSettings), "icom")]
 public sealed class IcomSettings : IPortTypeSettings
 {
+    public PortType Type => PortType.Icom;            // member added with M6/T-070
     public ModemMode Mode { get; set; } = ModemMode.Bell202_1200;
     public int TuneOffsetHz { get; set; }
     public PttMode PttMode { get; set; }              // reused vocabulary
@@ -72,8 +74,6 @@ public sealed class IcomSettings : IPortTypeSettings
     public IPortTypeSettings Clone() => ...;
 }
 
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
-[JsonDerivedType(typeof(IcomNetworkLinkSettings), "net")]
 public interface IIcomLinkSettings { IIcomLinkSettings Clone(); }
 ```
 
