@@ -35,6 +35,15 @@ Three things stop it being the *starting* point:
 3. **Interpretability.** Without known ground truth (what was transmitted, at what SNR, with what offset), a
    real capture proves only that a frame decoded — useful, but not a measurement.
 
+*Edit made while implementing this decision (T-022):* the channel model now exists as
+`AetherAprs.Tests/Modems/ChannelModel.cs` with `SyntheticFrames.cs` beside it. Two details of the model
+worth recording, because they are easy to get wrong: the carrier offset is applied to the **analytic**
+signal (the signal plus its Hilbert transform), not by multiplying with a cosine — a real signal multiplied
+by a cosine carries the tone at both the shifted frequency and its mirror, which measures a two-tone channel
+rather than an offset; and the analysis reads the signal as silence past its end instead of truncating it,
+because a truncated tail loses the closing flag and every frame fails for a reason that has nothing to do
+with the impairment under test.
+
 ## Decision
 
 **Synthetic golden vectors and channel-model tests now; a real off-air corpus as explicitly-scoped,
