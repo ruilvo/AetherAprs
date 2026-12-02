@@ -61,19 +61,15 @@ public sealed class AfskDemodulator
     /// Initializes a new instance of <see cref="AfskDemodulator"/>.
     /// </summary>
     /// <param name="sampleRate">The input sample rate.</param>
-    /// <param name="markFrequency">The mark tone frequency.</param>
-    /// <param name="spaceFrequency">The space tone frequency.</param>
-    /// <param name="baudRate">The symbol rate the bits are keyed at.</param>
-    public AfskDemodulator(
-        SampleRate sampleRate,
-        Hertz markFrequency,
-        Hertz spaceFrequency,
-        BaudRate baudRate)
+    /// <param name="profile">The mode profile supplying the tone pair and symbol rate.</param>
+    public AfskDemodulator(SampleRate sampleRate, ModemProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(profile);
+
         _sampleRate = sampleRate.Value;
-        _markFrequency = markFrequency.Value;
-        _spaceFrequency = spaceFrequency.Value;
-        _samplesPerBit = (double)sampleRate.Value / baudRate.Value;
+        _markFrequency = profile.MarkFrequency.Value;
+        _spaceFrequency = profile.SpaceFrequency.Value;
+        _samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
     }
 
     /// <summary>

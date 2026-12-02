@@ -10,35 +10,29 @@ namespace AetherAprs.Modems.Afsk;
 
 /// <summary>
 /// AFSK modulator: converts a serialized bit stream into a continuous-phase PCM
-/// float sample stream, mapping the bits onto the mark and space tones supplied
-/// by the caller at the caller's symbol rate.
+/// float sample stream, mapping the bits onto the mark and space tones of the
+/// mode profile at that profile's symbol rate.
 ///
 /// Bits are NRZI-encoded (a <c>0</c> toggles the tone, a <c>1</c> holds it).
 /// A shared phase accumulator keeps the waveform continuous across tone
 /// changes, avoiding clicks.
 /// </summary>
-public static class AfskModulator
+/// <param name="profile">The mode profile supplying the tone pair and symbol rate.</param>
+public sealed class AfskModulator(ModemProfile profile)
 {
+    private readonly ModemProfile _profile = profile ?? throw new ArgumentNullException(nameof(profile));
+
     /// <summary>
     /// Modulates a bit stream into PCM float samples.
     /// </summary>
     /// <param name="bits">The serialized bit stream (each element 0 or 1).</param>
     /// <param name="sampleRate">The output sample rate.</param>
-    /// <param name="markFrequency">The mark tone frequency.</param>
-    /// <param name="spaceFrequency">The space tone frequency.</param>
-    /// <param name="baudRate">The symbol rate the bits are keyed at.</param>
     /// <param name="amplitude">Peak amplitude in the range (0, 1].</param>
     /// <returns>Mono PCM float samples in the range [-amplitude, amplitude].</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// Thrown if <paramref name="amplitude"/> is outside (0, 1].
     /// </exception>
-    public static float[] Modulate(
-        ReadOnlySpan<byte> bits,
-        SampleRate sampleRate,
-        Hertz markFrequency,
-        Hertz spaceFrequency,
-        BaudRate baudRate,
-        double amplitude = 0.9)
+    public float[] Modulate(ReadOnlySpan<byte> bits, SampleRate sampleRate, double amplitude = 0.9)
     {
         if (amplitude is <= 0 or > 1)
         {
@@ -50,7 +44,7 @@ public static class AfskModulator
             return [];
         }
 
-        double samplesPerBit = (double)sampleRate.Value / baudRate.Value;
+        double samplesPerBit = (double)sampleRate.Value / _profile.Baud.Value;
         int totalSamples = (int)Math.Ceiling(bits.Length * samplesPerBit);
         float[] samples = new float[totalSamples];
 
@@ -68,8 +62,8 @@ public static class AfskModulator
         }
 
         double phase = 0.0;
-        double markStep = 2.0 * Math.PI * markFrequency.Value / sampleRate.Value;
-        double spaceStep = 2.0 * Math.PI * spaceFrequency.Value / sampleRate.Value;
+        double markStep = 2.0 * Math.PI * _profile.MarkFrequency.Value / sampleRate.Value;
+        double spaceStep = 2.0 * Math.PI * _profile.SpaceFrequency.Value / sampleRate.Value;
 
         for (int i = 0; i < totalSamples; i++)
         {

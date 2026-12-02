@@ -26,18 +26,13 @@ namespace AetherAprs.Modems.Afsk;
 /// </summary>
 public sealed class AfskModem : IAprsModem, IAsyncDisposable
 {
-    // The Bell 202 tone pair and symbol rate live here only until the mode profile
-    // (T-015) becomes the single source of a modem's mode (T-016).
-    private static readonly Hertz DefaultMarkFrequency = Hertz.From(1200.0);
-    private static readonly Hertz DefaultSpaceFrequency = Hertz.From(2200.0);
-    private static readonly BaudRate DefaultBaudRate = BaudRate.From(1200);
-
+    private readonly AfskDemodulator _demodulator;
+    private readonly AfskModulator _modulator;
     private readonly IAudioStreamService _audioStream;
     private readonly IAudioPlaybackService _audioPlayback;
     private readonly IPttService _ptt;
     private readonly AfskSettings _settings;
     private readonly TxTiming _txTiming;
-    private readonly AfskDemodulator _demodulator;
     private readonly ILogger<AfskModem> _logger;
     private readonly Lock _lifecycleLock = new();
     private bool _started;
@@ -71,12 +66,21 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _ptt = ptt;
         _settings = settings;
         _txTiming = txTiming ?? new TxTiming();
-        _demodulator = new AfskDemodulator(
-            SampleRate.FromDevice(audioStream.SampleRate),
-            DefaultMarkFrequency,
-            DefaultSpaceFrequency,
-            DefaultBaudRate);
+        ModemProfile profile = ResolveProfile(settings);
+        _demodulator = new AfskDemodulator(SampleRate.FromDevice(audioStream.SampleRate), profile);
+        _modulator = new AfskModulator(profile);
         _logger = loggerFactory?.CreateLogger<AfskModem>() ?? NullLogger<AfskModem>.Instance;
+    }
+
+    /// <summary>
+    /// Resolves the mode profile this port decodes. <see cref="AfskSettings"/> gains a
+    /// mode field with the soundcard settings in M2; until then every AFSK port is the
+    /// historical Bell 202 mode.
+    /// </summary>
+    private static ModemProfile ResolveProfile(AfskSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return ModemProfiles.For(ModemMode.Bell202_1200);
     }
 
     /// <inheritdoc/>
@@ -171,12 +175,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         // APRS → AX.25 → HDLC → AFSK PCM.
         byte[] ax25Data = Ax25Serializer.Serialize(packet);
         byte[] bits = HdlcFramer.Encode(ax25Data);
-        float[] samples = AfskModulator.Modulate(
-            bits,
-            SampleRate.FromDevice(_audioPlayback.SampleRate),
-            DefaultMarkFrequency,
-            DefaultSpaceFrequency,
-            DefaultBaudRate);
+        float[] samples = _modulator.Modulate(bits, SampleRate.FromDevice(_audioPlayback.SampleRate));
 
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
         if (pttKeyed)
