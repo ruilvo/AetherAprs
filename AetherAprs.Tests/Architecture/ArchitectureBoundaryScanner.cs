@@ -96,6 +96,7 @@ with(StringComparer.Ordinal),         "AetherAprs/Services/Ports/ModemFactory.cs
         "AetherAprs/Services/Ports/DigipeatRouter.cs",
         "AetherAprs/Services/Ports/SessionStateWriter.cs",
         "AetherAprs/Services/Ports/SessionTelemetryIntake.cs",
+        "AetherAprs/Modems/SampleRing.cs",
         "AetherAprs.Android/Services/Transports/BluetoothLeGattDuplexStream.cs"
     ];
 
