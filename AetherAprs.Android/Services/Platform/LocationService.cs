@@ -82,11 +82,9 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
             return false;
         }
 
-        // The activity owns the request code and the result, so there is one source of
-        // truth for a location prompt. A second implementation here subscribed to the
-        // same static OnPermissionResult event with the same request code, so two
-        // concurrent prompts each settled the other's wait and the grant could be
-        // attributed to the wrong caller.
+        // The activity owns the queue's request id and result, so there is one
+        // source of truth for a location prompt and no second listener can settle
+        // the wait and attribute the grant to the wrong caller.
         return await activity.RequestLocationPermissionsAsync().ConfigureAwait(false);
     }
 

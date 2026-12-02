@@ -219,16 +219,17 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
 
     private static async Task<PermissionPromptResult> RequestBackgroundLocationAsync(MainActivity activity)
     {
-        // Background location keeps its own request code: the system answers it
-        // through a settings page on Android 11 and later, outside our queue.
+        // Background location is queued like every other prompt. On Android 11 and
+        // later the system may route the answer through the app settings page, but
+        // the activity still reports it through the same result callback.
         bool granted = await activity.RequestBackgroundLocationPermissionAsync().ConfigureAwait(false);
         return granted ? PermissionPromptResult.Granted : PermissionPromptResult.Denied;
     }
 
     private static async Task<PermissionPromptResult> RequestLocationAsync(MainActivity activity)
     {
-        // Location has its own prompt pair and result codes, so it keeps its
-        // existing path instead of joining the queue.
+        // Location joins the one prompt queue; its fine-or-coarse pair and the
+        // "either is enough" rule come from PermissionKindMapping.
         bool granted = await activity.RequestLocationPermissionsAsync().ConfigureAwait(false);
         return granted ? PermissionPromptResult.Granted : PermissionPromptResult.Denied;
     }

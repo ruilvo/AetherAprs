@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -62,12 +61,6 @@ public class MainActivity : AvaloniaMainActivity
     // ApplicationLog resolves the container's category once Avalonia is up.
     private static readonly ILogger _logger = ApplicationLog.For<MainActivity>();
 
-    // The location helper is shared by two prompts, so their codes live here
-    // rather than as locals; the legacy OnPermissionResult telemetry branches in
-    // OnRequestPermissionsResult match on the same values.
-    private const int LocationPermissionRequestCode = 1001;
-    private const int BackgroundLocationPermissionRequestCode = 1002;
-
     private INavigationService? navigationService;
     private BackInvokedCallback? backInvokedCallback;
     private bool _backCallbackRegistered;
@@ -83,13 +76,6 @@ public class MainActivity : AvaloniaMainActivity
     /// Gets the current MainActivity instance for permission requests.
     /// </summary>
     public static MainActivity? Instance { get; private set; }
-
-    /// <summary>
-    /// Event raised when permission request results are available.
-    /// </summary>
-    public static event Action<int, string[], Permission[]>? OnPermissionResult;
-
-
 
     /// <summary>
     /// Requests notification permission and waits for user response.
@@ -350,12 +336,9 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         _logger.LogDebug("Requesting the location permissions");
-
-        bool result = await RequestPermissionsAndWaitAsync(
-            PermissionKind.Location,
-            LocationPermissionRequestCode).ConfigureAwait(false);
-        _logger.LogDebug("Location permission result: {Granted}", result);
-        return result;
+        PermissionPromptResult result = await PromptForAsync(PermissionKind.Location).ConfigureAwait(false);
+        _logger.LogDebug("Location permission result: {Result}", result);
+        return result == PermissionPromptResult.Granted;
     }
 
     /// <summary>
@@ -380,64 +363,9 @@ public class MainActivity : AvaloniaMainActivity
         }
 
         _logger.LogDebug("Requesting the background location permission");
-
-        bool result = await RequestPermissionsAndWaitAsync(
-            PermissionKind.BackgroundLocation,
-            BackgroundLocationPermissionRequestCode).ConfigureAwait(false);
-        _logger.LogDebug("Background location permission result: {Granted}", result);
-        return result;
-    }
-
-    /// <summary>
-    /// Shows a permission dialog and waits for its answer, bounded so a dialog the
-    /// operator never answers cannot leave the caller waiting forever.
-    /// </summary>
-    /// <param name="kind">The permission to request.</param>
-    /// <param name="requestCode">Identifies this request in the result callback.</param>
-    /// <returns>Whether the request was satisfied; <c>false</c> on denial or timeout.</returns>
-    private async Task<bool> RequestPermissionsAndWaitAsync(PermissionKind kind, int requestCode)
-    {
-        (string[] permissions, PermissionSatisfaction satisfaction) =
-            PermissionKindMapping.GetRequestShape(kind);
-
-        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(30));
-        using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
-        {
-            OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetCanceled(timeoutCts.Token);
-        });
-
-        void OnPermissionResultHandler(int resultCode, string[] _, Permission[] grantResults)
-        {
-            if (resultCode != requestCode)
-            {
-                return;
-            }
-
-            OnPermissionResult -= OnPermissionResultHandler;
-
-            bool[] grants = new bool[grantResults.Length];
-            for (int index = 0; index < grantResults.Length; index++)
-            {
-                grants[index] = grantResults[index] == Permission.Granted;
-            }
-
-            tcs.TrySetResult(PermissionKindMapping.IsSatisfied(satisfaction, grants));
-        }
-
-        try
-        {
-            OnPermissionResult += OnPermissionResultHandler;
-            RequestPermissions(permissions, requestCode);
-            return await tcs.Task.ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Requesting permission {RequestCode} failed", requestCode);
-            OnPermissionResult -= OnPermissionResultHandler;
-            return false;
-        }
+        PermissionPromptResult result = await PromptForAsync(PermissionKind.BackgroundLocation).ConfigureAwait(false);
+        _logger.LogDebug("Background location permission result: {Result}", result);
+        return result == PermissionPromptResult.Granted;
     }
 
     protected override void OnPause()
@@ -629,22 +557,6 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             _permissionRequests?.Complete(requestCode, granted);
-        }
-
-        // Notify any listeners about permission results
-        OnPermissionResult?.Invoke(requestCode, permissions, grantResults);
-
-        if (requestCode == 1001)
-        {
-            AndroidLifecycleTelemetry.State.PermissionResult(
-                AetherAprs.Services.Platform.AndroidPermission.Location,
-                grantResults.Any(result => result == Permission.Granted));
-        }
-        else if (requestCode == 1002)
-        {
-            AndroidLifecycleTelemetry.State.PermissionResult(
-                AetherAprs.Services.Platform.AndroidPermission.BackgroundLocation,
-                grantResults.Length > 0 && grantResults[0] == Permission.Granted);
         }
     }
 
