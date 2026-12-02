@@ -66,6 +66,7 @@ public class AndroidApp : App
         serviceOverrides.Replace<AetherAprs.Services.Platform.IAudioStreamService, AudioStreamService>();
         serviceOverrides.Replace<AetherAprs.Services.Platform.IAudioPlaybackService, AudioPlaybackService>();
         serviceOverrides.Replace<AetherAprs.Services.Platform.IPttService, PttService>();
+        serviceOverrides.Replace<AetherAprs.Services.Audio.IAudioDeviceCatalog, AndroidAudioDeviceCatalog>();
     }
 }
 

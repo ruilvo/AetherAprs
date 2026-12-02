@@ -16,6 +16,7 @@ using AetherAprs.Data.Transmission;
 using AetherAprs.Factories.Packets;
 using AetherAprs.Factories.ViewModels;
 using AetherAprs.Imaging;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Bluetooth;
 using AetherAprs.Services.Configuration;
@@ -93,6 +94,9 @@ public static class ServiceProviderFactory
         services.AddSingleton<IAudioStreamService, NoOpAudioStreamService>();
         services.AddSingleton<IAudioPlaybackService, NoOpAudioPlaybackService>();
         services.AddSingleton<IPttService, NoOpPttService>();
+        // The catalog only names devices; a host with no audio hardware still
+        // resolves it, and the per-port sessions fall back to the default device.
+        services.AddSingleton<IAudioDeviceCatalog, NoOpAudioDeviceCatalog>();
         // One route monitor and one transmit gate per process: the platform
         // observation feeds the monitor and every transmit path authorizes the same
         // generation, so a route change is seen by the keying and playback paths alike.
