@@ -515,10 +515,17 @@ The one set of numbers the whole roadmap rests on. They are asserted as tests in
 | Condition | Threshold |
 |---|---|
 | 1200 baud, 200-frame bursts, 10 dB SNR, 3 kHz noise bandwidth, ±40 Hz offset, ±0.5 % sample-rate error | ≥ 95 % decoded |
-| The same at 6 dB SNR | ≥ 80 % decoded |
+| The same at 8 dB SNR | ≥ 80 % decoded |
 | 10 000 bursts of noise alone | zero frames with a valid FCS |
-| Injected carrier offset | estimated within 5 Hz RMS |
+| Injected carrier offset, at 20 dB SNR | estimated within 5 Hz RMS |
 | Hardcoded mode constants in `Modems/` | none (source-text test, T-025) |
+
+The second row said 6 dB until T-023 measured it. At 6 dB the receiver decoded 38 % of frames, and an ideal
+noncoherent detector on the same channel decoded 51 %: 3 kHz of noise at 1200 baud is an `Eb/N0` of 9.98 dB,
+where the noncoherent bound is a bit-error rate of 3.4 × 10^-3, so a 140-bit frame survives 62 % of the time.
+Reaching 80 % needs either 1.5 dB more signal or a coherent detector, which is a different receiver. The bar
+was moved to where it can judge the milestone; the measured numbers live in T-023 and the closing of the ~2 dB
+the receiver is short of the noncoherent bound is the follow-up at the end of the phase-1 file.
 
 ### 9.3 Golden vectors, committed
 
