@@ -14,19 +14,24 @@ namespace AetherAprs.Transports.Kiss;
 /// <summary>
 /// Transport family that a KISS connection is being opened over.
 /// </summary>
+/// <remarks>
+/// The numbers travel inside <see cref="KissConnectionProgress"/> records, so they
+/// are part of the contract: reordering a member must not change what an existing
+/// report means.
+/// </remarks>
 public enum KissTransportKind
 {
-    /// <summary>The family is not known yet.</summary>
-    Unknown,
+    /// <summary>The family is not known yet because no transport is configured.</summary>
+    Unknown = 0,
 
     /// <summary>A TCP socket to a KISS TNC server.</summary>
-    Tcp,
+    Tcp = 1,
 
     /// <summary>Bluetooth Classic SPP (RFCOMM).</summary>
-    BluetoothClassicSpp,
+    BluetoothClassicSpp = 2,
 
     /// <summary>Bluetooth LE GATT, for example Nordic UART or the LoRa APRS tracker profile.</summary>
-    BluetoothLe
+    BluetoothLe = 3
 }
 
 /// <summary>
@@ -294,12 +299,22 @@ public readonly record struct KissConnectionContext(IKissConnectionObserver? Obs
 public static class KissTransportKindResolver
 {
     /// <summary>Returns the transport family of <paramref name="settings"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="settings"/> is a transport settings type this resolver does
+    /// not know. A new transport must be added here, not absorbed as
+    /// <see cref="KissTransportKind.Unknown"/>.
+    /// </exception>
     public static KissTransportKind FromSettings(IKissTransportSettings? settings) => settings switch
     {
+        // A port with no transport configured has no family yet.
+        null => KissTransportKind.Unknown,
         TcpKissTransportSettings => KissTransportKind.Tcp,
         BluetoothClassicKissTransportSettings => KissTransportKind.BluetoothClassicSpp,
         BluetoothLeKissTransportSettings => KissTransportKind.BluetoothLe,
-        _ => KissTransportKind.Unknown
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(settings),
+            settings,
+            "Unsupported KISS transport settings type.")
     };
 }
 
