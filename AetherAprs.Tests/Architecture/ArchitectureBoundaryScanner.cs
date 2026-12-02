@@ -4,7 +4,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace AetherAprs.Tests.Architecture;
 
@@ -160,6 +163,246 @@ with(StringComparer.Ordinal),         "AetherAprs/Factories/StartupStepFactory.c
 with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/AndroidLogcatLoggerProvider.cs"
     ];
 
+    /// <summary>
+    /// Files permitted to hold a string-keyed dictionary (A021). Each entry is a
+    /// serialization edge, a settings binding document, or an in-memory index that
+    /// never leaves its owner; the Phase 8 typing tasks convert or delete them.
+    /// </summary>
+    private static readonly HashSet<string> StringKeyedDictionaryOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/DesignData.cs", // design-time sample data, never runtime state
+        "AetherAprs/Configuration/Settings/MessageTemplate.cs", // template defaults, serialized
+        "AetherAprs/Configuration/Settings/Documents/MessageTemplateDocument.cs", // settings binding document (A009)
+        "AetherAprs/Data/Packets/PacketQueryService.cs", // T-092
+        "AetherAprs/Modems/Afsk/TxTiming.cs", // duplicate-suppression table, private to the type
+        "AetherAprs/Services/Configuration/ConfigurationService.cs", // T-099
+        "AetherAprs/Configuration/Settings/Migrations/Aprs2sotaCommandTemplatesMigration.cs", // settings migration edge
+        "AetherAprs/Configuration/Settings/Migrations/LegacySymbolKeyNormalizer.cs", // settings migration edge (T-099)
+        "AetherAprs/Configuration/Settings/Migrations/SettingsMigrationPipeline.cs", // settings migration edge (T-099)
+        "AetherAprs/Configuration/Settings/Migrations/UnversionedSettingsMigration.cs", // settings migration edge (T-099)
+        "AetherAprs/Services/Messaging/IMessageTemplateService.cs", // T-095
+        "AetherAprs/Services/Messaging/MessageService.cs", // T-103
+        "AetherAprs/Services/Messaging/MessageTemplateService.cs", // T-095
+        "AetherAprs/Services/Packets/IPacketQueryService.cs", // T-092
+        "AetherAprs/Services/UI/MbTilesTileSource.cs", // tile-scheme lookup
+        "AetherAprs/Services/UI/ReceivedBeaconsMapLayerService.cs", // T-106
+        "AetherAprs/ViewModels/ViewModelBase.cs", // per-property validation errors
+        "AetherAprs/ViewModels/Components/MessageTemplateDialogViewModel.cs", // T-114
+    ];
+
+    /// <summary>
+    /// Files permitted to dispatch on a runtime type (A022). The composition root,
+    /// the settings JSON context, the storage mappers and the connector registries
+    /// are the only places where a <see cref="Type"/> is an identity; everywhere else
+    /// the code switches on a closed enum.
+    /// </summary>
+    private static readonly HashSet<string> RuntimeTypeDispatchOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/Behaviors/KeyboardInsetsBehavior.cs", // platform inset type lookup (T-109)
+        "AetherAprs/Configuration/Settings/SettingsJsonContext.cs", // JSON context
+        "AetherAprs/Data/SqliteRuntimeReader.cs", // stored-payload dispatch (T-087, T-088)
+        "AetherAprs/Factories/CoreServiceOverrides.cs", // composition root
+        "AetherAprs/Localization/Strings.cs", // resource manager lookup
+        "AetherAprs/Models/Aprs/AprsSsid.cs", // type-converter attribute
+        "AetherAprs/Models/Aprs/SymbolCode.cs", // type-converter attribute
+        "AetherAprs/Models/Aprs/SymbolTable.cs", // type-converter attribute
+        "AetherAprs/Services/UI/NavigationService.cs", // view-model to page map (T-115)
+        "AetherAprs/Transports/Kiss/KissConnectionProgress.cs", // transport-kind mapper
+        "AetherAprs/Transports/Kiss/TcpKissStreamConnector.cs", // connector registry
+        "AetherAprs/Transports/Kiss/UnsupportedBluetoothClassicKissStreamConnector.cs", // connector registry
+        "AetherAprs/Transports/Kiss/UnsupportedBluetoothLeKissStreamConnector.cs", // connector registry
+        "AetherAprs/ViewModels/RootTabs.cs", // tab registry
+        "AetherAprs.Android/MainActivity.cs", // platform component wiring (T-108)
+        "AetherAprs.Android/Services/Platform/AndroidForegroundService.cs", // platform component wiring (T-108)
+        "AetherAprs.Android/Services/Platform/AndroidNotificationService.cs", // platform service lookup (T-108)
+        "AetherAprs.Android/Services/Platform/ApplicationLog.cs", // platform type-name logging
+        "AetherAprs.Android/Services/Transports/BluetoothClassicKissStreamConnector.cs", // connector registry
+        "AetherAprs.Android/Services/Transports/BluetoothLeKissStreamConnector.cs", // connector registry
+    ];
+
+    /// <summary>
+    /// Named resilience owners (A023): a boundary that must survive one failing block
+    /// before it stops the worker catches <c>Exception</c> here. A new file must not
+    /// join this list; Phase 8 moves each subsystem onto a domain result (T-095 to
+    /// T-108, T-116 to T-119) and deletes the entry with the change.
+    /// </summary>
+    private static readonly HashSet<string> ExceptionBoundaryOwners =
+    [
+        with(StringComparer.Ordinal),
+        // Application entry points.
+        "AetherAprs/App.axaml.cs",
+        "AetherAprs/Services/Startup/ApplicationStartup.cs",
+        "AetherAprs/Services/Startup/StartupLifecycle.cs",
+        // Persistence adapters (T-097, T-116, T-087).
+        "AetherAprs/Data/AppSavedDataInitializer.cs",
+        "AetherAprs/Data/Maintenance/LocalDataMaintenanceService.cs",
+        "AetherAprs/Data/Mappers/PacketRecordMapper.cs",
+        "AetherAprs/Data/MapTiles/DatabaseTileCache.cs",
+        "AetherAprs/Data/Messaging/OutboxMessageStore.cs",
+        "AetherAprs/Data/Packets/PacketQueryService.cs",
+        "AetherAprs/Data/Packets/PacketStorageService.cs",
+        "AetherAprs/Data/SqliteRuntimeWriter.cs",
+        "AetherAprs/Configuration/Settings/Migrations/LegacySymbolKeyNormalizer.cs", // settings legacy repair (T-099)
+        // Modems and transports: one bad block must not stop the port.
+        "AetherAprs/Modems/Afsk/AfskModem.cs",
+        "AetherAprs/Modems/Aprs/AprsInfoFieldParser.cs",
+        "AetherAprs/Modems/Aprs/AprsInfoFieldSerializer.cs",
+        "AetherAprs/Modems/Aprs/AprsIsModem.cs",
+        "AetherAprs/Modems/Aprs/AprsRfModem.cs",
+        "AetherAprs/Modems/Kiss/KissModem.cs",
+        "AetherAprs/Transports/Kiss/TcpKissStreamConnector.cs",
+        // Services and lifecycle.
+        "AetherAprs/Services/Beaconing/BeaconService.cs",
+        "AetherAprs/Services/Concurrency/SerializedWorkQueue.cs",
+        "AetherAprs/Services/Configuration/ConfigurationService.cs",
+        "AetherAprs/Services/Lifecycle/ApplicationSessionControl.cs",
+        "AetherAprs/Services/Lifecycle/PortKeepAliveCoordinator.cs",
+        "AetherAprs/Services/Location/LocationCoordinator.cs",
+        "AetherAprs/Services/Location/LocationTrackingService.cs",
+        "AetherAprs/Services/Maintenance/DatabaseMaintenanceWorker.cs",
+        "AetherAprs/Services/Maintenance/StorageHealthMonitor.cs",
+        "AetherAprs/Services/Messaging/MessageService.cs",
+        "AetherAprs/Services/Packets/PacketIngestPipeline.cs",
+        "AetherAprs/Services/Platform/KeepAliveService.cs",
+        "AetherAprs/Services/Platform/PermissionRequestQueue.cs",
+        "AetherAprs/Services/Ports/DigipeatRouter.cs",
+        "AetherAprs/Services/Ports/PortRuntimeTelemetry.cs",
+        "AetherAprs/Services/Ports/PortService.cs",
+        "AetherAprs/Services/Ports/PortSessionManager.cs",
+        "AetherAprs/Services/Ports/SessionCoordinator.cs",
+        "AetherAprs/Services/Ports/SessionStateWriter.cs",
+        "AetherAprs/Services/Ports/SessionTelemetryIntake.cs",
+        "AetherAprs/Services/Transmission/BeaconTransmissionService.cs",
+        "AetherAprs/Services/Transmission/OutboundBroadcast.cs",
+        // Presentation adapters that report a failed load instead of crashing a page.
+        "AetherAprs/Services/UI/IFreeSpaceProvider.cs",
+        "AetherAprs/Services/UI/KeyboardInsetsService.cs",
+        "AetherAprs/Services/UI/MapTileSourceService.cs",
+        "AetherAprs/Services/UI/MbTilesTileSource.cs",
+        "AetherAprs/Services/UI/ReceivedBeaconsMapLayerService.cs",
+        "AetherAprs/ViewModels/MainViewModel.cs",
+        "AetherAprs/ViewModels/Components/AprsSymbolPickerViewModel.cs",
+        "AetherAprs/ViewModels/Components/PortItemViewModel.cs",
+        "AetherAprs/ViewModels/Pages/AddEditPortViewModel.cs",
+        "AetherAprs/ViewModels/Pages/BulletinsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/ConversationViewModel.cs",
+        "AetherAprs/ViewModels/Pages/DownloadOfflineMapViewModel.cs",
+        "AetherAprs/ViewModels/Pages/DynamicBeaconingViewModel.cs",
+        "AetherAprs/ViewModels/Pages/HomeViewModel.cs",
+        "AetherAprs/ViewModels/Pages/ObjectDetailsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/ObjectEditorViewModel.cs",
+        "AetherAprs/ViewModels/Pages/ObjectsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/PacketDetailsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/PacketsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/SettingsViewModel.cs",
+        "AetherAprs/ViewModels/Pages/SupportViewModel.cs",
+        "AetherAprs/Views/MainView.axaml.cs",
+        "AetherAprs/Views/Components/AprsSymbolPickerComponent.axaml.cs",
+        "AetherAprs/Views/Pages/ConversationPage.axaml.cs",
+        "AetherAprs/Views/Pages/MessageTemplatesPage.axaml.cs",
+        // Android adapters: a platform call failing is reported, not fatal.
+        "AetherAprs.Android/MainActivity.cs",
+        "AetherAprs.Android/Services/Platform/AndroidForegroundService.cs",
+        "AetherAprs.Android/Services/Platform/AndroidKeystoreSecretProtector.cs",
+        "AetherAprs.Android/Services/Platform/AndroidPermissionService.cs",
+        "AetherAprs.Android/Services/Platform/AudioRoutePlatformSource.cs",
+        "AetherAprs.Android/Services/Platform/AudioStreamService.cs",
+        "AetherAprs.Android/Services/Platform/CompassService.cs",
+        "AetherAprs.Android/Services/Platform/LocationService.cs",
+        "AetherAprs.Android/Services/Platform/PttService.cs",
+        "AetherAprs.Android/Services/Transports/BluetoothClassicKissStreamConnector.cs",
+        "AetherAprs.Android/Services/Transports/BluetoothKissPreamble.cs",
+        "AetherAprs.Android/Services/Transports/BluetoothLeGattDuplexStream.cs",
+        "AetherAprs.Android/Services/Transports/BluetoothLeKissStreamConnector.cs",
+    ];
+
+    /// <summary>
+    /// Physical line budget for one production file (A024). Each entry below is a file
+    /// the roadmap lets exceed it until the named split lands; the entry is deleted in
+    /// the commit that splits the file.
+    /// </summary>
+    private const int ProductionLineBudget = 600;
+
+    private static readonly Dictionary<string, string> OversizedFileOwners = new(StringComparer.Ordinal)
+    {
+        ["AetherAprs/Services/Messaging/MessageService.cs"] = "T-103 splits messaging.",
+        ["AetherAprs/Services/Ports/SessionCoordinator.cs"] = "T-102 splits the port lifecycle.",
+        ["AetherAprs/Modems/Aprs/AprsInfoFieldParser.cs"] = "T-104 splits the info-field parser.",
+        ["AetherAprs/ViewModels/Pages/AddEditPortViewModel.cs"] = "T-105 splits the port editor.",
+        ["AetherAprs/Services/UI/ReceivedBeaconsMapLayerService.cs"] = "T-106 splits the map layer.",
+        ["AetherAprs.Android/Services/Transports/BluetoothLeGattDuplexStream.cs"] = "T-108 splits the Android head.",
+        ["AetherAprs/Modems/Aprs/AprsIsModem.cs"] = "No split scheduled yet; revisit in T-121's dead-code audit.",
+        ["AetherAprs/Services/Ports/PortSessionManager.cs"] = "T-102's lifecycle split is its only scheduled shrink.",
+        ["AetherAprs/Services/Configuration/ConfigurationService.cs"] = "T-107 splits the configuration service.",
+        ["AetherAprs.Android/Services/Platform/AndroidForegroundService.cs"] = "T-108 splits the Android head.",
+        ["AetherAprs/ViewModels/Pages/SettingsViewModel.cs"] = "No split scheduled yet; T-099 and T-111 shrink it.",
+        ["AetherAprs/Services/Transmission/BeaconTransmissionService.cs"] = "T-096 moves the retry policy out and T-117 removes the async-void handler.",
+    };
+
+    /// <summary>
+    /// Files permitted to read the activity locator (A025) until T-108 removes the two
+    /// remaining reads in favour of the injected prompt host.
+    /// </summary>
+    private static readonly HashSet<string> ActivityLocatorOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs.Android/Services/Platform/AndroidForegroundService.cs", // T-108
+        "AetherAprs.Android/Services/Platform/AndroidPermissionService.cs", // T-108
+    ];
+
+    /// <summary>
+    /// Files permitted to request a runtime permission (A026). Only the prompt host
+    /// inside the activity may call the platform; every other caller goes through
+    /// <c>IPermissionService</c>.
+    /// </summary>
+    private static readonly HashSet<string> PermissionPromptOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs.Android/MainActivity.cs", // ActivityPromptHost.Show
+    ];
+
+    /// <summary>
+    /// Files permitted to declare an <c>async void</c> method outside <c>Views/</c>
+    /// (A027). The beacon handler is the last one; T-117 removes it.
+    /// </summary>
+    private static readonly HashSet<string> AsyncVoidOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/Services/Transmission/BeaconTransmissionService.cs", // T-117
+    ];
+
+    /// <summary>
+    /// Files permitted to block on a task (A028): a disposal drain, a tile-cache
+    /// lookup that runs off the UI thread, and the audio loop teardown. Each has a
+    /// Phase 8 task (T-097, T-116, T-119) that removes it.
+    /// </summary>
+    private static readonly HashSet<string> BlockingBoundaryOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/Data/SqliteRuntimeWriter.cs", // T-097, disposal drain
+        "AetherAprs/Data/MapTiles/DatabaseTileCache.cs", // T-116
+        "AetherAprs.Android/Services/Platform/AudioStreamService.cs", // T-119
+    ];
+
+    private static readonly string[] BlockingBoundarySymbols = ["GetAwaiter().GetResult()", "Wait("];
+
+    private const string ActivityLocatorSymbol = "MainActivity.Instance";
+
+    private const string PermissionRequestSymbol = "RequestPermissions(";
+
+    private const string AsyncVoidSymbol = "async void";
+
+    private const string ViewFolder = "AetherAprs/Views/";
+
+    /// <summary>The port and transport discriminators, quoted as stored (A020).</summary>
+    private static readonly string[] PortDiscriminatorLiterals =
+        ["\"aprs-is\"", "\"kiss\"", "\"afsk\"", "\"tcp\"", "\"bt-spp\"", "\"ble\""];
+
+    /// <summary>The only file allowed to contain a port or transport discriminator (A020).</summary>
+    private const string PortDiscriminatorOwner = "AetherAprs/Data/Mappers/PortRecordMapper.cs";
+
     /// <summary>Every rule, in the order it is reported.</summary>
     public static IReadOnlyList<ArchitectureRule> Rules { get; } =
     [
@@ -244,7 +487,25 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
             "A013",
             "Android code logs through ILogger; the logcat provider is the only place that names Android.Util.Log.",
             ["Android.Util.Log"],
-            AndroidLogcatOwners)
+            AndroidLogcatOwners),
+
+        new ArchitectureRule(
+            "A021",
+            "A string-keyed dictionary is not a model; convert it to a record at the serialization edge (A021).",
+            ["Dictionary<string,", "IReadOnlyDictionary<string,"],
+            StringKeyedDictionaryOwners),
+
+        new ArchitectureRule(
+            "A022",
+            "Reflection dispatch and object-typed payloads belong to the composition root, the JSON context and the storage mappers (A022).",
+            ["dynamic", "Activator.CreateInstance", "Type.GetType", "typeof(", "<object"],
+            RuntimeTypeDispatchOwners),
+
+        new ArchitectureRule(
+            "A023",
+            "A catch-all is a named resilience boundary; a new file converts the failure to a domain result instead (A023).",
+            ["catch (Exception"],
+            ExceptionBoundaryOwners)
     ];
 
     /// <summary>Scans the live production tree.</summary>
@@ -480,6 +741,283 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
         return violations;
     }
 
+    /// <summary>
+    /// Finds the Phase 0 rules that are not a plain symbol rule: the stored port
+    /// discriminators (A020), the file-size budget (A024) and the activity, prompt,
+    /// async and blocking containment rules (A025 to A028).
+    /// </summary>
+    private static IEnumerable<ArchitectureViolation> FindPhase0Violations(ScannedSource source, string stripped)
+    {
+        if (!string.Equals(source.RelativePath, PortDiscriminatorOwner, StringComparison.Ordinal))
+        {
+            string code = StripComments(source.Text);
+            foreach (string literal in PortDiscriminatorLiterals)
+            {
+                if (code.Contains(literal, StringComparison.Ordinal))
+                {
+                    yield return new ArchitectureViolation("A020", source.RelativePath, source.TypeName, literal);
+                }
+            }
+        }
+
+        int lines = CountPhysicalLines(source.Text);
+        if (lines > ProductionLineBudget && !OversizedFileOwners.ContainsKey(source.RelativePath))
+        {
+            yield return new ArchitectureViolation(
+                "A024", source.RelativePath, source.TypeName, $"{lines} lines (budget {ProductionLineBudget})");
+        }
+
+        if (!ActivityLocatorOwners.Contains(source.RelativePath)
+            && SourceSymbolSearch.Contains(stripped, ActivityLocatorSymbol))
+        {
+            yield return new ArchitectureViolation("A025", source.RelativePath, source.TypeName, ActivityLocatorSymbol);
+        }
+
+        if (!PermissionPromptOwners.Contains(source.RelativePath)
+            && SourceSymbolSearch.Contains(stripped, PermissionRequestSymbol))
+        {
+            yield return new ArchitectureViolation("A026", source.RelativePath, source.TypeName, PermissionRequestSymbol);
+        }
+
+        if (!AsyncVoidOwners.Contains(source.RelativePath)
+            && !source.RelativePath.StartsWith(ViewFolder, StringComparison.Ordinal)
+            && SourceSymbolSearch.Contains(stripped, AsyncVoidSymbol))
+        {
+            yield return new ArchitectureViolation("A027", source.RelativePath, source.TypeName, AsyncVoidSymbol);
+        }
+
+        if (!BlockingBoundaryOwners.Contains(source.RelativePath))
+        {
+            foreach (string symbol in BlockingBoundarySymbols)
+            {
+                if (SourceSymbolSearch.Contains(stripped, symbol))
+                {
+                    yield return new ArchitectureViolation("A028", source.RelativePath, source.TypeName, symbol);
+                }
+            }
+        }
+    }
+
+    /// <summary>Counts physical lines, ignoring a final newline.</summary>
+    private static int CountPhysicalLines(string text)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        int lines = 1;
+        foreach (char value in text)
+        {
+            if (value == '\n')
+            {
+                lines++;
+            }
+        }
+
+        return text[^1] == '\n' ? lines - 1 : lines;
+    }
+
+    /// <summary>
+    /// Removes comments but keeps string literal contents, so a rule about a stored
+    /// discriminator can see the literal while prose that mentions it is ignored.
+    /// </summary>
+    private static string StripComments(string source)
+    {
+        StringBuilder result = new(source.Length);
+        int index = 0;
+        while (index < source.Length)
+        {
+            char current = source[index];
+            char next = index + 1 < source.Length ? source[index + 1] : '\0';
+
+            if (current == '/' && next == '/')
+            {
+                while (index < source.Length && source[index] is not ('\n' or '\r'))
+                {
+                    index++;
+                }
+
+                result.Append(' ');
+                continue;
+            }
+
+            if (current == '/' && next == '*')
+            {
+                index += 2;
+                while (index < source.Length - 1 && !(source[index] == '*' && source[index + 1] == '/'))
+                {
+                    index++;
+                }
+
+                index = Math.Min(index + 2, source.Length);
+                result.Append(' ');
+                continue;
+            }
+
+            if (current == '"')
+            {
+                int end = SkipStringLiteral(source, index);
+                result.Append(source, index, end - index);
+                index = end;
+                continue;
+            }
+
+            result.Append(current);
+            index++;
+        }
+
+        return result.ToString();
+    }
+
+    private static int SkipStringLiteral(string source, int index)
+    {
+        bool verbatim = index > 0 && source[index - 1] == '@';
+        index++;
+        while (index < source.Length)
+        {
+            char current = source[index];
+            if (verbatim && current == '"')
+            {
+                if (index + 1 < source.Length && source[index + 1] == '"')
+                {
+                    index += 2;
+                    continue;
+                }
+
+                return index + 1;
+            }
+
+            if (!verbatim && current == '\\')
+            {
+                index += 2;
+                continue;
+            }
+
+            if (!verbatim && current == '"')
+            {
+                return index + 1;
+            }
+
+            index++;
+        }
+
+        return source.Length;
+    }
+
+    /// <summary>The class attribute that marks a page's own scroll surface (A029).</summary>
+    private const string PageContentClass = "Classes=\"PageContent\"";
+
+    /// <summary>
+    /// Files permitted to put the page-content class on a raw scroll viewer (A029).
+    /// The shared surface owns the class; the seven pages that still declare their own
+    /// surface move onto it in T-109.
+    /// </summary>
+    private static readonly HashSet<string> PageContentOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/Views/Components/ScrollablePageContent.axaml", // the shared surface
+        "AetherAprs/Views/Pages/BulletinsPage.axaml", // T-109
+        "AetherAprs/Views/Pages/DynamicBeaconingPage.axaml", // T-109
+        "AetherAprs/Views/Pages/MessagesPage.axaml", // T-109
+        "AetherAprs/Views/Pages/MessageTemplatesPage.axaml", // T-109
+        "AetherAprs/Views/Pages/ObjectsPage.axaml", // T-109
+        "AetherAprs/Views/Pages/PortsPage.axaml", // T-109
+        "AetherAprs/Views/Pages/SupportPage.axaml", // T-109
+    ];
+
+    /// <summary>
+    /// Files permitted to declare a converter in their own resources (A030). The one
+    /// home is <c>App.axaml</c>; the three pages below move onto it in T-111.
+    /// </summary>
+    private static readonly HashSet<string> PageConverterOwners =
+    [
+        with(StringComparer.Ordinal),
+        "AetherAprs/App.axaml", // the one converter home
+        "AetherAprs/Views/Pages/AddEditPortPage.axaml", // T-111
+        "AetherAprs/Views/Pages/ObjectDetailsPage.axaml", // T-111
+        "AetherAprs/Views/Pages/SettingsPage.axaml", // T-111
+    ];
+
+    /// <summary>A converter declared as an element inside a resources block (A030).</summary>
+    private static readonly Regex ConverterElement = new(
+        @"<(?:[A-Za-z_][\w.]*:)?[A-Za-z_]\w*Converter\b",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Scans AXAML for the two presentation rules: a page must not own a raw
+    /// <c>ScrollViewer</c> with the page-content class (A029), and a converter must be
+    /// declared in <c>App.axaml</c> rather than in a page's resources (A030).
+    /// </summary>
+    public static IReadOnlyList<ArchitectureViolation> ScanPresentationSurface(IEnumerable<ScannedSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        List<ArchitectureViolation> violations = [];
+
+        foreach (ScannedSource source in sources)
+        {
+            string text = source.Text;
+
+            int scroller = text.IndexOf("<ScrollViewer", StringComparison.Ordinal);
+            while (scroller >= 0)
+            {
+                int end = text.IndexOf('>', scroller);
+                string tag = end < 0 ? text[scroller..] : text[scroller..end];
+                if (tag.Contains(PageContentClass, StringComparison.Ordinal)
+                    && !PageContentOwners.Contains(source.RelativePath))
+                {
+                    violations.Add(new ArchitectureViolation(
+                        "A029", source.RelativePath, source.TypeName, PageContentClass));
+                }
+
+                scroller = end < 0 ? -1 : text.IndexOf("<ScrollViewer", end, StringComparison.Ordinal);
+            }
+
+            int resources = text.IndexOf("<UserControl.Resources>", StringComparison.Ordinal);
+            if (resources < 0)
+            {
+                continue;
+            }
+
+            int resourcesEnd = text.IndexOf("</UserControl.Resources>", resources, StringComparison.Ordinal);
+            string block = resourcesEnd < 0 ? text[resources..] : text[resources..resourcesEnd];
+            Match match = ConverterElement.Match(block);
+            if (match.Success && !PageConverterOwners.Contains(source.RelativePath))
+            {
+                violations.Add(new ArchitectureViolation(
+                    "A030", source.RelativePath, source.TypeName, match.Value));
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>Reads the shipped AXAML files, for the presentation rules.</summary>
+    public static IReadOnlyList<ScannedSource> ReadPresentationSources()
+    {
+        string root = SourceScanner.FindRepositoryRoot();
+        string directory = Path.Combine(root, "AetherAprs");
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        List<ScannedSource> sources = [];
+        foreach (string file in Directory.EnumerateFiles(directory, "*.axaml", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (relative.Contains("/obj/", StringComparison.OrdinalIgnoreCase)
+                || relative.Contains("/bin/", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            sources.Add(new ScannedSource(relative, File.ReadAllText(file)));
+        }
+
+        return sources;
+    }
+
     private static int FindClosingParenthesis(string text, int openIndex)
     {
         int depth = 0;
@@ -518,6 +1056,8 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
                 violations.AddRange(rule.FindViolations(probe)
                     .Select(symbol => new ArchitectureViolation(rule.Id, source.RelativePath, source.TypeName, symbol)));
             }
+
+            violations.AddRange(FindPhase0Violations(source, probe.Text));
         }
 
         return violations;
