@@ -1,4 +1,4 @@
-﻿<!--
+<!--
 This file is part of AetherAprs
 SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -42,14 +42,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
              Link="Android\Services\Transports\BluetoothDeviceAddress.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BluetoothKissPreamble.cs"
              Link="Android\Services\Transports\BluetoothKissPreamble.cs" />
-    <Compile Include="..\AetherAprs.Android\Services\Transports\BluetoothPermissionPrompt.cs"
-             Link="Android\Services\Transports\BluetoothPermissionPrompt.cs" />
+    <Compile Include="..\AetherAprs.Android\Services\Transports\BluetoothAccessRequest.cs"
+             Link="Android\Services\Transports\BluetoothAccessRequest.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BlockingConnectTimeout.cs"
              Link="Android\Services\Transports\BlockingConnectTimeout.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BlockingConnectRetry.cs"
              Link="Android\Services\Transports\BlockingConnectRetry.cs" />
-    <Compile Include="..\AetherAprs.Android\Services\Bluetooth\BluetoothPermissionDecision.cs"
-             Link="Android\Services\Bluetooth\BluetoothPermissionDecision.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\GattConnectionPolicy.cs"
              Link="Android\Services\Transports\GattConnectionPolicy.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Platform\AudioWriteLoop.cs"

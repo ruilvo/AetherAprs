@@ -31,14 +31,14 @@ public sealed class AndroidBluetoothClassicDeviceProvider(
     public bool IsSupported => true;
 
     public Task EnsurePermissionAsync(CancellationToken cancellationToken = default) =>
-        BluetoothPermissionPrompt.EnsureAsync(_permissions, _permissionAttention, cancellationToken);
+        BluetoothAccessRequest.EnsureAsync(_permissions, _permissionAttention, cancellationToken);
 
     public async Task<IReadOnlyList<BluetoothClassicDevice>> GetBondedDevicesAsync(
         CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(cancellationToken).ConfigureAwait(false);
 
-        BluetoothAdapter adapter = BluetoothPermissionHelper.GetAdapterOrThrow();
+        BluetoothAdapter adapter = BluetoothAdapterProvider.GetAdapterOrThrow();
         ICollection<BluetoothDevice>? bonded = adapter.BondedDevices;
         if (bonded is null || bonded.Count == 0)
         {

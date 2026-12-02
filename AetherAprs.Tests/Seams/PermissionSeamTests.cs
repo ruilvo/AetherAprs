@@ -92,6 +92,35 @@ public sealed class PermissionSeamTests
         Assert.Equal(kinds.Length, host.ShowCount);
     }
 
+    [Theory]
+    [InlineData(PermissionKind.Notifications)]
+    [InlineData(PermissionKind.Bluetooth)]
+    [InlineData(PermissionKind.Location)]
+    [InlineData(PermissionKind.BackgroundLocation)]
+    [InlineData(PermissionKind.Audio)]
+    public void Read_FoldsEveryKindByItsSatisfactionRule(PermissionKind kind)
+    {
+        // AndroidPermissionService.Read builds this array from the table and folds
+        // it with the kind's satisfaction rule; one denial still reads as granted
+        // only when the rule is Any, as it is for fine-or-coarse location.
+        (string[] permissions, PermissionSatisfaction satisfaction) =
+            PermissionKindMapping.GetRequestShape(kind);
+
+        bool[] grants = new bool[permissions.Length];
+        Array.Fill(grants, true);
+        Assert.True(PermissionKindMapping.IsSatisfied(satisfaction, grants));
+
+        if (permissions.Length < 2)
+        {
+            return;
+        }
+
+        grants[^1] = false;
+        Assert.Equal(
+            satisfaction is PermissionSatisfaction.Any,
+            PermissionKindMapping.IsSatisfied(satisfaction, grants));
+    }
+
     [Fact]
     public async Task BluetoothConnector_Denied_ReportsOnceAndThrows()
     {
@@ -101,7 +130,7 @@ public sealed class PermissionSeamTests
         IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            BluetoothPermissionPrompt.EnsureAsync(
+            BluetoothAccessRequest.EnsureAsync(
                 permissions,
                 attention,
                 TestContext.Current.CancellationToken));
@@ -122,7 +151,7 @@ public sealed class PermissionSeamTests
             .Returns(Task.FromResult(PermissionRequestResult.Granted(PermissionKind.Bluetooth)));
         IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
 
-        await BluetoothPermissionPrompt.EnsureAsync(
+        await BluetoothAccessRequest.EnsureAsync(
             permissions,
             attention,
             TestContext.Current.CancellationToken);
@@ -161,6 +190,9 @@ public sealed class PermissionSeamTests
                     $"The prompt result {prompt} is unknown."),
             };
         }
+
+        /// <inheritdoc/>
+        public PermissionGrant Read(PermissionKind kind) => PermissionGrant.Granted;
 
         /// <inheritdoc/>
         public Task<bool> OpenApplicationSettingsAsync(CancellationToken cancellationToken = default) =>

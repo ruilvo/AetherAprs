@@ -86,7 +86,7 @@ public class MainActivity : AvaloniaMainActivity
     /// <summary>
     /// Requests Bluetooth permissions and waits for user response.
     /// </summary>
-    public Task<PermissionPromptResult> RequestBluetoothPermissionAsync() =>
+    public Task<PermissionPromptResult> RequestBluetoothAccessAsync() =>
         PromptForAsync(PermissionKind.Bluetooth);
 
     /// <summary>
@@ -200,20 +200,12 @@ public class MainActivity : AvaloniaMainActivity
 
         try
         {
-            // The reporter is what the home banner reads, so a grant that changed
-            // while the application was in the background has to reach it, not only
-            // the log: a grant revoked in the system settings has to raise the
-            // warning, and a restored grant has to clear it.
-            foreach (PermissionGrantTransition transition in PermissionResumeReport.Apply(
+            // The tracker logs each change; this step only feeds the reporter the
+            // home banner reads. A grant revoked in the system settings has to raise
+            // the warning, and a restored grant has to clear it.
+            PermissionResumeReport.Apply(
                 rechecker.Recheck(),
-                app.ServiceProvider.GetService<IPermissionAttentionReporter>()))
-            {
-                _logger.LogInformation(
-                    "Permission {Permission} is now {Current} (was {Previous})",
-                    transition.Kind,
-                    transition.Result.Outcome,
-                    transition.Previous);
-            }
+                app.ServiceProvider.GetService<IPermissionAttentionReporter>());
         }
         catch (Exception exception)
         {

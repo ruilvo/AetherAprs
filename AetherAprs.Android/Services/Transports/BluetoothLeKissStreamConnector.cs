@@ -68,11 +68,11 @@ public sealed class BluetoothLeKissStreamConnector(
                     leSettings.DeviceAddress,
                     nameof(settings)),
                 context,
-                (cancellationToken) => BluetoothPermissionPrompt.EnsureAsync(
+                (cancellationToken) => BluetoothAccessRequest.EnsureAsync(
                     _permissions,
                     _permissionAttention,
                     cancellationToken),
-                BluetoothPermissionHelper.GetAdapterOrThrow,
+                BluetoothAdapterProvider.GetAdapterOrThrow,
                 static adapter => adapter.IsEnabled,
                 static (adapter, address) => adapter.GetRemoteDevice(address),
                 cancellationToken).ConfigureAwait(false);

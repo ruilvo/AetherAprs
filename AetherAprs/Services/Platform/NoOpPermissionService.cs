@@ -21,6 +21,9 @@ public sealed class NoOpPermissionService : IPermissionService
         Task.FromResult(PermissionRequestResult.Granted(kind));
 
     /// <inheritdoc/>
+    public PermissionGrant Read(PermissionKind kind) => PermissionGrant.Granted;
+
+    /// <inheritdoc/>
     public Task<bool> OpenApplicationSettingsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
 }

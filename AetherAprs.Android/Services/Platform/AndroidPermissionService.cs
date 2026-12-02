@@ -12,6 +12,8 @@ using AetherAprs.Services.Platform;
 
 using Android.Content;
 
+using AndroidX.Core.Content;
+
 using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.Android.Services.Platform;
@@ -108,14 +110,16 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
     /// <summary>
     /// Reads the current grant for a permission without prompting the operator,
     /// so a resumed activity can notice a grant revoked or restored in the system
-    /// settings.
+    /// settings and a background service can decide whether it may keep working.
     /// </summary>
     /// <param name="kind">The permission to read.</param>
     /// <returns>The grant state, or <see cref="PermissionGrant.Unsupported"/>.</returns>
     public PermissionGrant Read(PermissionKind kind)
     {
-        MainActivity? activity = MainActivity.Instance;
-        if (activity == null || activity.IsDestroyed)
+        // A background service has no activity to ask, but the application context
+        // can still answer every grant. Only prompting needs the activity.
+        Context context = global::Android.App.Application.Context;
+        if (context is null)
         {
             // No host means no honest answer; guessing "denied" would record an
             // operator choice that never happened.
@@ -131,12 +135,12 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
 
             if (kind == PermissionKind.BatteryOptimization)
             {
-                if (activity.GetSystemService(global::Android.Content.Context.PowerService) is not global::Android.OS.PowerManager powerManager)
+                if (context.GetSystemService(global::Android.Content.Context.PowerService) is not global::Android.OS.PowerManager powerManager)
                 {
                     return PermissionGrant.Unsupported;
                 }
 
-                return powerManager.IsIgnoringBatteryOptimizations(activity.PackageName!)
+                return powerManager.IsIgnoringBatteryOptimizations(context.PackageName!)
                     ? PermissionGrant.Granted
                     : PermissionGrant.Denied;
             }
@@ -146,7 +150,7 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
             bool[] grants = new bool[permissions.Length];
             for (int index = 0; index < permissions.Length; index++)
             {
-                grants[index] = IsGranted(activity, permissions[index]);
+                grants[index] = IsGranted(context, permissions[index]);
             }
 
             bool granted = PermissionKindMapping.IsSatisfied(satisfaction, grants);
@@ -182,8 +186,8 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
         return transitions;
     }
 
-    private static bool IsGranted(MainActivity activity, string permission) =>
-        activity.CheckSelfPermission(permission) == global::Android.Content.PM.Permission.Granted;
+    private static bool IsGranted(Context context, string permission) =>
+        ContextCompat.CheckSelfPermission(context, permission) == global::Android.Content.PM.Permission.Granted;
 
     private static bool IsRequiredOnThisPlatform(PermissionKind kind) => kind switch
     {
@@ -206,7 +210,7 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
         PermissionKind kind) => kind switch
         {
             PermissionKind.Notifications => activity.RequestNotificationPermissionAsync(),
-            PermissionKind.Bluetooth => activity.RequestBluetoothPermissionAsync(),
+            PermissionKind.Bluetooth => activity.RequestBluetoothAccessAsync(),
             PermissionKind.Location => RequestLocationAsync(activity),
             PermissionKind.BackgroundLocation => RequestBackgroundLocationAsync(activity),
             PermissionKind.Audio => activity.RequestAudioPermissionAsync(),

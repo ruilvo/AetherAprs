@@ -13,14 +13,12 @@ using AetherAprs.Services.Platform;
 
 using Android;
 using Android.Content;
-using Android.Content.PM;
 using Android.Gms.Common;
 using Android.Gms.Location;
 using Android.Locations;
 using Android.OS;
 
 using AndroidX.Core.App;
-using AndroidX.Core.Content;
 
 using Microsoft.Extensions.Logging;
 
@@ -32,7 +30,9 @@ namespace AetherAprs.Android.Services.Platform;
 /// fast first fix even indoors) and falls back to a concurrent multi-provider
 /// race via Android's LocationManager on devices without Google Play Services.
 /// </summary>
-public class LocationService(ILogger<LocationService>? logger = null) : ILocationService
+public class LocationService(
+    IPermissionService permissions,
+    ILogger<LocationService>? logger = null) : ILocationService
 {
     // Interval for fused provider update requests (first fix is what matters;
     // updates are removed as soon as one fix arrives).
@@ -48,6 +48,8 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
     private static readonly TimeSpan FusedRequestTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LocationManagerRequestTimeout = TimeSpan.FromSeconds(30);
 
+    private readonly IPermissionService _permissions =
+        permissions ?? throw new ArgumentNullException(nameof(permissions));
     private readonly ILogger<LocationService>? _logger = logger;
 
     /// <inheritdoc/>
@@ -70,28 +72,16 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
     /// <inheritdoc/>
     public async Task<bool> RequestLocationPermissionAsync()
     {
-        // Check if we already have permission
-        if (HasLocationPermission())
-        {
-            return true;
-        }
-
-        MainActivity? activity = MainActivity.Instance;
-        if (activity == null)
-        {
-            return false;
-        }
-
-        // The activity owns the queue's request id and result, so there is one
-        // source of truth for a location prompt and no second listener can settle
-        // the wait and attribute the grant to the wrong caller.
-        return await activity.RequestLocationPermissionsAsync().ConfigureAwait(false);
+        PermissionRequestResult result = await _permissions
+            .RequestAsync(PermissionKind.Location)
+            .ConfigureAwait(false);
+        return result.Outcome == PermissionOutcome.Granted;
     }
 
     /// <inheritdoc/>
     public async Task<LocationData> GetCurrentLocationAsync(CancellationToken cancellationToken = default)
     {
-        if (!HasLocationPermission())
+        if (!IsLocationGranted())
         {
             throw new InvalidOperationException("Location permission not granted. Call RequestLocationPermissionAsync first.");
         }
@@ -132,13 +122,8 @@ public class LocationService(ILogger<LocationService>? logger = null) : ILocatio
         return await GetCurrentLocationViaLocationManagerAsync(locationManager, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool HasLocationPermission()
-    {
-        Context context = global::Android.App.Application.Context;
-        bool fineLocationGranted = ContextCompat.CheckSelfPermission(context, Manifest.Permission.AccessFineLocation) == Permission.Granted;
-        bool coarseLocationGranted = ContextCompat.CheckSelfPermission(context, Manifest.Permission.AccessCoarseLocation) == Permission.Granted;
-        return fineLocationGranted || coarseLocationGranted;
-    }
+    private bool IsLocationGranted() =>
+        _permissions.Read(PermissionKind.Location).Status == PermissionGrantStatus.Granted;
 
     private static bool IsGooglePlayServicesAvailable()
     {

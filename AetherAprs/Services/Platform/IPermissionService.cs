@@ -25,6 +25,16 @@ public interface IPermissionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reads the current grant without prompting the operator.
+    /// </summary>
+    /// <param name="kind">The permission to read.</param>
+    /// <returns>
+    /// The current grant, or <see cref="PermissionGrant.Unsupported"/> when the
+    /// platform cannot answer right now.
+    /// </returns>
+    PermissionGrant Read(PermissionKind kind);
+
+    /// <summary>
     /// Opens this application's settings page so the operator can grant a permission
     /// the platform will no longer prompt for.
     /// </summary>

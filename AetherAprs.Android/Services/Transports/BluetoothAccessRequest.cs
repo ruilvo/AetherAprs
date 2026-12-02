@@ -21,7 +21,7 @@ namespace AetherAprs.Android.Services.Transports;
 /// one boundary between the permission vocabulary and the connector's failures: it
 /// reports every outcome and throws only after the service has classified it.
 /// </remarks>
-internal static class BluetoothPermissionPrompt
+internal static class BluetoothAccessRequest
 {
     /// <summary>
     /// Ensures the Bluetooth permission is granted, throwing the connector's
