@@ -55,6 +55,12 @@ public sealed class AprsRfModem : IAprsModem, IAsyncDisposable
     public event EventHandler<Exception>? ReceiveError;
 
     /// <summary>
+    /// A KISS port hands bytes to, and takes bytes from, a TNC that owns the modem,
+    /// so this layer decodes no samples and the TNC keys the transmitter.
+    /// </summary>
+    public ModemCapabilities Capabilities => ModemCapabilities.NoLocalDecoder;
+
+    /// <summary>
     /// Starts the modem's receive loop and hooks the underlying KISS modem events.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if already started.</exception>

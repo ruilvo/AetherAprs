@@ -32,6 +32,18 @@ There is a second, quieter need: tests. A capability value is a fact a test can 
 is not offered on this device" is testable; "the UI does not show it" is only testable through the view
 model, which adds UI coupling to a DSP concern.
 
+Edit made while implementing this decision (T-020). Three details changed as the code was written,
+and the record follows the code:
+
+- `MinimumSampleRate` is a `SampleRate?`, not an `int`. A rate that can only be positive is a value
+  object (ADR-0034), and `null` is how a modem that decodes no samples at all states that — `SampleRate`
+  cannot hold the `0` this ADR's rule 5 proposed.
+- `ModemCapabilities` lives in `Modems/`, beside `ModemProfile` and `ModemMode`, rather than in
+  `Modems/Aprs/`. It is a fact about a modem, and `IAprsModem` is its reader; both folders satisfy
+  `DependencyDirectionTests`.
+- `RequiresNetworkConnection` is kept although the roadmap's task summary lists four fields. This ADR
+  requires it and the APRS-IS modem needs it to answer honestly.
+
 ## Decision
 
 Add a capability query to `IAprsModem`, as a synchronous property returning an immutable record:

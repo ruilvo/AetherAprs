@@ -21,6 +21,7 @@ public sealed record ModemProfile
         Hertz deviation,
         bool scrambled,
         DetectorKind detector,
+        SampleRate minimumSampleRate,
         Hertz? tuneOffset = null)
     {
         Mode = mode;
@@ -30,6 +31,7 @@ public sealed record ModemProfile
         Deviation = deviation;
         Scrambled = scrambled;
         Detector = detector;
+        MinimumSampleRate = minimumSampleRate;
         TuneOffset = tuneOffset ?? Hertz.Zero;
     }
 
@@ -56,6 +58,12 @@ public sealed record ModemProfile
 
     /// <summary>The detector that recovers symbols from the signal.</summary>
     public DetectorKind Detector { get; }
+
+    /// <summary>
+    /// The lowest sample rate at which this mode produces symbols (ADR-0017). A
+    /// device below the floor is refused rather than left to produce garbage.
+    /// </summary>
+    public SampleRate MinimumSampleRate { get; }
 
     /// <summary>The per-port tuning offset; the catalog row is <see cref="Hertz.Zero"/>.</summary>
     public Hertz TuneOffset { get; }

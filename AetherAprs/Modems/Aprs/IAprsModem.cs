@@ -20,6 +20,13 @@ namespace AetherAprs.Modems.Aprs;
 public interface IAprsModem
 {
     /// <summary>
+    /// Gets what this modem can do (ADR-0005). The answer comes from the modem's
+    /// configuration and its device facts, so it is available before
+    /// <see cref="Start"/> and never depends on live connection state.
+    /// </summary>
+    ModemCapabilities Capabilities { get; }
+
+    /// <summary>
     /// Raised when a valid APRS packet has been received and parsed.
     /// </summary>
     event EventHandler<AprsPacket>? PacketReceived;

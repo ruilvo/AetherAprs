@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Ports;
 using AetherAprs.Tests.Helpers;
 
@@ -88,6 +89,8 @@ public sealed class PortSessionStartOutcomeTests
     private sealed class ScriptedModem : IPortModem
     {
         public string TransportName => "Scripted";
+
+        public ModemCapabilities Capabilities => ModemCapabilities.NoLocalDecoder;
 
         public event EventHandler<AprsPacket>? PacketReceived;
 

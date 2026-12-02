@@ -70,7 +70,27 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _demodulator = new AfskDemodulator(SampleRate.FromDevice(audioStream.SampleRate), profile);
         _modulator = new AfskModulator(profile);
         _logger = loggerFactory?.CreateLogger<AfskModem>() ?? NullLogger<AfskModem>.Instance;
+        Capabilities = new ModemCapabilities(
+            [profile.Mode],
+            profile.MinimumSampleRate,
+            canTransmit: true,
+            canKeyTransmitter: ResolveCanKeyTransmitter(settings, ptt),
+            requiresNetworkConnection: false);
     }
+
+    /// <summary>
+    /// Decides whether this port keys the transmitter itself. A platform without a
+    /// physical PTT control can only rely on the radio's VOX, and an operator who
+    /// selected VOX asked the modem not to key at all.
+    /// </summary>
+    private static bool ResolveCanKeyTransmitter(AfskSettings settings, IPttService ptt) =>
+        settings.PttMode switch
+        {
+            PttMode.Vox => false,
+            PttMode.SpeakerMic => ptt.SupportsPhysicalPtt,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(settings), settings.PttMode, "Unknown PTT mode."),
+        };
 
     /// <summary>
     /// Resolves the mode profile this port decodes. <see cref="AfskSettings"/> gains a
@@ -88,6 +108,9 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
 
     /// <inheritdoc/>
     public event EventHandler<Exception>? ReceiveError;
+
+    /// <inheritdoc/>
+    public ModemCapabilities Capabilities { get; }
 
     /// <summary>
     /// Starts audio capture and the demodulation pipeline.

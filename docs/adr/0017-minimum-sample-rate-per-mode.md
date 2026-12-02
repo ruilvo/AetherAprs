@@ -30,6 +30,11 @@ So the floor is a per-mode fact, and the question is what the app does when the 
 
 Three options: refuse the mode, allow it with a warning, or attempt it and let it fail.
 
+Edit made while implementing this decision (T-020). `ModemProfile.MinimumSampleRate` and the three
+catalog values in the table above landed with the capability query (ADR-0005), one milestone before the
+two enforcement points. The field exists and is reported; refusing to save or start a mode below its
+floor is still M2's work, so this decision is implemented in two steps.
+
 ## Decision
 
 **`MinimumSampleRate` is a required field of `ModemProfile` (ADR-0007), and a port refuses to save or

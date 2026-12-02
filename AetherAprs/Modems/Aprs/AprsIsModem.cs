@@ -114,6 +114,12 @@ public sealed class AprsIsModem : IAprsModem, IAsyncDisposable
     public event EventHandler<Exception>? ReceiveError;
 
     /// <summary>
+    /// APRS-IS is a TCP session: it carries no modem of its own, so it decodes no
+    /// samples and cannot key a transmitter.
+    /// </summary>
+    public ModemCapabilities Capabilities => ModemCapabilities.NetworkLink;
+
+    /// <summary>
     /// Gets a task that completes once the current connection is authenticated.
     /// </summary>
     /// <remarks>

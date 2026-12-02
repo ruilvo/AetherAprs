@@ -13,6 +13,7 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Modems.Kiss;
@@ -173,6 +174,9 @@ internal sealed class OwnedPortModem(
 
     /// <inheritdoc />
     public string TransportName { get; } = transportName;
+
+    /// <inheritdoc />
+    public ModemCapabilities Capabilities => modem.Capabilities;
 
     /// <inheritdoc />
     public event EventHandler<AprsPacket>? PacketReceived

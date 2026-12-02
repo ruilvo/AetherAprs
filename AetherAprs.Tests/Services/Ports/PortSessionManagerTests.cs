@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Modems;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Services.Ports;
 using AetherAprs.Tests.Helpers;
@@ -454,6 +455,8 @@ public sealed class PortSessionManagerTests
         private int _disposeCount;
 
         public string TransportName => "Scripted";
+
+        public ModemCapabilities Capabilities => ModemCapabilities.NoLocalDecoder;
 
         public event EventHandler<AprsPacket>? PacketReceived;
 

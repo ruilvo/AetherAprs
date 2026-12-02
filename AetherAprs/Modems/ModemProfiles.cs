@@ -21,7 +21,8 @@ public static class ModemProfiles
         Hertz.From(2200.0),
         Hertz.Zero,
         scrambled: false,
-        DetectorKind.Correlator);
+        DetectorKind.Correlator,
+        SampleRate.FromDevice(8000));
 
     private static readonly ModemProfile Hf300 = new(
         ModemMode.Hf300,
@@ -30,7 +31,8 @@ public static class ModemProfiles
         Hertz.From(1800.0),
         Hertz.Zero,
         scrambled: false,
-        DetectorKind.Discriminator);
+        DetectorKind.Discriminator,
+        SampleRate.FromDevice(8000));
 
     private static readonly ModemProfile G3Ruh9600 = new(
         ModemMode.G3Ruh_9600,
@@ -39,7 +41,8 @@ public static class ModemProfiles
         Hertz.Zero,
         Hertz.From(4800.0),
         scrambled: true,
-        DetectorKind.Discriminator);
+        DetectorKind.Discriminator,
+        SampleRate.CdAudio);
 
     /// <summary>Returns the canonical profile for a mode.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The mode has no catalog row.</exception>
