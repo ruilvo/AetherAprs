@@ -373,9 +373,12 @@ public sealed class SessionCoordinatorTests
         public int FailuresBeforeSuccess { get; set; }
         public bool BlockConnect { get; set; }
         public bool BlockDisconnect { get; set; }
+        public bool Live { get; set; } = true;
         public int ConnectAttempts { get; private set; }
         public int DisconnectAttempts { get; private set; }
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsLive(Guid portId) => Live;
 
         public async Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
         {

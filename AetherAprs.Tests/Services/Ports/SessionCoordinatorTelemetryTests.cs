@@ -149,6 +149,8 @@ public sealed class SessionCoordinatorTelemetryTests
             return Task.CompletedTask;
         }
 
+        public bool IsLive(Guid portId) => true;
+
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 

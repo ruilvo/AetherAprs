@@ -55,6 +55,16 @@ public interface ISessionPortController
 {
     Task ConnectAsync(Guid portId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the port has a live session right now.
+    /// </summary>
+    /// <remarks>
+    /// The coordinator reads this after a connect attempt instead of assuming the
+    /// return of <see cref="ConnectAsync"/> means a transport opened. The answer comes
+    /// from the mechanism that owns liveness, so policy moves only on a fact.
+    /// </remarks>
+    bool IsLive(Guid portId);
+
     Task DisconnectAsync(Guid portId, CancellationToken cancellationToken);
 
     /// <summary>
@@ -447,10 +457,26 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             return connected;
         }
 
+        _ = TryApplyPortTransition(portId, PortSessionTrigger.Connect);
+
         try
         {
             await _portController.ConnectAsync(portId, cancellationToken).ConfigureAwait(false);
-            return new PortSessionStatus(portId, PortSessionState.Connected);
+
+            if (!_portController.IsLive(portId))
+            {
+                return FailOneShot(
+                    portId,
+                    $"Port {portId} did not stay live after a one-shot connect.");
+            }
+
+            _ = TryApplyPortTransition(portId, PortSessionTrigger.Connected);
+
+            // The observation is now in _ports; return it instead of a synthesised
+            // status, so FindStatus and the caller can never disagree.
+            return FindStatus(portId)
+                ?? throw new InvalidOperationException(
+                    $"Port {portId} lost its status after a one-shot connect.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -466,8 +492,23 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
                 DiagnosticSeverity.Warning,
                 "ConnectOnce",
                 $"A one-shot port connect failed: {exception.Message}");
-            return new PortSessionStatus(portId, PortSessionState.Degraded, Error: exception.Message);
+            return FailOneShot(portId, exception.Message);
         }
+    }
+
+    /// <summary>
+    /// Records a one-shot connect that produced no live session, so the caller and
+    /// <see cref="FindStatus"/> carry the same degraded fact.
+    /// </summary>
+    private PortSessionStatus FailOneShot(Guid portId, string error)
+    {
+        _ = TryApplyPortTransition(
+            portId,
+            PortSessionTrigger.Faulted,
+            status => status with { Error = error });
+
+        return FindStatus(portId)
+            ?? new PortSessionStatus(portId, PortSessionState.Degraded, Error: error);
     }
 
     /// <inheritdoc />
@@ -941,6 +982,15 @@ public sealed class SessionCoordinator : IAsyncDisposable, IPortSessionSuperviso
             try
             {
                 await _portController.ConnectAsync(portId, cancellationToken).ConfigureAwait(false);
+
+                if (!_portController.IsLive(portId))
+                {
+                    // A connect that returns without a live session is a fault, not a
+                    // success: the mechanism owns the fact, the return value does not.
+                    throw new InvalidOperationException(
+                        $"Port {portId} returned from connect without a live session.");
+                }
+
                 _ = TryApplyPortTransition(
                     portId,
                     PortSessionTrigger.Connected,

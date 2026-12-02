@@ -60,6 +60,7 @@ public sealed class RestartResumeTests
         ISessionPortController controller = Substitute.For<ISessionPortController>();
         controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
+        controller.IsLive(Arg.Any<Guid>()).Returns(true);
 
         await using SessionCoordinator coordinator = CreateCoordinator(store, controller);
         IPortService portService = CreatePortService(stillEnabled, disabledSince);

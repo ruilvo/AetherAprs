@@ -118,6 +118,78 @@ public sealed class PortSessionSeamTests
         Assert.Equal(settled.State == PortSessionState.Connected, manager.IsRunning(portId));
     }
 
+    [Fact]
+    public async Task ConnectOnce_ReportsTheObservedStateNotAnAssumption()
+    {
+        Guid portId = Guid.NewGuid();
+
+        // A modem whose Start does nothing: ConnectAsync returns, but no session is
+        // live. The coordinator must report that fact, not assume Connected.
+        ScriptedPortController controller = new() { Live = false };
+
+        await using SessionCoordinator coordinator = new(
+            controller,
+            new InMemoryStateStore(),
+            delayAsync: (_, _) => Task.CompletedTask,
+            diagnosticPersistInterval: TimeSpan.Zero);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus status = await coordinator.ConnectOnceAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+
+        PortSessionStatus? observed = coordinator.FindStatus(portId);
+        Assert.NotNull(observed);
+        Assert.Equal(PortSessionState.Degraded, observed.State);
+        Assert.Equal(observed, status);
+    }
+
+    [Fact]
+    public async Task Reconnect_ReportsConnectedOnlyWhenTheManagerIsLive()
+    {
+        Guid portId = Guid.NewGuid();
+        ScriptedPortController controller = new() { Live = true };
+
+        TaskCompletionSource reconnectParked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            _ = delay;
+            reconnectParked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using SessionCoordinator coordinator = new(
+            controller,
+            new InMemoryStateStore(),
+            delayAsync: DelayAsync,
+            diagnosticPersistInterval: TimeSpan.Zero);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus started = await coordinator.StartPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(PortSessionState.Connected, started.State);
+
+        // The transport faulted, so the manager no longer holds a live session. The
+        // reconnect attempt returns from ConnectAsync without a live session and must
+        // never be reported as Connected.
+        controller.Live = false;
+        await coordinator.ReportPortFaultAsync(
+            portId,
+            new IOException("socket lost"),
+            TestContext.Current.CancellationToken);
+
+        await reconnectParked.Task.WaitAsync(
+            TestTimeouts.TestTimeout,
+            TestContext.Current.CancellationToken);
+
+        PortSessionStatus? settled = coordinator.FindStatus(portId);
+        Assert.NotNull(settled);
+        Assert.Equal(PortSessionState.Degraded, settled.State);
+        Assert.NotEqual(PortSessionState.Connected, settled.State);
+        Assert.Equal(2, controller.ConnectAttempts);
+    }
+
     private static TestPortService.PortRuntime CreateRuntime(
         TempAppDatabase db,
         IPortSessionManager manager)
@@ -199,5 +271,39 @@ public sealed class PortSessionSeamTests
         public void RaiseReceiveError(Exception exception) => ReceiveError?.Invoke(this, exception);
 
         public void RaisePacketReceived(AprsPacket packet) => PacketReceived?.Invoke(this, packet);
+    }
+
+    /// <summary>
+    /// The coordinator's collaborator with the mechanism behind it; <see cref="Live"/>
+    /// is the fact the real manager would report.
+    /// </summary>
+    private sealed class ScriptedPortController : ISessionPortController
+    {
+        public bool Live { get; set; }
+
+        public int ConnectAttempts { get; private set; }
+
+        public Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
+        {
+            ConnectAttempts++;
+            return Task.CompletedTask;
+        }
+
+        public bool IsLive(Guid portId) => Live;
+
+        public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task ForgetAsync(Guid portId, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class InMemoryStateStore : ISessionStateStore
+    {
+        public Task<SessionSnapshot?> LoadAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<SessionSnapshot?>(null);
+
+        public Task SaveAsync(SessionSnapshot snapshot, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 }

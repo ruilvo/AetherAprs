@@ -86,6 +86,7 @@ public sealed class SessionStartupTests
         ISessionPortController controller = Substitute.For<ISessionPortController>();
         controller.ConnectAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
+        controller.IsLive(Arg.Any<Guid>()).Returns(true);
 
         ISessionStateStore store = Substitute.For<ISessionStateStore>();
         store.LoadAsync(Arg.Any<CancellationToken>())

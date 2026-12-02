@@ -160,6 +160,8 @@ public sealed class DiagnosticsTests
         public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public bool IsLive(Guid portId) => true;
+
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 

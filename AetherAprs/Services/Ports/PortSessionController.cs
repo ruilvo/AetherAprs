@@ -83,6 +83,8 @@ public sealed class PortSessionController(
         }
     }
 
+    public bool IsLive(Guid portId) => sessionManager.IsRunning(portId);
+
     public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
         // A failed stop has already been reported by the session manager and has
         // released the port, so the coordinator only needs to know the session is

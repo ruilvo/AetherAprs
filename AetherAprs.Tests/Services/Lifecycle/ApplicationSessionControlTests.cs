@@ -208,6 +208,8 @@ public sealed class ApplicationSessionControlTests
         public int DisconnectAttempts { get; private set; }
         public TaskCompletionSource ConnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public bool IsLive(Guid portId) => true;
+
         public async Task ConnectAsync(Guid portId, CancellationToken cancellationToken)
         {
             ConnectAttempts++;
@@ -237,6 +239,8 @@ public sealed class ApplicationSessionControlTests
     {
         public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public bool IsLive(Guid portId) => true;
+
         public Task DisconnectAsync(Guid portId, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("simulated disconnect failure");
 
@@ -261,6 +265,8 @@ public sealed class ApplicationSessionControlTests
         public void ReleaseDisconnect() => _gate.TrySetResult();
 
         public Task ConnectAsync(Guid portId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public bool IsLive(Guid portId) => true;
 
         public async Task DisconnectAsync(Guid portId, CancellationToken cancellationToken)
         {
