@@ -39,6 +39,25 @@ public class AfskDspTests
         Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
     }
 
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public void Modulate_ThenDemodulate_RecoversFrameAtEveryProductionRate(int sampleRateHz)
+    {
+        // The device capture rate is 44100 Hz and the tests have only ever run at 48000;
+        // the front end's filter coefficients and the delay it compensates both derive
+        // from the sample rate, so both shipped rates are pinned here.
+        SampleRate sampleRate = SampleRate.FromDevice(sampleRateHz);
+        byte[] data = Encoding.ASCII.GetBytes("APRS TEST 123");
+        byte[] bits = HdlcFramer.Encode(data);
+        float[] samples = Modulator.Modulate(bits, sampleRate);
+
+        AfskDemodulator demodulator = new(sampleRate, Bell202);
+        List<byte[]> frames = [.. demodulator.Process(samples), .. demodulator.Flush()];
+
+        Assert.Contains(frames, f => f.AsSpan().SequenceEqual(data));
+    }
+
     [Fact]
     public void Modulate_ThenDemodulate_StuffedFrameRoundTrips()
     {
