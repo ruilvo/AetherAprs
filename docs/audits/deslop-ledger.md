@@ -401,3 +401,4 @@ One row per finding closed by a Phase 0 task, with the commit that closed it.
 | ID | Closed in | Note |
 |---|---|---|
 | C2-001 | `6a7edbf` | `RaiseTransportFault` detaches the session and bumps the generation before it raises `TransportFaulted`; `AetherAprs.Tests/Seams/PortSessionSeamTests.cs` asserts the ordering and that the coordinator and manager agree the port is down. |
+| C2-004 | `95acad9` | `PortSessionStartOutcome` is a closed enum with explicit values; `PortSessionStartResult` carries the outcome and the optional error, and `PortSessionController` treats `AlreadyRunning` as a failed connect. `PortSessionStartOutcomeTests` pins the numbers and the refusal semantics. |
