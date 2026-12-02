@@ -38,6 +38,13 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// </summary>
     private const int CaptureBlockMilliseconds = 250;
 
+    /// <summary>
+    /// Blocks the ring may hold between the capture loop and the decode loop: about two
+    /// seconds of audio at the block duration above, which absorbs a decode hiccup
+    /// without holding a stale transmission.
+    /// </summary>
+    private const int RingCapacityBlocks = 8;
+
     private readonly AfskDemodulator _demodulator;
     private readonly AfskModulator _modulator;
     private readonly IAudioCaptureSession _capture;
@@ -49,6 +56,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     private readonly Lock _lifecycleLock = new();
     private CancellationTokenSource? _captureCts;
     private Task? _captureTask;
+    private ModemDspWorker? _dspWorker;
     private bool _started;
     private bool _disposed;
 
@@ -128,24 +136,24 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The counters come from the demodulator, which is the only owner of them. No
-    /// block is dropped today because the capture session reads one block at a time;
-    /// the per-port DSP worker reports its own drops in a later slice (ADR-0011).
-    /// FX.25 repaired bytes stay zero until M3 installs the decoder.
+    /// The counters come from the demodulator, which is the only owner of them, and the
+    /// drop count from the DSP worker's ring (ADR-0011). FX.25 repaired bytes stay zero
+    /// until M3 installs the decoder.
     /// </remarks>
     public ModemStatistics? Statistics => new(
         _demodulator.FramesDecoded,
         _demodulator.FramesRejectedByFcs,
         _demodulator.EstimatedOffset,
         _demodulator.TimingError,
-        0,
+        _dspWorker?.DroppedBlocks ?? 0,
         _capture.SampleRate,
         _capture.ChannelCount,
         0,
         _demodulator.OffsetLocked);
 
     /// <summary>
-    /// Starts the receive loop over the port's own capture session.
+    /// Starts the decode loop and then the receive loop over the port's own capture
+    /// session.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if already started.</exception>
     public void Start()
@@ -160,11 +168,19 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             }
 
             _captureCts = new CancellationTokenSource();
+
+            // Decoding runs on the worker's loop, so the capture loop only copies
+            // samples into the ring and never demodulates on the device's callback path.
+            SampleRing ring = new(RingCapacityBlocks);
+            ModemDspWorker dspWorker = new(ring, ProcessBlock);
+            _dspWorker = dspWorker;
+            dspWorker.Start();
+
             _started = true;
 
             // The loop is stored and awaited by StopAsync, so nothing is left running
             // unattended when the port closes.
-            _captureTask = CaptureLoopAsync(_captureCts.Token);
+            _captureTask = CaptureLoopAsync(ring, _captureCts.Token);
         }
 
         _logger.LogInformation(
@@ -174,10 +190,15 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The receive loop stops first, so no further block is offered, and the decode loop
+    /// is then drained before the modem reports that it stopped.
+    /// </remarks>
     public async Task StopAsync()
     {
         CancellationTokenSource? captureCts;
         Task? captureTask;
+        ModemDspWorker? dspWorker;
 
         lock (_lifecycleLock)
         {
@@ -188,8 +209,10 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
 
             captureCts = _captureCts;
             captureTask = _captureTask;
+            dspWorker = _dspWorker;
             _captureCts = null;
             _captureTask = null;
+            _dspWorker = null;
             _started = false;
         }
 
@@ -199,6 +222,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         }
 
         await captureCts.CancelAsync().ConfigureAwait(false);
+
         if (captureTask is not null)
         {
             try
@@ -209,6 +233,11 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             {
                 // Expected on cancellation.
             }
+        }
+
+        if (dspWorker is not null)
+        {
+            await dspWorker.DisposeAsync().ConfigureAwait(false);
         }
 
         captureCts.Dispose();
@@ -292,7 +321,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             packet.Source);
     }
 
-    private async Task CaptureLoopAsync(CancellationToken cancellationToken)
+    private async Task CaptureLoopAsync(SampleRing ring, CancellationToken cancellationToken)
     {
         int blockLength = Math.Max(1, _capture.SampleRate.Value * CaptureBlockMilliseconds / 1000);
         Memory<float> buffer = new float[blockLength];
@@ -316,19 +345,26 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
                 return;
             }
 
-            try
+            // The device's path only hands the block over. Decoding runs on the DSP
+            // worker, so a slow decode costs dropped blocks instead of stalled capture.
+            ring.TryWrite(buffer.Span[..read]);
+        }
+    }
+
+    private void ProcessBlock(float[] block)
+    {
+        try
+        {
+            foreach (byte[] frame in _demodulator.Process(block))
             {
-                foreach (byte[] frame in _demodulator.Process(buffer.Span[..read]))
-                {
-                    AprsPacket packet = Ax25Parser.ParseFrame(frame);
-                    PacketReceived?.Invoke(this, packet);
-                }
+                AprsPacket packet = Ax25Parser.ParseFrame(frame);
+                PacketReceived?.Invoke(this, packet);
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Error decoding AFSK audio block.");
-                ReceiveError?.Invoke(this, ex);
-            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error decoding AFSK audio block.");
+            ReceiveError?.Invoke(this, ex);
         }
     }
 
