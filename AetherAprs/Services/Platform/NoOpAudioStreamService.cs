@@ -4,6 +4,8 @@
 
 using System;
 
+using SampleRateValue = AetherAprs.Models.Quantities.SampleRate;
+
 namespace AetherAprs.Services.Platform;
 
 /// <summary>
@@ -13,7 +15,7 @@ namespace AetherAprs.Services.Platform;
 public sealed class NoOpAudioStreamService : IAudioStreamService
 {
     /// <inheritdoc/>
-    public int SampleRate => 44100;
+    public int SampleRate => SampleRateValue.CdAudio.Value;
 
     /// <inheritdoc/>
     public event EventHandler<float[]>? SamplesAvailable

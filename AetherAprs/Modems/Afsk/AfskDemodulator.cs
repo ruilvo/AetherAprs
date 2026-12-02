@@ -5,18 +5,20 @@
 using System;
 using System.Collections.Generic;
 
+using AetherAprs.Models.Quantities;
+
 namespace AetherAprs.Modems.Afsk;
 
 /// <summary>
-/// Bell 202 AFSK demodulator: converts a PCM float sample stream back into
-/// decoded AX.25 frames.
+/// AFSK demodulator: converts a PCM float sample stream back into decoded AX.25
+/// frames.
 ///
-/// The signal is sliced into 1200-baud bit periods on a grid derived from the
-/// sample rate. Each bit period is scored for mark (1200 Hz) and space
-/// (2200 Hz) energy using a two-bin discrete Fourier transform; the larger bin
-/// selects the tone. Consecutive tones are NRZI-decoded (a tone change is a 0,
-/// a held tone is a 1) and fed to an <see cref="HdlcDeframer"/> that
-/// reassembles HDLC frames and verifies their CRC-16/X.25 FCS.
+/// The signal is sliced into bit periods on a grid derived from the sample rate
+/// and the caller's symbol rate. Each bit period is scored for mark and space
+/// energy using a two-bin discrete Fourier transform at the caller's tone pair;
+/// the larger bin selects the tone. Consecutive tones are NRZI-decoded (a tone
+/// change is a 0, a held tone is a 1) and fed to an <see cref="HdlcDeframer"/>
+/// that reassembles HDLC frames and verifies their CRC-16/X.25 FCS.
 /// </summary>
 /// <remarks>
 /// The bit clock is recovered from the known baud rate and sample rate on a
@@ -24,7 +26,7 @@ namespace AetherAprs.Modems.Afsk;
 /// clean synthesized signal (zero drift) round-trips exactly. A PLL for
 /// real-world sample-clock drift is a later slice.
 ///
-/// The NRZI reference tone before the first bit is mark (1200 Hz), matching the
+/// The NRZI reference tone before the first bit is mark, matching the
 /// modulator's initial state, so the leading flag bit decodes correctly.
 /// </remarks>
 public sealed class AfskDemodulator
@@ -32,6 +34,8 @@ public sealed class AfskDemodulator
     private const double TwoPi = 2.0 * Math.PI;
 
     private readonly int _sampleRate;
+    private readonly double _markFrequency;
+    private readonly double _spaceFrequency;
     private readonly double _samplesPerBit;
 
     // Bit-grid state. _sampleIndex is the global sample position; the current
@@ -56,20 +60,20 @@ public sealed class AfskDemodulator
     /// <summary>
     /// Initializes a new instance of <see cref="AfskDemodulator"/>.
     /// </summary>
-    /// <param name="sampleRate">The input sample rate in hertz.</param>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown if <paramref name="sampleRate"/> is not positive.
-    /// </exception>
-    public AfskDemodulator(int sampleRate)
+    /// <param name="sampleRate">The input sample rate.</param>
+    /// <param name="markFrequency">The mark tone frequency.</param>
+    /// <param name="spaceFrequency">The space tone frequency.</param>
+    /// <param name="baudRate">The symbol rate the bits are keyed at.</param>
+    public AfskDemodulator(
+        SampleRate sampleRate,
+        Hertz markFrequency,
+        Hertz spaceFrequency,
+        BaudRate baudRate)
     {
-        if (sampleRate <= 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(sampleRate), sampleRate, "Sample rate must be positive.");
-        }
-
-        _sampleRate = sampleRate;
-        _samplesPerBit = (double)sampleRate / AfskModulator.BaudRate;
+        _sampleRate = sampleRate.Value;
+        _markFrequency = markFrequency.Value;
+        _spaceFrequency = spaceFrequency.Value;
+        _samplesPerBit = (double)sampleRate.Value / baudRate.Value;
     }
 
     /// <summary>
@@ -141,8 +145,8 @@ public sealed class AfskDemodulator
             _sampleInBit = 0;
         }
 
-        double markAngle = TwoPi * AfskModulator.MarkFrequencyHz * _sampleInBit / _sampleRate;
-        double spaceAngle = TwoPi * AfskModulator.SpaceFrequencyHz * _sampleInBit / _sampleRate;
+        double markAngle = TwoPi * _markFrequency * _sampleInBit / _sampleRate;
+        double spaceAngle = TwoPi * _spaceFrequency * _sampleInBit / _sampleRate;
 
         _markCos += sample * Math.Cos(markAngle);
         _markSin += sample * Math.Sin(markAngle);

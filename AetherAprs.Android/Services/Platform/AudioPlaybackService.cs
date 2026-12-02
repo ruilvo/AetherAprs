@@ -10,6 +10,8 @@ using AetherAprs.Services.Platform;
 
 using Android.Media;
 
+using SampleRateValue = AetherAprs.Models.Quantities.SampleRate;
+
 namespace AetherAprs.Android.Services.Platform;
 
 /// <summary>
@@ -24,7 +26,7 @@ public sealed class AudioPlaybackService(
     private readonly AudioTransmitGate _routeGate = routeGate;
 
     /// <inheritdoc/>
-    public int SampleRate => 44100;
+    public int SampleRate => SampleRateValue.CdAudio.Value;
 
     /// <inheritdoc/>
     public async Task PlayAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken = default)

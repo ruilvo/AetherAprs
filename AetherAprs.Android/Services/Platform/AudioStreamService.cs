@@ -12,6 +12,8 @@ using Android.Media;
 
 using Microsoft.Extensions.Logging;
 
+using SampleRateValue = AetherAprs.Models.Quantities.SampleRate;
+
 namespace AetherAprs.Android.Services.Platform;
 
 /// <summary>
@@ -29,7 +31,7 @@ public sealed class AudioStreamService(ILogger<AudioStreamService>? logger = nul
     private bool _disposed;
 
     /// <inheritdoc/>
-    public int SampleRate => 44100;
+    public int SampleRate => SampleRateValue.CdAudio.Value;
 
     /// <inheritdoc/>
     public event EventHandler<float[]>? SamplesAvailable;

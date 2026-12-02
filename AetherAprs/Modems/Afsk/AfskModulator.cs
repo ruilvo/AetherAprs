@@ -4,46 +4,42 @@
 
 using System;
 
+using AetherAprs.Models.Quantities;
+
 namespace AetherAprs.Modems.Afsk;
 
 /// <summary>
-/// Bell 202 AFSK modulator: converts a serialized bit stream into a
-/// continuous-phase PCM float sample stream.
+/// AFSK modulator: converts a serialized bit stream into a continuous-phase PCM
+/// float sample stream, mapping the bits onto the mark and space tones supplied
+/// by the caller at the caller's symbol rate.
 ///
-/// Bits are NRZI-encoded (a <c>0</c> toggles the tone, a <c>1</c> holds it)
-/// and then mapped to two audio tones: mark = 1200 Hz, space = 2200 Hz, at a
-/// 1200 baud symbol rate. A shared phase accumulator keeps the waveform
-/// continuous across tone changes, avoiding clicks.
+/// Bits are NRZI-encoded (a <c>0</c> toggles the tone, a <c>1</c> holds it).
+/// A shared phase accumulator keeps the waveform continuous across tone
+/// changes, avoiding clicks.
 /// </summary>
 public static class AfskModulator
 {
-    /// <summary>Mark tone frequency in hertz (a logical "1" after NRZI).</summary>
-    public const double MarkFrequencyHz = 1200.0;
-
-    /// <summary>Space tone frequency in hertz (a logical "0" after NRZI).</summary>
-    public const double SpaceFrequencyHz = 2200.0;
-
-    /// <summary>Symbol (baud) rate in bits per second.</summary>
-    public const int BaudRate = 1200;
-
     /// <summary>
     /// Modulates a bit stream into PCM float samples.
     /// </summary>
     /// <param name="bits">The serialized bit stream (each element 0 or 1).</param>
-    /// <param name="sampleRate">The output sample rate in hertz.</param>
+    /// <param name="sampleRate">The output sample rate.</param>
+    /// <param name="markFrequency">The mark tone frequency.</param>
+    /// <param name="spaceFrequency">The space tone frequency.</param>
+    /// <param name="baudRate">The symbol rate the bits are keyed at.</param>
     /// <param name="amplitude">Peak amplitude in the range (0, 1].</param>
     /// <returns>Mono PCM float samples in the range [-amplitude, amplitude].</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown if <paramref name="sampleRate"/> is not positive or
-    /// <paramref name="amplitude"/> is outside (0, 1].
+    /// Thrown if <paramref name="amplitude"/> is outside (0, 1].
     /// </exception>
-    public static float[] Modulate(ReadOnlySpan<byte> bits, int sampleRate, double amplitude = 0.9)
+    public static float[] Modulate(
+        ReadOnlySpan<byte> bits,
+        SampleRate sampleRate,
+        Hertz markFrequency,
+        Hertz spaceFrequency,
+        BaudRate baudRate,
+        double amplitude = 0.9)
     {
-        if (sampleRate <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(sampleRate), sampleRate, "Sample rate must be positive.");
-        }
-
         if (amplitude is <= 0 or > 1)
         {
             throw new ArgumentOutOfRangeException(nameof(amplitude), amplitude, "Amplitude must be in (0, 1].");
@@ -54,7 +50,7 @@ public static class AfskModulator
             return [];
         }
 
-        double samplesPerBit = (double)sampleRate / BaudRate;
+        double samplesPerBit = (double)sampleRate.Value / baudRate.Value;
         int totalSamples = (int)Math.Ceiling(bits.Length * samplesPerBit);
         float[] samples = new float[totalSamples];
 
@@ -72,8 +68,8 @@ public static class AfskModulator
         }
 
         double phase = 0.0;
-        double markStep = 2.0 * Math.PI * MarkFrequencyHz / sampleRate;
-        double spaceStep = 2.0 * Math.PI * SpaceFrequencyHz / sampleRate;
+        double markStep = 2.0 * Math.PI * markFrequency.Value / sampleRate.Value;
+        double spaceStep = 2.0 * Math.PI * spaceFrequency.Value / sampleRate.Value;
 
         for (int i = 0; i < totalSamples; i++)
         {

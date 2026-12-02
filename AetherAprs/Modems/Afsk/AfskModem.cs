@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Models.Quantities;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Services.Platform;
 
@@ -25,6 +26,12 @@ namespace AetherAprs.Modems.Afsk;
 /// </summary>
 public sealed class AfskModem : IAprsModem, IAsyncDisposable
 {
+    // The Bell 202 tone pair and symbol rate live here only until the mode profile
+    // (T-015) becomes the single source of a modem's mode (T-016).
+    private static readonly Hertz DefaultMarkFrequency = Hertz.From(1200.0);
+    private static readonly Hertz DefaultSpaceFrequency = Hertz.From(2200.0);
+    private static readonly BaudRate DefaultBaudRate = BaudRate.From(1200);
+
     private readonly IAudioStreamService _audioStream;
     private readonly IAudioPlaybackService _audioPlayback;
     private readonly IPttService _ptt;
@@ -64,7 +71,11 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _ptt = ptt;
         _settings = settings;
         _txTiming = txTiming ?? new TxTiming();
-        _demodulator = new AfskDemodulator(audioStream.SampleRate);
+        _demodulator = new AfskDemodulator(
+            SampleRate.FromDevice(audioStream.SampleRate),
+            DefaultMarkFrequency,
+            DefaultSpaceFrequency,
+            DefaultBaudRate);
         _logger = loggerFactory?.CreateLogger<AfskModem>() ?? NullLogger<AfskModem>.Instance;
     }
 
@@ -160,7 +171,12 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         // APRS → AX.25 → HDLC → AFSK PCM.
         byte[] ax25Data = Ax25Serializer.Serialize(packet);
         byte[] bits = HdlcFramer.Encode(ax25Data);
-        float[] samples = AfskModulator.Modulate(bits, _audioPlayback.SampleRate);
+        float[] samples = AfskModulator.Modulate(
+            bits,
+            SampleRate.FromDevice(_audioPlayback.SampleRate),
+            DefaultMarkFrequency,
+            DefaultSpaceFrequency,
+            DefaultBaudRate);
 
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
         if (pttKeyed)

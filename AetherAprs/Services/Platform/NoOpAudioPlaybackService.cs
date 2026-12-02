@@ -6,6 +6,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using SampleRateValue = AetherAprs.Models.Quantities.SampleRate;
+
 namespace AetherAprs.Services.Platform;
 
 /// <summary>
@@ -16,7 +18,7 @@ namespace AetherAprs.Services.Platform;
 public sealed class NoOpAudioPlaybackService : IAudioPlaybackService
 {
     /// <inheritdoc/>
-    public int SampleRate => 44100;
+    public int SampleRate => SampleRateValue.CdAudio.Value;
 
     /// <inheritdoc/>
     public Task PlayAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken = default) => Task.CompletedTask;
