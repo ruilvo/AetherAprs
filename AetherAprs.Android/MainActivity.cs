@@ -94,93 +94,28 @@ public class MainActivity : AvaloniaMainActivity
     /// <summary>
     /// Requests notification permission and waits for user response.
     /// </summary>
-    public async Task<PermissionPromptResult> RequestNotificationPermissionAsync()
-    {
-        if (_destroyed)
-        {
-            return PermissionPromptResult.Abandoned;
-        }
-
-        // Android 13+ only (SupportedOSPlatformVersion = 33)
-        Permission currentStatus = CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications);
-        _logger.LogDebug("Notification permission status: {Status}", currentStatus);
-
-        if (currentStatus == Permission.Granted)
-        {
-            _logger.LogDebug("Notification permission already granted");
-            return PermissionPromptResult.Granted;
-        }
-
-        // Check if we should show rationale
-        if (ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.PostNotifications))
-        {
-            _logger.LogDebug("Notification permission rationale is suggested");
-        }
-
-        _logger.LogDebug("Requesting the notification permission");
-        return await PromptForAsync(PermissionKind.Notifications).ConfigureAwait(false);
-    }
+    public Task<PermissionPromptResult> RequestNotificationPermissionAsync() =>
+        PromptForAsync(PermissionKind.Notifications);
 
     /// <summary>
     /// Requests Bluetooth permissions and waits for user response.
     /// </summary>
-    public async Task<PermissionPromptResult> RequestBluetoothPermissionAsync()
-    {
-        if (_destroyed)
-        {
-            return PermissionPromptResult.Abandoned;
-        }
-
-        // Android 13+ only (SupportedOSPlatformVersion = 33, includes S/12 permissions)
-        Permission bluetoothScanStatus = CheckSelfPermission(global::Android.Manifest.Permission.BluetoothScan);
-        Permission bluetoothConnectStatus = CheckSelfPermission(global::Android.Manifest.Permission.BluetoothConnect);
-        _logger.LogDebug(
-            "Bluetooth permission status: {ScanStatus}, {ConnectStatus}",
-            bluetoothScanStatus,
-            bluetoothConnectStatus);
-
-        if (bluetoothScanStatus == Permission.Granted && bluetoothConnectStatus == Permission.Granted)
-        {
-            _logger.LogDebug("Bluetooth permissions already granted");
-            return PermissionPromptResult.Granted;
-        }
-
-        // Check if we should show rationale
-        if (ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.BluetoothScan) ||
-            ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.BluetoothConnect))
-        {
-            _logger.LogDebug("Bluetooth permission rationale is suggested");
-        }
-
-        _logger.LogDebug("Requesting the Bluetooth permissions");
-        return await PromptForAsync(PermissionKind.Bluetooth).ConfigureAwait(false);
-    }
+    public Task<PermissionPromptResult> RequestBluetoothPermissionAsync() =>
+        PromptForAsync(PermissionKind.Bluetooth);
 
     /// <summary>
     /// Requests microphone (audio recording) permission and waits for user response.
     /// </summary>
-    public async Task<PermissionPromptResult> RequestAudioPermissionAsync()
+    public Task<PermissionPromptResult> RequestAudioPermissionAsync() =>
+        PromptForAsync(PermissionKind.Audio);
+
+    private async Task<PermissionPromptResult> PromptForAsync(PermissionKind kind)
     {
         if (_destroyed)
         {
             return PermissionPromptResult.Abandoned;
         }
 
-        Permission currentStatus = CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio);
-        _logger.LogDebug("Audio permission status: {Status}", currentStatus);
-
-        if (currentStatus == Permission.Granted)
-        {
-            _logger.LogDebug("Audio permission already granted");
-            return PermissionPromptResult.Granted;
-        }
-
-        _logger.LogDebug("Requesting the audio permission");
-        return await PromptForAsync(PermissionKind.Audio).ConfigureAwait(false);
-    }
-
-    private async Task<PermissionPromptResult> PromptForAsync(PermissionKind kind)
-    {
         PermissionRequestQueue? queue = _permissionRequests;
         if (queue is null)
         {
@@ -414,36 +349,11 @@ public class MainActivity : AvaloniaMainActivity
             return false;
         }
 
-        Permission fineLocationStatus = CheckSelfPermission(global::Android.Manifest.Permission.AccessFineLocation);
-        Permission coarseLocationStatus = CheckSelfPermission(global::Android.Manifest.Permission.AccessCoarseLocation);
-        _logger.LogDebug(
-            "Location permission status: {FineStatus}, {CoarseStatus}",
-            fineLocationStatus,
-            coarseLocationStatus);
-
-        if (fineLocationStatus == Permission.Granted || coarseLocationStatus == Permission.Granted)
-        {
-            _logger.LogDebug("Location permissions already granted");
-            return true;
-        }
-
-        // Check if we should show rationale
-        if (ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.AccessFineLocation) ||
-            ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.AccessCoarseLocation))
-        {
-            _logger.LogDebug("Location permission rationale is suggested");
-        }
-
-        // Request permissions and wait for result
         _logger.LogDebug("Requesting the location permissions");
 
         bool result = await RequestPermissionsAndWaitAsync(
-            [
-                global::Android.Manifest.Permission.AccessFineLocation,
-                global::Android.Manifest.Permission.AccessCoarseLocation
-            ],
-            LocationPermissionRequestCode,
-            requireAny: true).ConfigureAwait(false);
+            PermissionKind.Location,
+            LocationPermissionRequestCode).ConfigureAwait(false);
         _logger.LogDebug("Location permission result: {Granted}", result);
         return result;
     }
@@ -460,13 +370,6 @@ public class MainActivity : AvaloniaMainActivity
             return false;
         }
 
-        // Android 10 (Q) introduced ACCESS_BACKGROUND_LOCATION; SupportedOSPlatformVersion is 33.
-        if (CheckSelfPermission(global::Android.Manifest.Permission.AccessBackgroundLocation) == Permission.Granted)
-        {
-            _logger.LogDebug("Background location permission already granted");
-            return true;
-        }
-
         // The dialog is only meaningful once fine location is granted; the system
         // otherwise sends the user to app settings where the toggle is hidden.
         Permission fineLocationStatus = CheckSelfPermission(global::Android.Manifest.Permission.AccessFineLocation);
@@ -479,9 +382,8 @@ public class MainActivity : AvaloniaMainActivity
         _logger.LogDebug("Requesting the background location permission");
 
         bool result = await RequestPermissionsAndWaitAsync(
-            [global::Android.Manifest.Permission.AccessBackgroundLocation],
-            BackgroundLocationPermissionRequestCode,
-            requireAny: false).ConfigureAwait(false);
+            PermissionKind.BackgroundLocation,
+            BackgroundLocationPermissionRequestCode).ConfigureAwait(false);
         _logger.LogDebug("Background location permission result: {Granted}", result);
         return result;
     }
@@ -490,15 +392,14 @@ public class MainActivity : AvaloniaMainActivity
     /// Shows a permission dialog and waits for its answer, bounded so a dialog the
     /// operator never answers cannot leave the caller waiting forever.
     /// </summary>
-    /// <param name="permissions">The permissions to request.</param>
+    /// <param name="kind">The permission to request.</param>
     /// <param name="requestCode">Identifies this request in the result callback.</param>
-    /// <param name="requireAny">
-    /// Whether one granted permission is enough, as for fine-or-coarse location, or
-    /// every requested permission must be granted.
-    /// </param>
     /// <returns>Whether the request was satisfied; <c>false</c> on denial or timeout.</returns>
-    private async Task<bool> RequestPermissionsAndWaitAsync(string[] permissions, int requestCode, bool requireAny)
+    private async Task<bool> RequestPermissionsAndWaitAsync(PermissionKind kind, int requestCode)
     {
+        (string[] permissions, PermissionSatisfaction satisfaction) =
+            PermissionKindMapping.GetRequestShape(kind);
+
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenSource timeoutCts = new(TimeSpan.FromSeconds(30));
         using CancellationTokenRegistration registration = timeoutCts.Token.Register(() =>
@@ -515,9 +416,14 @@ public class MainActivity : AvaloniaMainActivity
             }
 
             OnPermissionResult -= OnPermissionResultHandler;
-            tcs.TrySetResult(requireAny
-                ? grantResults.Any(granted => granted == Permission.Granted)
-                : grantResults.Length > 0 && grantResults[0] == Permission.Granted);
+
+            bool[] grants = new bool[grantResults.Length];
+            for (int index = 0; index < grantResults.Length; index++)
+            {
+                grants[index] = grantResults[index] == Permission.Granted;
+            }
+
+            tcs.TrySetResult(PermissionKindMapping.IsSatisfied(satisfaction, grants));
         }
 
         try
@@ -705,12 +611,23 @@ public class MainActivity : AvaloniaMainActivity
         // shown for comes from the host rather than from a fixed code per kind.
         if (_promptHost is { } host && host.TryTakeKind(requestCode, out PermissionKind kind))
         {
-            bool granted = grantResults.Length > 0 &&
-                (kind == PermissionKind.Bluetooth
-                    ? grantResults.All(result => result == Permission.Granted)
-                    : grantResults[0] == Permission.Granted);
+            bool[] grants = new bool[grantResults.Length];
+            for (int index = 0; index < grantResults.Length; index++)
+            {
+                grants[index] = grantResults[index] == Permission.Granted;
+            }
 
-            AndroidLifecycleTelemetry.State.PermissionResult(ToAndroidPermission(kind), granted);
+            bool granted = PermissionKindMapping.IsSatisfied(
+                PermissionKindMapping.GetRequestShape(kind).Satisfaction,
+                grants);
+
+            // Battery optimization is a settings intent, not a runtime permission,
+            // so it has no AndroidPermission telemetry slot.
+            if (ToAndroidPermission(kind) is { } permission)
+            {
+                AndroidLifecycleTelemetry.State.PermissionResult(permission, granted);
+            }
+
             _permissionRequests?.Complete(requestCode, granted);
         }
 
@@ -731,13 +648,18 @@ public class MainActivity : AvaloniaMainActivity
         }
     }
 
-    private static AetherAprs.Services.Platform.AndroidPermission ToAndroidPermission(PermissionKind kind) => kind switch
+    private static AetherAprs.Services.Platform.AndroidPermission? ToAndroidPermission(PermissionKind kind) => kind switch
     {
         PermissionKind.Notifications => AetherAprs.Services.Platform.AndroidPermission.Notifications,
         PermissionKind.Bluetooth => AetherAprs.Services.Platform.AndroidPermission.Bluetooth,
         PermissionKind.Audio => AetherAprs.Services.Platform.AndroidPermission.Audio,
         PermissionKind.Location => AetherAprs.Services.Platform.AndroidPermission.Location,
-        _ => AetherAprs.Services.Platform.AndroidPermission.BackgroundLocation,
+        PermissionKind.BackgroundLocation => AetherAprs.Services.Platform.AndroidPermission.BackgroundLocation,
+        PermissionKind.BatteryOptimization => null,
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "The permission has no lifecycle telemetry slot."),
     };
 
     private sealed class ActivityPromptHost(MainActivity activity) : IPermissionPromptHost
@@ -746,17 +668,14 @@ public class MainActivity : AvaloniaMainActivity
 
         public void Show(PermissionKind kind, int requestId)
         {
-            string[] permissions = kind switch
+            string[] permissions = PermissionKindMapping.GetRequestShape(kind).Permissions;
+            if (permissions.Length == 0)
             {
-                PermissionKind.Notifications => [global::Android.Manifest.Permission.PostNotifications],
-                PermissionKind.Bluetooth =>
-                [
-                    global::Android.Manifest.Permission.BluetoothScan,
-                    global::Android.Manifest.Permission.BluetoothConnect,
-                ],
-                PermissionKind.Audio => [global::Android.Manifest.Permission.RecordAudio],
-                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This permission has no prompt."),
-            };
+                throw new ArgumentOutOfRangeException(
+                    nameof(kind),
+                    kind,
+                    "This permission has no prompt.");
+            }
 
             _kinds[requestId] = kind;
             activity.RequestPermissions(permissions, requestId);

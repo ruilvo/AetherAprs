@@ -141,20 +141,15 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
                     : PermissionGrant.Denied;
             }
 
-            bool granted = kind switch
+            (string[] permissions, PermissionSatisfaction satisfaction) =
+                PermissionKindMapping.GetRequestShape(kind);
+            bool[] grants = new bool[permissions.Length];
+            for (int index = 0; index < permissions.Length; index++)
             {
-                PermissionKind.Notifications => IsGranted(activity, global::Android.Manifest.Permission.PostNotifications),
-                PermissionKind.Bluetooth =>
-                    IsGranted(activity, global::Android.Manifest.Permission.BluetoothScan) &&
-                    IsGranted(activity, global::Android.Manifest.Permission.BluetoothConnect),
-                PermissionKind.Location =>
-                    IsGranted(activity, global::Android.Manifest.Permission.AccessFineLocation) ||
-                    IsGranted(activity, global::Android.Manifest.Permission.AccessCoarseLocation),
-                PermissionKind.BackgroundLocation =>
-                    IsGranted(activity, global::Android.Manifest.Permission.AccessBackgroundLocation),
-                PermissionKind.Audio => IsGranted(activity, global::Android.Manifest.Permission.RecordAudio),
-                _ => false
-            };
+                grants[index] = IsGranted(activity, permissions[index]);
+            }
+
+            bool granted = PermissionKindMapping.IsSatisfied(satisfaction, grants);
 
             return granted ? PermissionGrant.Granted : PermissionGrant.Denied;
         }
@@ -196,7 +191,14 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
         // older levels declare them in the manifest, so nothing has to be prompt.
         PermissionKind.Notifications => global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.Tiramisu,
         PermissionKind.Bluetooth => global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.S,
-        _ => true
+        PermissionKind.Location => true,
+        PermissionKind.BackgroundLocation => true,
+        PermissionKind.Audio => true,
+        PermissionKind.BatteryOptimization => true,
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(kind),
+            kind,
+            "The permission has no platform requirement."),
     };
 
     private static Task<PermissionPromptResult> PromptAsync(
@@ -208,7 +210,11 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
             PermissionKind.Location => RequestLocationAsync(activity),
             PermissionKind.BackgroundLocation => RequestBackgroundLocationAsync(activity),
             PermissionKind.Audio => activity.RequestAudioPermissionAsync(),
-            _ => Task.FromResult(PermissionPromptResult.Abandoned),
+            PermissionKind.BatteryOptimization => Task.FromResult(PermissionPromptResult.Abandoned),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(kind),
+                kind,
+                "The permission has no prompt."),
         };
 
     private static async Task<PermissionPromptResult> RequestBackgroundLocationAsync(MainActivity activity)
@@ -227,20 +233,19 @@ public class AndroidPermissionService(ILogger<AndroidPermissionService> logger) 
         return granted ? PermissionPromptResult.Granted : PermissionPromptResult.Denied;
     }
 
-    private static bool HasRationale(MainActivity activity, PermissionKind kind) => kind switch
+    private static bool HasRationale(MainActivity activity, PermissionKind kind)
     {
-        PermissionKind.Notifications =>
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.PostNotifications),
-        PermissionKind.Bluetooth =>
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.BluetoothScan) ||
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.BluetoothConnect),
-        PermissionKind.Location =>
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.AccessFineLocation) ||
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.AccessCoarseLocation),
-        PermissionKind.Audio =>
-            activity.ShouldShowRequestPermissionRationale(global::Android.Manifest.Permission.RecordAudio),
-        _ => false
-    };
+        string[] permissions = PermissionKindMapping.GetRequestShape(kind).Permissions;
+        foreach (string permission in permissions)
+        {
+            if (activity.ShouldShowRequestPermissionRationale(permission))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private PermissionRequestResult RequestBatteryOptimizationExemption(MainActivity activity)
     {

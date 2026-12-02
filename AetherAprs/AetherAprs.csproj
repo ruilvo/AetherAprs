@@ -6,6 +6,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="AetherAprs.Tests" />
+    <!-- The Android head is the platform implementation of the core ports. It asks
+         the same permission table the tests do; exposing only that table would
+         require a second public surface for a contract that has no other caller. -->
+    <InternalsVisibleTo Include="AetherAprs.Android" />
   </ItemGroup>
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
