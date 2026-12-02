@@ -8,7 +8,9 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Android.Services.Transports;
 using AetherAprs.Services.Bluetooth;
+using AetherAprs.Services.Platform;
 
 using Android.Bluetooth.LE;
 using Android.OS;
@@ -17,7 +19,6 @@ using Android.Runtime;
 using Java.Util;
 
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AetherAprs.Android.Services.Bluetooth;
 
@@ -27,24 +28,27 @@ namespace AetherAprs.Android.Services.Bluetooth;
 public sealed class AndroidBluetoothLeScanner : IBluetoothLeScanner
 {
     private readonly ILogger<AndroidBluetoothLeScanner> _logger;
-
-    /// <summary>Creates a scanner that discards its diagnostics.</summary>
-    public AndroidBluetoothLeScanner()
-        : this(NullLogger<AndroidBluetoothLeScanner>.Instance)
-    {
-    }
+    private readonly IPermissionService _permissions;
+    private readonly IPermissionAttentionReporter _permissionAttention;
 
     /// <summary>Creates a scanner that reports what a scan dropped and filtered.</summary>
     /// <param name="logger">Receives the per-scan summary.</param>
-    public AndroidBluetoothLeScanner(ILogger<AndroidBluetoothLeScanner> logger)
+    /// <param name="permissions">The application's permission gateway.</param>
+    /// <param name="permissionAttention">Records outcomes that still need the operator.</param>
+    public AndroidBluetoothLeScanner(
+        ILogger<AndroidBluetoothLeScanner> logger,
+        IPermissionService permissions,
+        IPermissionAttentionReporter permissionAttention)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
+        _permissionAttention = permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
     }
 
     public bool IsSupported => true;
 
     public Task EnsurePermissionAsync(CancellationToken cancellationToken = default) =>
-        BluetoothPermissionHelper.EnsurePermissionAsync(cancellationToken);
+        BluetoothPermissionPrompt.EnsureAsync(_permissions, _permissionAttention, cancellationToken);
 
     public async IAsyncEnumerable<BluetoothLeAdvertisement> ScanAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

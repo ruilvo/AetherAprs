@@ -185,6 +185,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PermissionKindAudio" xml:space="preserve"><value>Mikrofon</value></data>
   <data name="PermissionKindBatteryOptimization" xml:space="preserve"><value>Optymalizacja baterii</value></data>
   <data name="PermissionKindBackgroundLocation" xml:space="preserve"><value>Lokalizacja w tle</value></data>
+  <data name="PermissionBluetoothDenied" xml:space="preserve"><value>Nie przyznano uprawnienia Bluetooth.</value></data>
+  <data name="PermissionBluetoothUnavailable" xml:space="preserve"><value>Nie otrzymano odpowiedzi na prośbę o uprawnienie Bluetooth.</value></data>
   <data name="PermissionWarningBackgroundLocation" xml:space="preserve"><value>{0}: śledzenie w tle jest ograniczone. Śledzenie działa, gdy aplikacja jest otwarta; zezwól na lokalizację „przez cały czas” w ustawieniach aplikacji, aby śledzenie działało przy wyłączonym ekranie.</value></data>
   <data name="PermissionWarningDenied" xml:space="preserve"><value>Uprawnienie {0} nie zostało przyznane. Funkcje, które od niego zależą, nie będą działać, dopóki nie zostanie przyznane.</value></data>
   <data name="PermissionWarningPermanentlyDenied" xml:space="preserve"><value>Uprawnienie {0} jest zablokowane. Zezwól na nie w ustawieniach aplikacji, aby przywrócić funkcje, które od niego zależą.</value></data>

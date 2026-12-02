@@ -8,7 +8,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Android.Services.Transports;
 using AetherAprs.Services.Bluetooth;
+using AetherAprs.Services.Platform;
 
 using Android.Bluetooth;
 
@@ -17,12 +19,19 @@ namespace AetherAprs.Android.Services.Bluetooth;
 /// <summary>
 /// Returns bonded Bluetooth Classic devices for SPP device picker UI.
 /// </summary>
-public sealed class AndroidBluetoothClassicDeviceProvider : IBluetoothClassicDeviceProvider
+public sealed class AndroidBluetoothClassicDeviceProvider(
+    IPermissionService permissions,
+    IPermissionAttentionReporter permissionAttention) : IBluetoothClassicDeviceProvider
 {
+    private readonly IPermissionService _permissions =
+        permissions ?? throw new ArgumentNullException(nameof(permissions));
+    private readonly IPermissionAttentionReporter _permissionAttention =
+        permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
+
     public bool IsSupported => true;
 
     public Task EnsurePermissionAsync(CancellationToken cancellationToken = default) =>
-        BluetoothPermissionHelper.EnsurePermissionAsync(cancellationToken);
+        BluetoothPermissionPrompt.EnsureAsync(_permissions, _permissionAttention, cancellationToken);
 
     public async Task<IReadOnlyList<BluetoothClassicDevice>> GetBondedDevicesAsync(
         CancellationToken cancellationToken = default)

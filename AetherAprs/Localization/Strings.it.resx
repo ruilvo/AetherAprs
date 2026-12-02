@@ -185,6 +185,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PermissionKindAudio" xml:space="preserve"><value>Microfono</value></data>
   <data name="PermissionKindBatteryOptimization" xml:space="preserve"><value>Ottimizzazione batteria</value></data>
   <data name="PermissionKindBackgroundLocation" xml:space="preserve"><value>Posizione in background</value></data>
+  <data name="PermissionBluetoothDenied" xml:space="preserve"><value>L'autorizzazione Bluetooth non è stata concessa.</value></data>
+  <data name="PermissionBluetoothUnavailable" xml:space="preserve"><value>La richiesta di autorizzazione Bluetooth non ha ricevuto risposta.</value></data>
   <data name="PermissionWarningBackgroundLocation" xml:space="preserve"><value>{0}: il tracciamento in background è limitato. Il tracciamento continua mentre l'app è aperta; consenti la posizione "sempre" nelle impostazioni dell'app per continuare il tracciamento a schermo spento.</value></data>
   <data name="PermissionWarningDenied" xml:space="preserve"><value>L'autorizzazione {0} è negata. Le funzioni che ne dipendono non funzioneranno finché non viene concessa.</value></data>
   <data name="PermissionWarningPermanentlyDenied" xml:space="preserve"><value>L'autorizzazione {0} è bloccata. Concedila nelle impostazioni dell'app per ripristinare le funzioni che ne dipendono.</value></data>

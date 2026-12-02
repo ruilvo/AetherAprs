@@ -6,7 +6,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Android.Services.Transports;
 using AetherAprs.Services.Platform;
+
+using NSubstitute;
 
 using Xunit;
 
@@ -87,6 +90,51 @@ public sealed class PermissionSeamTests
         Assert.All(results, result => Assert.Equal(PermissionOutcome.Granted, result.Outcome));
         Assert.Null(host.Violation);
         Assert.Equal(kinds.Length, host.ShowCount);
+    }
+
+    [Fact]
+    public async Task BluetoothConnector_Denied_ReportsOnceAndThrows()
+    {
+        IPermissionService permissions = Substitute.For<IPermissionService>();
+        permissions.RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(PermissionRequestResult.Denied(PermissionKind.Bluetooth)));
+        IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            BluetoothPermissionPrompt.EnsureAsync(
+                permissions,
+                attention,
+                TestContext.Current.CancellationToken));
+
+        await permissions.Received(1).RequestAsync(
+            PermissionKind.Bluetooth,
+            Arg.Any<CancellationToken>());
+        attention.Received(1).Report(Arg.Is<PermissionRequestResult>(result =>
+            result.Kind == PermissionKind.Bluetooth &&
+            result.Outcome == PermissionOutcome.Denied));
+    }
+
+    [Fact]
+    public async Task BluetoothConnector_Granted_DoesNotPrompt()
+    {
+        IPermissionService permissions = Substitute.For<IPermissionService>();
+        permissions.RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(PermissionRequestResult.Granted(PermissionKind.Bluetooth)));
+        IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
+
+        await BluetoothPermissionPrompt.EnsureAsync(
+            permissions,
+            attention,
+            TestContext.Current.CancellationToken);
+
+        // The gateway owns the prompt; the connector asks it once and never calls a
+        // prompt path of its own.
+        await permissions.Received(1).RequestAsync(
+            PermissionKind.Bluetooth,
+            Arg.Any<CancellationToken>());
+        attention.Received(1).Report(Arg.Is<PermissionRequestResult>(result =>
+            result.Kind == PermissionKind.Bluetooth &&
+            result.Outcome == PermissionOutcome.Granted));
     }
 
     /// <summary>

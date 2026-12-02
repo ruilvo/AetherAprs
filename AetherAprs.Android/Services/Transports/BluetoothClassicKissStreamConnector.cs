@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Android.Services.Bluetooth;
 using AetherAprs.Configuration;
+using AetherAprs.Services.Platform;
 using AetherAprs.Transports.Kiss;
 
 using Android.Bluetooth;
@@ -20,9 +21,16 @@ namespace AetherAprs.Android.Services.Transports;
 /// <summary>
 /// Connects a KISS byte stream over Bluetooth Classic SPP (RFCOMM).
 /// </summary>
-public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
+public sealed class BluetoothClassicKissStreamConnector(
+    IPermissionService permissions,
+    IPermissionAttentionReporter permissionAttention) : IKissStreamConnector
 {
     private static readonly UUID SppUuid = UUID.FromString("00001101-0000-1000-8000-00805F9B34FB")!;
+
+    private readonly IPermissionService _permissions =
+        permissions ?? throw new ArgumentNullException(nameof(permissions));
+    private readonly IPermissionAttentionReporter _permissionAttention =
+        permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
 
     /// <summary>
     /// Upper bound for one blocking RFCOMM connect attempt. Some stacks report a
@@ -73,7 +81,10 @@ public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
                     classicSettings.DeviceAddress,
                     nameof(settings)),
                 context,
-                BluetoothPermissionHelper.EnsurePermissionAsync,
+                (cancellationToken) => BluetoothPermissionPrompt.EnsureAsync(
+                    _permissions,
+                    _permissionAttention,
+                    cancellationToken),
                 BluetoothPermissionHelper.GetAdapterOrThrow,
                 static adapter => adapter.IsEnabled,
                 static (adapter, address) => adapter.GetRemoteDevice(address),

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Android.Services.Bluetooth;
 using AetherAprs.Configuration;
+using AetherAprs.Services.Platform;
 using AetherAprs.Transports.Kiss;
 
 using Android.Bluetooth;
@@ -18,8 +19,15 @@ namespace AetherAprs.Android.Services.Transports;
 /// <summary>
 /// Connects a KISS byte stream over Bluetooth LE GATT (Nordic UART by default).
 /// </summary>
-public sealed class BluetoothLeKissStreamConnector : IKissStreamConnector
+public sealed class BluetoothLeKissStreamConnector(
+    IPermissionService permissions,
+    IPermissionAttentionReporter permissionAttention) : IKissStreamConnector
 {
+    private readonly IPermissionService _permissions =
+        permissions ?? throw new ArgumentNullException(nameof(permissions));
+    private readonly IPermissionAttentionReporter _permissionAttention =
+        permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
+
     /// <inheritdoc />
     public KissTransportKind Transport => KissTransportKind.BluetoothLe;
 
@@ -60,7 +68,10 @@ public sealed class BluetoothLeKissStreamConnector : IKissStreamConnector
                     leSettings.DeviceAddress,
                     nameof(settings)),
                 context,
-                BluetoothPermissionHelper.EnsurePermissionAsync,
+                (cancellationToken) => BluetoothPermissionPrompt.EnsureAsync(
+                    _permissions,
+                    _permissionAttention,
+                    cancellationToken),
                 BluetoothPermissionHelper.GetAdapterOrThrow,
                 static adapter => adapter.IsEnabled,
                 static (adapter, address) => adapter.GetRemoteDevice(address),

@@ -185,6 +185,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PermissionKindAudio" xml:space="preserve"><value>Microfone</value></data>
   <data name="PermissionKindBatteryOptimization" xml:space="preserve"><value>Otimização de bateria</value></data>
   <data name="PermissionKindBackgroundLocation" xml:space="preserve"><value>Localização em segundo plano</value></data>
+  <data name="PermissionBluetoothDenied" xml:space="preserve"><value>A permissão Bluetooth não foi concedida.</value></data>
+  <data name="PermissionBluetoothUnavailable" xml:space="preserve"><value>O pedido de permissão Bluetooth não foi respondido.</value></data>
   <data name="PermissionWarningBackgroundLocation" xml:space="preserve"><value>{0}: o rastreamento em segundo plano está limitado. O rastreamento continua enquanto o aplicativo está aberto; permita a localização "sempre" nas configurações do aplicativo para manter o rastreamento com a tela desligada.</value></data>
   <data name="PermissionWarningDenied" xml:space="preserve"><value>{0}: permissão negada. Os recursos que dependem dela não funcionarão até que seja permitida.</value></data>
   <data name="PermissionWarningPermanentlyDenied" xml:space="preserve"><value>{0}: permissão bloqueada. Permita-a nas configurações do aplicativo para restaurar os recursos que dependem dela.</value></data>

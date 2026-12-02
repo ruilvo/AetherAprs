@@ -185,6 +185,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PermissionKindAudio" xml:space="preserve"><value>Mikrofon</value></data>
   <data name="PermissionKindBatteryOptimization" xml:space="preserve"><value>Akkuoptimierung</value></data>
   <data name="PermissionKindBackgroundLocation" xml:space="preserve"><value>Standort im Hintergrund</value></data>
+  <data name="PermissionBluetoothDenied" xml:space="preserve"><value>Die Bluetooth-Berechtigung wurde nicht erteilt.</value></data>
+  <data name="PermissionBluetoothUnavailable" xml:space="preserve"><value>Die Bluetooth-Berechtigungsanfrage wurde nicht beantwortet.</value></data>
   <data name="PermissionWarningBackgroundLocation" xml:space="preserve"><value>{0}: Die Standortverfolgung im Hintergrund ist eingeschränkt. Die Verfolgung läuft weiter, solange die App geöffnet ist; in den App-Einstellungen „Immer“ für den Standort erlauben, um die Verfolgung auch bei ausgeschaltetem Bildschirm fortzusetzen.</value></data>
   <data name="PermissionWarningDenied" xml:space="preserve"><value>Die Berechtigung {0} ist verweigert. Funktionen, die darauf angewiesen sind, funktionieren erst, wenn sie erlaubt wird.</value></data>
   <data name="PermissionWarningPermanentlyDenied" xml:space="preserve"><value>Die Berechtigung {0} ist blockiert. In den App-Einstellungen erlauben, um die abhängigen Funktionen wiederherzustellen.</value></data>
