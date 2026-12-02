@@ -105,6 +105,16 @@ affect decoding. This is deliberate: `AfskModem` has no AGC and the audio path's
   exactly this reason and its contract does not change.
 - Negative: more state per tone pair, so a `Reset()` that misses a biquad section is a subtle bug.
   Mitigated by a test that resets mid-frame and asserts the output matches a fresh instance.
+- Measured at M1 close (T-027): the cascaded biquad pair has an equivalent noise bandwidth of 1906 Hz
+  against its 1600 Hz pass band, obtained by feeding it white noise and comparing input and output
+  power — about 0.8 dB of implementation loss against the ideal filter. The two-bit Hann correlation
+  window costs a further ~1.3 dB against a single-bit matched filter, so the front end is roughly 2 dB
+  from the noncoherent bound at 6 dB SNR; both figures are recorded in `M1-001` with the ordered
+  changes that would recover them. What the pair does achieve on the T-022 channel is 198 of 200
+  frames at 10 dB SNR and 179 of 200 at 8 dB, and no frame with a valid FCS from 10 000 noise bursts.
+- Measured at M1 close (T-027): the group delay the timing loop absorbs is 12.4 samples of biquad plus
+  39.5 samples of correlator window at 48 kHz, and the demodulator compensates for both through its
+  decision delay rather than by resetting the loop per frame.
 
 ## Revisit if
 

@@ -114,8 +114,15 @@ list (it does not decode — the TNC does) and `CanKeyTransmitter` false.
 - Negative: every `IAprsModem` implementation must now supply it, including test doubles. That is a
   mechanical change, but it touches every existing fake — a real cost in a suite this size.
 - Negative: `ModemCapabilities` must stay dependency-free to satisfy the architecture tests, which
-  forbids representing a device with an Android type. `MinimumSampleRate` as an `int` is the
-  consequence: it expresses the device requirement without naming the device.
+  forbids representing a device with an Android type. `MinimumSampleRate` as a `SampleRate?` is the
+  consequence: it expresses the device requirement without naming the device, and `null` means the
+  modem makes no audio demand at all.
+- Implemented at M1 close (T-027): the three catalogued modes answer with floors of 8000 Hz
+  (Bell 202), 8000 Hz (HF 300) and 44100 Hz (G3RUH); the AFSK modem reports the profile's own mode, the
+  KISS and APRS-IS modems answer `NoLocalDecoder`/`NetworkLink` because they decode no audio, and
+  `CanKeyTransmitter` follows the port's PTT mode (`Vox` never keys, `SpeakerMic` follows the platform).
+  No UI reads the answer yet: the save-time and start-time gates are M2 work (ADR-0017), so the
+  capability query is a fact with no consumer until then.
 
 ## Revisit if
 

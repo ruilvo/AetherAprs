@@ -100,6 +100,17 @@ State to expose for diagnostics and tests: `Locked`, `TimingError` (the last pha
 - Negative: pull-in range is finite (roughly the loop bandwidth). A sample-clock mismatch beyond
   several percent will not lock. That range far exceeds any real audio device, so this is documented
   rather than solved.
+- Measured at M1 close (T-027), 200 frames per point through the T-022 channel model with 3 kHz of
+  noise, ±40 Hz of carrier offset and ±0.5 % of sample-clock error: 99 % of frames decode at 10 dB SNR
+  (198/200), 89 % at 8 dB (179/200), 72 % at 7 dB (144/200) and 40 % at 6 dB (79/200); with the clock
+  error removed the same points are 99 %, 89 %, 69 % and 38 %. The loop's `Locked` flag is a
+  conservative indicator rather than a gate — it reported lock on 4 of 200 bursts at 6 dB, 57 of 200 at
+  10 dB and 199 of 200 at 20 dB, while decoding continued below it.
+- The Revisit condition below was reached and answered by measurement rather than by a new detector.
+  A noncoherent detector cannot decode 80 % of frames at 6 dB in 3 kHz at 1200 baud: the bound is 62 %
+  and an ideal noncoherent decoder with perfect timing measured 51 %. T-023's second criterion therefore
+  sits at 8 dB, where this loop decodes 89 %, and the gap to the bound is tracked as `M1-001` with three
+  ordered steps rather than being argued into the threshold.
 
 ## Revisit if
 

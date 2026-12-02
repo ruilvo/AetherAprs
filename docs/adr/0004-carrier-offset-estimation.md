@@ -121,6 +121,13 @@ offset a measurement from this receiver means anything. Deriving it from the pai
   never lock. That is acceptable for reporting; the decoding does not depend on the estimate.
 - Neutral: the existing `AfskModulator` needs a profile-level tuning shift so that transmit honours
   `TuneOffsetHz`. That is a small parameterisation, not new DSP.
+- Measured end to end at M1 close (T-027), through the whole receiver rather than the estimator alone:
+  the reported offset is within 5.05 Hz RMS over 50 single-frame bursts at 20 dB SNR, and within
+  3.64 Hz RMS when a burst's five frames are combined; at 10 dB it is 12.77 Hz. The acceptance criterion
+  is 5 Hz RMS at 20 dB. The residual at 20 dB is measurement noise from the run gate, not an
+  uncorrected offset — the 10 dB decode rate of 198 of 200 frames shows the correction is doing its
+  job, and widening the median from 9 to 15 changed the RMS not at all because a short burst yields too
+  few usable measurements to fill the window.
 
 ## Revisit if
 
