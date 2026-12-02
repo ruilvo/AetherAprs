@@ -642,7 +642,21 @@ internal sealed class PortSessionManager : IPortSessionManager
 
     private void RaiseTransportFault(Guid portId, Exception exception)
     {
-        _logger.LogWarning(exception, "Receive error on port {PortId}.", portId);
+        lock (_stateLock)
+        {
+            // Release the session before anyone is told: a subscriber that asks
+            // whether the port is running must observe the fault, not the transport
+            // that just failed. Teardown stays with the start failure path and
+            // stop, because this runs on the modem read loop and must not re-enter
+            // the per-port gate.
+            if (_slots.TryGetValue(portId, out SessionSlot? slot) && slot.Session is not null)
+            {
+                slot.Session = null;
+                slot.Generation++;
+            }
+        }
+
+        _logger.LogWarning(exception, "Transport fault on port {PortId}; the session was released.", portId);
 
         try
         {

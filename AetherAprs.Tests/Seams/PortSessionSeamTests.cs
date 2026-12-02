@@ -1,0 +1,203 @@
+// This file is part of AetherAprs
+// SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+using AetherAprs.Configuration;
+using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Services.Packets;
+using AetherAprs.Services.Platform;
+using AetherAprs.Services.Ports;
+using AetherAprs.Tests.Helpers;
+
+using NSubstitute;
+
+using Xunit;
+
+namespace AetherAprs.Tests.Seams;
+
+/// <summary>
+/// Invariant: a transport fault releases the running session before anyone is told
+/// the port faulted, so the coordinator and the session manager never both claim a
+/// dead port is live.
+/// </summary>
+public sealed class PortSessionSeamTests
+{
+    [Fact]
+    public async Task TransportFault_ReleasesTheSessionBeforeRaisingTheEvent()
+    {
+        Guid portId = Guid.NewGuid();
+        PortConfig port = CreateKissPort(portId);
+        using TempAppDatabase db = TempAppDatabase.Create(port);
+        ScriptedPortModem modem = new();
+        await using PortSessionManager manager = TestSessionManager.Create(
+            new FirstThenFailingModemFactory(modem));
+        await using TestPortService.PortRuntime runtime = CreateRuntime(db, manager);
+        await runtime.Service.InitializeAsync(TestContext.Current.CancellationToken);
+
+        await runtime.Service.SetPortEnabledAsync(portId, true);
+        Assert.True(manager.IsRunning(portId));
+
+        // The event runs synchronously inside the modem callback, so recording the
+        // answer here proves the ordering. Assert outside the handler: the manager
+        // swallows subscriber exceptions on purpose, which would hide a failed assert.
+        bool runningDuringFault = true;
+        TaskCompletionSource<bool> faultRaised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        runtime.Telemetry.TransportFaulted += (_, _) =>
+        {
+            runningDuringFault = manager.IsRunning(portId);
+            faultRaised.TrySetResult(true);
+        };
+
+        modem.RaiseReceiveError(new IOException("socket lost"));
+
+        await faultRaised.Task.WaitAsync(
+            TestTimeouts.TestTimeout,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(runningDuringFault);
+        Assert.False(manager.IsRunning(portId));
+    }
+
+    [Fact]
+    public async Task TransportFault_CoordinatorAndManagerAgreeThePortIsDown()
+    {
+        Guid portId = Guid.NewGuid();
+        PortConfig port = CreateKissPort(portId);
+        using TempAppDatabase db = TempAppDatabase.Create(port);
+        ScriptedPortModem modem = new();
+        await using PortSessionManager manager = TestSessionManager.Create(
+            new FirstThenFailingModemFactory(modem));
+
+        IPortConfigurationSource configuration = Substitute.For<IPortConfigurationSource>();
+        configuration.Find(portId).Returns(port);
+        PortSessionController controller = new(configuration, manager);
+
+        // The supervisor's first reconnect fails, then parks on this delay. Parking
+        // makes the Degraded state observable instead of racing a real backoff timer.
+        TaskCompletionSource reconnectParked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            _ = delay;
+            reconnectParked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
+
+        await using SessionCoordinator coordinator = new(
+            controller,
+            StoreFactory.CreateSessionStateStore(db),
+            delayAsync: DelayAsync,
+            diagnosticPersistInterval: TimeSpan.Zero);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+
+        PortSessionStatus started = await coordinator.StartPortAsync(
+            portId,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(PortSessionState.Connected, started.State);
+        Assert.True(manager.IsRunning(portId));
+
+        IOException fault = new("socket lost");
+        modem.RaiseReceiveError(fault);
+        await coordinator.ReportPortFaultAsync(
+            portId,
+            fault,
+            TestContext.Current.CancellationToken);
+
+        await reconnectParked.Task.WaitAsync(
+            TestTimeouts.TestTimeout,
+            TestContext.Current.CancellationToken);
+
+        PortSessionStatus? settled = coordinator.FindStatus(portId);
+        Assert.NotNull(settled);
+        Assert.Equal(PortSessionState.Degraded, settled.State);
+        Assert.Equal(settled.State == PortSessionState.Connected, manager.IsRunning(portId));
+    }
+
+    private static TestPortService.PortRuntime CreateRuntime(
+        TempAppDatabase db,
+        IPortSessionManager manager)
+    {
+        IDigipeaterService digipeater = Substitute.For<IDigipeaterService>();
+        digipeater.GetDigipeatTargets(
+            Arg.Any<AprsPacket>(),
+            Arg.Any<Guid>(),
+            Arg.Any<bool>(),
+            Arg.Any<IReadOnlyList<PortInfo>>())
+            .Returns([]);
+
+        return TestPortService.CreateRuntime(
+            db,
+            manager,
+            new TestPortService.PortServiceCollaborators
+            {
+                PacketStorageService = Substitute.For<IPacketStorageService>(),
+                DigipeaterService = digipeater,
+                KeepAliveService = Substitute.For<IKeepAliveService>()
+            });
+    }
+
+    private static PortConfig CreateKissPort(Guid portId) => new()
+    {
+        Id = portId,
+        Name = "Seam",
+        IsEnabled = false,
+        IsRx = true,
+        IsTx = true,
+        TypeSettings = new KissSettings
+        {
+            Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
+        }
+    };
+
+    /// <summary>
+    /// Opens a modem once, then fails every later attempt, so a reconnect after a
+    /// fault cannot silently reuse the dead transport.
+    /// </summary>
+    private sealed class FirstThenFailingModemFactory(IPortModem modem) : IModemFactory
+    {
+        private int _created;
+
+        public Task<IPortModem> CreateAsync(
+            PortConfig port,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (Interlocked.Increment(ref _created) == 1)
+            {
+                return Task.FromResult(modem);
+            }
+
+            throw new IOException("The transport is gone.");
+        }
+    }
+
+    private sealed class ScriptedPortModem : IPortModem
+    {
+        public string TransportName => "Scripted";
+
+        public event EventHandler<AprsPacket>? PacketReceived;
+
+        public event EventHandler<Exception>? ReceiveError;
+
+        public void Start()
+        {
+        }
+
+        public Task StopAsync() => Task.CompletedTask;
+
+        public Task SendAsync(AprsPacket packet, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        public void RaiseReceiveError(Exception exception) => ReceiveError?.Invoke(this, exception);
+
+        public void RaisePacketReceived(AprsPacket packet) => PacketReceived?.Invoke(this, packet);
+    }
+}
