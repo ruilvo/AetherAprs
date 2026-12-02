@@ -40,9 +40,38 @@ public sealed class AfskDemodulator
 {
     private readonly BandPassFilter _filter;
     private readonly ToneCorrelator _correlator;
+    private readonly CarrierOffsetEstimator _offset;
     private readonly SymbolTimingLoop _timing;
     private readonly bool[] _boundaryHistory;
     private readonly int _decisionOffsetSamples;
+
+    /// <summary>The smallest decision margin that still counts as a tone worth measuring.</summary>
+    private const float OffsetMargin = 0.6f;
+
+    /// <summary>
+    /// The smallest coherence that still counts as one tone. A window that caught the edge
+    /// of a tone change holds two, and its phase is the phase of neither.
+    /// </summary>
+    private const float OffsetConfidence = 0.5f;
+
+    /// <summary>
+    /// How far the symbol clock may be from the eye centre, in bits, for the sample a
+    /// decision is taken at to be the sample its window is centred on.
+    /// </summary>
+    private const double OffsetTimingTolerance = 0.1;
+
+    /// <summary>
+    /// How far the estimate must move before the correlator's references are shifted again.
+    /// A rebuild is transparent, but there is no value in doing one per symbol.
+    /// </summary>
+    private const double ShiftThresholdHertz = 2.0;
+
+    // Which sample of the stream is being processed, so the offset estimator can measure
+    // the rotation between two decisions taken a whole number of samples apart.
+    private long _sampleIndex;
+
+    // The shift the correlator's references are currently moved by.
+    private FrequencyOffset _appliedOffset = FrequencyOffset.Zero;
 
     // Position in the boundary delay line.
     private int _historyIndex;
@@ -72,6 +101,7 @@ public sealed class AfskDemodulator
 
         _filter = new BandPassFilter(profile, sampleRate);
         _correlator = new ToneCorrelator(profile, sampleRate);
+        _offset = new CarrierOffsetEstimator(profile, sampleRate);
 
         double samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
         _timing = new SymbolTimingLoop(
@@ -99,6 +129,26 @@ public sealed class AfskDemodulator
     /// clean tone, near zero for noise.
     /// </summary>
     public float Confidence { get; private set; }
+
+    /// <summary>
+    /// The carrier offset the receiver has measured, relative to the profile's tone pair
+    /// (ADR-0004). It is a measurement, not the port's tuning shift: the two are kept apart
+    /// so the operator can be told the station is off frequency without being told their
+    /// own setting is wrong.
+    /// </summary>
+    public FrequencyOffset EstimatedOffset => _offset.Estimate;
+
+    /// <summary>
+    /// The widest offset the current profile can report. Beyond it the tones overlap each
+    /// other's pass band and the estimate would be a guess.
+    /// </summary>
+    public Hertz OffsetBound => _offset.Bound;
+
+    /// <summary>
+    /// Whether the offset estimate has been confirmed and lies inside
+    /// <see cref="OffsetBound"/>, which is what the tuning indicator renders (ADR-0016).
+    /// </summary>
+    public bool OffsetLocked => _offset.Locked;
 
     /// <summary>
     /// Processes a block of PCM samples, returning any AX.25 frames decoded
@@ -153,10 +203,13 @@ public sealed class AfskDemodulator
     {
         _filter.Reset();
         _correlator.Reset();
+        _offset.Reset();
         _timing.Reset();
         _deframer.Reset();
         Array.Clear(_boundaryHistory);
         _historyIndex = 0;
+        _sampleIndex = 0;
+        _appliedOffset = FrequencyOffset.Zero;
         _softValue = 0f;
         _previousToneMark = true;
         Confidence = 0f;
@@ -164,6 +217,8 @@ public sealed class AfskDemodulator
 
     private void ProcessSample(float sample, List<byte[]> frames)
     {
+        _sampleIndex++;
+
         (float softValue, float confidence) = _correlator.Correlate(_filter.Process(sample));
         _softValue = softValue;
         Confidence = confidence;
@@ -191,6 +246,8 @@ public sealed class AfskDemodulator
     {
         bool toneIsMark = _softValue >= 0f;
 
+        TrackCarrierOffset(toneIsMark);
+
         // NRZI: a tone change is a 0 bit, a held tone is a 1 bit.
         byte dataBit = toneIsMark == _previousToneMark ? (byte)1 : (byte)0;
         byte[]? frame = _deframer.Feed(dataBit);
@@ -201,4 +258,38 @@ public sealed class AfskDemodulator
 
         _previousToneMark = toneIsMark;
     }
+
+    /// <summary>
+    /// Feeds the decided symbol to the offset estimator and moves the correlator's
+    /// references when the estimate has settled somewhere new (ADR-0004). Symbols with no
+    /// decision margin — silence, or a window that straddles a transition — are not
+    /// measured, because their phase is not the phase of a tone.
+    /// </summary>
+    private void TrackCarrierOffset(bool toneIsMark)
+    {
+        bool usable = Math.Abs(_softValue) >= OffsetMargin
+            && Confidence >= OffsetConfidence
+            && Math.Abs(_timing.TimingError) <= OffsetTimingTolerance;
+
+        _offset.Observe(
+            _correlator.MarkPhase,
+            _correlator.SpacePhase,
+            toneIsMark,
+            _sampleIndex,
+            _appliedOffset,
+            usable);
+
+        FrequencyOffset estimate = _offset.Estimate;
+        if (Math.Abs(estimate.Value - _appliedOffset.Value) >= ShiftThresholdHertz)
+        {
+            _correlator.ShiftBy(estimate);
+            _appliedOffset = estimate;
+        }
+    }
 }
+
+
+
+
+
+

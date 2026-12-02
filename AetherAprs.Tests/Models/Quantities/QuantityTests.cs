@@ -46,6 +46,49 @@ public sealed class QuantityTests
     }
 
     [Theory]
+    [InlineData(0.0)]
+    [InlineData(40.0)]
+    [InlineData(-40.0)]
+    [InlineData(120.5)]
+    public void FrequencyOffset_ValidValues_NameAShift(double value)
+    {
+        Assert.True(FrequencyOffset.TryCreate(value, out FrequencyOffset offset));
+        Assert.Equal(value, offset.Value);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void FrequencyOffset_InvalidValues_AreRejected(double value) =>
+        Assert.False(FrequencyOffset.TryCreate(value, out _));
+
+    [Fact]
+    public void FrequencyOffset_Zero_IsTheNeutralShift() =>
+        Assert.Equal(0.0, FrequencyOffset.Zero.Value);
+
+    [Fact]
+    public void FrequencyOffset_From_ThrowsOnAnInfiniteShift() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => FrequencyOffset.From(double.PositiveInfinity));
+
+    [Theory]
+    [InlineData(-40.0, 120.0, true)]
+    [InlineData(40.0, 120.0, true)]
+    [InlineData(120.0, 120.0, true)]
+    [InlineData(-130.0, 120.0, false)]
+    [InlineData(300.0, 120.0, false)]
+    public void FrequencyOffset_IsWithin_ComparesTheMagnitude(double value, double bound, bool expected) =>
+        Assert.Equal(expected, FrequencyOffset.From(value).IsWithin(Hertz.From(bound)));
+
+    [Fact]
+    public void FrequencyOffset_EqualityAndHashCode_Agree()
+    {
+        Assert.Equal(FrequencyOffset.From(40.0), FrequencyOffset.From(40.0));
+        Assert.NotEqual(FrequencyOffset.From(40.0), FrequencyOffset.From(-40.0));
+        Assert.Equal(FrequencyOffset.From(-40.0).GetHashCode(), FrequencyOffset.From(-40.0).GetHashCode());
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(300)]
     [InlineData(1200)]

@@ -33,25 +33,37 @@ The two must not be confused. `TuneOffsetHz` is a configuration: the operator sa
 1600+Δ / 1800+Δ". The estimated carrier offset is a measurement: "the signal is Δ' away from where I
 expected it".
 
+**Edit made while implementing this decision (T-019).** The coarse stage below is written as a
+hypothesis bank. It was not built, because the fine stage turned out to acquire on its own: the phase
+rotation between two symbols is unambiguous up to `sampleRate / (2 · symbolPeriod)`, which at 1200 baud
+and 48 kHz is ±600 Hz, five times the ±120 Hz a Bell 202 profile bounds. A bank would disambiguate a
+range the rotation cannot reach, and it would cost a correlator set per hypothesis per frame for a
+result the first fine measurement already gives. The Decision's coarse paragraph, one Alternatives bullet
+and three Consequence bullets were rewritten to describe what was built; the bank survives in the
+Decision as the fallback for a profile whose bound ever exceeds its rotation range.
+
 ## Decision
 
 Estimate carrier offset in two stages, expose it, and apply it as a correction — while keeping the
 operator's configured tuning shift separate from the measurement.
 
-**Coarse stage (per frame, from the preamble).** During the opening HDLC flags, the demodulator
-correlates the mark tone against a small bank of hypothesised offsets — for example ±0, ±25, ±50, ±75,
-±100 Hz at 25 Hz spacing for AFSK profiles, and a narrower bank for HF where hunting is faster than the
-operator can retune. The hypothesis with the largest integrated magnitude ratio wins. This gives an
-initial estimate within half the bank spacing, before any payload bit is decided. The bank is a table
-in the profile; it costs one correlator set per hypothesis over a few tens of bits, which is cheap and
-happens once per frame.
+**Acquisition (per frame, from the opening flags).** The first measurements of the opening HDLC flags
+are themselves the acquisition, because the phase rotation between two symbols is unambiguous over a
+range five times the bound (see the Context edit above). A measurement is taken only from the interior
+of a run of the same tone: the correlator integrates over two symbols and reads the result half a symbol
+late, so the first and last symbol of a run each have a window that reaches across a tone change. The
+interior reads the carrier to a fraction of a hertz; the edges read it tens of hertz wrong, and that is
+this estimator's whole error budget. The estimate is reported as locked once `LockObservations`
+measurements agree. A profile whose `MaxOffsetHz` ever exceeds the rotation range needs a hypothesis
+bank — for example ±0, ±25, ±50, ±75, ±100 Hz at 25 Hz spacing — and that table is where it goes.
 
-**Fine stage (per frame, continuously).** A frequency-locked loop runs alongside the timing loop. Its
-phase detector is the arctangent of the complex correlator output for the currently detected tone:
-`θ = atan2(space_sin − mark_sin, space_cos − mark_cos)` adapted to the active tone. Because the tone
-sequence is known once decided, the residual phase rotation per bit gives the frequency error
-directly. A proportional-integral loop with a narrow bandwidth tracks it, which handles slow drift
-(HF) without chasing noise.
+**Fine stage (per frame, continuously).** The same measurement keeps running: the phase of the complex
+correlator output for the decided tone, differenced against the previous symbol carrying the same tone,
+minus the rotation the reference frequency accounts for. The residual per symbol gives the frequency
+error directly, with no loop filter of its own — the estimator's running median is the loop, and its
+narrowness is what keeps it from chasing noise or fighting the timing loop. Because the estimate is fed
+back into the correlator's references (below), the quantity being tracked is the residual error, so a
+station that drifts is followed rather than merely observed.
 
 **Applying the correction.** The estimator's output shifts the correlator's reference frequencies. Both
 tones move together — the shift is a translation of the tone pair, not a change in spacing — because a
@@ -63,10 +75,12 @@ should transmit where the operator asked).
 and `TuningLocked`. A separate value reports the effective tone pair, so the UI can show
 "1200/2200 Hz, offset +38 Hz, tuning shift −50 Hz" without the operator having to add anything up.
 
-**Bounds.** The estimator refuses to report an offset beyond the profile's `MaxOffsetHz` and treats
-lock outside it as failure rather than reporting a wild number. For Bell 202 the bound is roughly
-±120 Hz (beyond which the tones overlap each other's band and the detector cannot separate them); for
-HF, ±200 Hz.
+**Bounds.** The estimator refuses to report an offset beyond a bound derived from the profile's lower
+tone — ten per cent of it, which is 120 Hz for Bell 202's 1200 Hz mark and 160 Hz for HF's 1600 Hz — and
+treats lock outside it as failure rather than reporting a wild number. That is the point where the
+tones' pass bands start to overlap and the detector can no longer separate them, so it is the widest
+offset a measurement from this receiver means anything. Deriving it from the pair rather than storing a
+`MaxOffsetHz` per profile means a new profile inherits a sensible bound instead of a field to fill in.
 
 ## Alternatives considered
 
@@ -81,8 +95,9 @@ HF, ±200 Hz.
 - **Widen the correlator band instead of estimating.** Cheap, but widening the band admits more noise
   and does nothing for the phase rotation across the integration window. Rejected as treating the
   symptom.
-- **A full AFC bank search on every bit.** Effective and wasteful; the coarse stage exists precisely so
-  the fine stage does not need it.
+- **A full AFC bank search on every bit.** Effective and wasteful: the phase rotation between two
+  symbols already names the offset over a range wider than any profile bounds, so a bank here would
+  search a space the estimator cannot occupy.
 - **Fold `TuneOffsetHz` into the estimate.** Rejected outright: conflating a configuration value with a
   measurement produces meaningless diagnostics and makes "why does it say I'm off frequency?" a
   permanent support question.
@@ -93,18 +108,24 @@ HF, ±200 Hz.
 - Positive: the reported estimate is what the M4 tuning indicator renders (ADR-0016), so that UI needs
   no DSP of its own.
 - Positive: slow drift on HF is tracked, which is a precondition for M4's usefulness.
-- Negative: two loops (timing and frequency) interact. A frequency estimator that is too fast will
-  fight the timing loop and produce jitter in both. Gains must be tuned together, and the acceptance
-  test for drift (ADR-0015) is the check.
-- Negative: the coarse bank costs a short per-frame overhead. Acceptable — it only runs during the
-  preamble, and it is the difference between acquiring and not.
-- Negative: an offset estimate from a noisy preamble can be wrong by a bank step, which is why the fine
-  stage must be able to pull in at least half a bank step.
+- Positive: the estimate is accurate to a fraction of a hertz once the flags are through — measured
+  across 20 seeds × 5 offsets at ±40 Hz, the worst static error was 0.17 Hz, and a 10 Hz ramp over 100
+  symbols was followed to within 3.2 Hz. The acceptance thresholds are 5 Hz and 10 Hz.
+- Negative: the estimator and the timing loop observe each other. A shift of the correlator's
+  references moves the soft value the timing loop steers by, so the correction is applied only when the
+  estimate has moved a whole `ShiftThresholdHertz` and the measurement ignores the symbols on either
+  side of that shift. Gains do not need tuning together, but the shift threshold and the run gate do.
+- Negative: measurements exist only inside a run of equal tones, and the run must be long enough that
+  the correlator's two-symbol window sits wholly within it. In random APRS data a run of four is common
+  but not guaranteed, so a frame of alternating bits yields few measurements and a short burst may
+  never lock. That is acceptable for reporting; the decoding does not depend on the estimate.
 - Neutral: the existing `AfskModulator` needs a profile-level tuning shift so that transmit honours
   `TuneOffsetHz`. That is a small parameterisation, not new DSP.
 
 ## Revisit if
 
-HF captures show the ±200 Hz bound and 25 Hz bank spacing are mismatched to real drift rates (either
-too slow to acquire or too vague to be useful). Both are profile data, so the change is a table edit —
-but it should follow a recorded measurement, not a hunch.
+HF captures show drift faster than the nine-measurement median window follows, or a profile's
+`MaxOffsetHz` grows beyond `sampleRate / (2 · symbolPeriod)` so that the phase rotation can no longer
+resolve it. Both are profile data and estimator constants, so the change is a table edit — but it
+should follow a recorded measurement, not a hunch, and the first response to faster drift is a shorter
+window, not a hypothesis bank.

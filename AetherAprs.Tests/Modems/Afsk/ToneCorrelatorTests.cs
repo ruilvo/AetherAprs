@@ -196,6 +196,24 @@ public class ToneCorrelatorTests
         Assert.Equal(expected, afterReset);
     }
 
+    [Fact]
+    public void Shift_Reset_ReturnsTheReferencesToTheProfilesTonePair()
+    {
+        float[] tone = Tone(1200.0, 400);
+
+        ToneCorrelator reused = new(Bell202, AudioRate);
+        reused.ShiftBy(FrequencyOffset.From(60.0));
+        Correlate(reused, tone);
+        reused.Reset();
+        (float softAfterReset, _) = Correlate(reused, tone);
+
+        ToneCorrelator fresh = new(Bell202, AudioRate);
+        (float softFresh, _) = Correlate(fresh, tone);
+
+        Assert.Equal(FrequencyOffset.Zero, reused.AppliedOffset);
+        Assert.Equal(softFresh, softAfterReset, 6);
+    }
+
     private static float[] Tone(double frequency, int sampleCount)
     {
         float[] samples = new float[sampleCount];
