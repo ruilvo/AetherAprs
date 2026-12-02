@@ -100,6 +100,10 @@ build gate rather than a style note:
   header. The index repeats the title the ADR itself states; when the two disagree, the ADR wins
   and the roadmap is what gets fixed.
 - Every `ADR-NNNN` citation in `docs/`, `README.md` and this file must resolve to a file.
+- An ADR whose work is **not implemented** may be edited to stay true to the current code: for
+  example, removing a serialization mechanism that ADR-0033 deleted. Record the edit in Context.
+  Once the decision is implemented the file is append-only; only a new superseding ADR may change
+  it.
 
 Write the ADR in the change that makes the decision, not after it. If a decision is expensive to
 reverse — a renamed port type, a replaced audio abstraction, a reverse-engineered protocol — it

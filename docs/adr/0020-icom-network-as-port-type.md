@@ -22,17 +22,12 @@ unrelated places:
 
 The existing port model is `IPortTypeSettings` with three derivations — `AprsIsSettings`, `KissSettings`,
 `AfskSettings` — persisted flattened by `PortRecordMapper`, each mapping to one modem in `ModemFactory`.
-It is worth quoting the existing KISS design because it is the precedent:
+Port configuration is stored in SQLite, not the settings JSON, and the mapper owns the stored
+discriminator (ADR-0033). It is worth quoting the existing KISS design because it is the precedent:
 
 ```csharp
 public interface IKissTransportSettings { IKissTransportSettings Clone(); }
 ```
-
-> Note (2026-12-02): ADR-0033 removed the `[JsonPolymorphic]`/`[JsonDerivedType]` attributes this ADR
-> originally showed. Port configuration is stored in SQLite, not the settings JSON, and
-> `PortRecordMapper` is the only place that translates a port or transport to its stored discriminator.
-> Read the shapes below as settings types, not as JSON metadata; the mapper gains the `IcomSettings` arm
-> when M6 adds `PortType.Icom`.
 
 A port type (`KissSettings`) with a polymorphic *transport* beneath it. The same shape fits Icom exactly:
 one port type, with a polymorphic link (network now, USB in M7).
