@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 | Date | 2026-12-02 |
 | Author | Rui Oliveira |
 | Scope | Nine phases, T-001 through T-121 |
-| Decisions | 32 ADRs in `docs/adr/` |
+| Decisions | 33 ADRs in `docs/adr/` |
 | Supersedes | The 2026-11-29 roadmap (absorbed; M1–M7 kept, foundation phase added) |
 
 This document is the work order for the next phase of AetherAprs. It is a single ordered task list.
@@ -581,6 +581,7 @@ that the release scripts ran. Say so when reporting a gate.
 | [0030](adr/0030-size-classes-not-dates.md) | Size classes and falsification, not dates | - |
 | [0031](adr/0031-session-liveness-has-one-owner.md) | Session liveness has one owner | - |
 | [0032](adr/0032-one-permission-prompt-path.md) | One permission prompt path | - |
+| [0033](adr/0033-port-type-is-an-enum.md) | Port type is an enum with explicit values | - |
 
 ## 11. Decisions this roadmap will add
 

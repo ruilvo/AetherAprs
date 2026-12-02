@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Text.Json.Serialization;
 
 namespace AetherAprs.Configuration;
 
@@ -80,12 +79,16 @@ public class PortConfig
 /// <summary>
 /// Marker interface for port type-specific settings.
 /// </summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
-[JsonDerivedType(typeof(AprsIsSettings), "aprs-is")]
-[JsonDerivedType(typeof(KissSettings), "kiss")]
-[JsonDerivedType(typeof(AfskSettings), "afsk")]
+/// <remarks>
+/// Port configuration is stored in the database, not in the settings JSON file.
+/// <see cref="Data.Mappers.PortRecordMapper"/> is the only place that translates
+/// these settings to and from their persisted discriminator.
+/// </remarks>
 public interface IPortTypeSettings
 {
+    /// <summary>The closed set member these settings belong to.</summary>
+    PortType Type { get; }
+
     /// <summary>Creates an independent copy of these settings.</summary>
     IPortTypeSettings Clone();
 }
@@ -179,6 +182,9 @@ public class AprsIsSettings : IPortTypeSettings
     } = DefaultFilter;
 
     /// <inheritdoc />
+    public PortType Type => PortType.AprsIs;
+
+    /// <inheritdoc />
     public IPortTypeSettings Clone() => new AprsIsSettings
     {
         Server = Server,
@@ -194,6 +200,9 @@ public class AprsIsSettings : IPortTypeSettings
 public class KissSettings : IPortTypeSettings
 {
     public IKissTransportSettings? Transport { get; set; }
+
+    /// <inheritdoc />
+    public PortType Type => PortType.Kiss;
 
     /// <inheritdoc />
     public IPortTypeSettings Clone() => new KissSettings { Transport = Transport?.Clone() };
@@ -320,6 +329,9 @@ public class AfskSettings : IPortTypeSettings
             field = value;
         }
     } = DefaultPersist;
+
+    /// <inheritdoc />
+    public PortType Type => PortType.Afsk;
 
     /// <inheritdoc />
     public IPortTypeSettings Clone() => new AfskSettings

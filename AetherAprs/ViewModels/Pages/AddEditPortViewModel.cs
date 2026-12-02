@@ -54,7 +54,10 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     public partial string Name { get; set; }
 
     [ObservableProperty]
-    public partial Type SelectedPortSettingsType { get; set; } = typeof(AprsIsSettings);
+    [NotifyPropertyChangedFor(nameof(IsAprsIsSectionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsKissSectionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsAfskSectionVisible))]
+    public partial PortType SelectedPortSettingsType { get; set; } = PortType.AprsIs;
 
     [ObservableProperty]
     public partial string Server { get; set; } = AprsIsSettings.DefaultServer;
@@ -174,7 +177,16 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         ? (string.IsNullOrEmpty(Name) ? Strings.Get("EditPort") : Strings.Format("EditPortNamed", Name))
         : Strings.Get("AddPort");
 
-    public Type[] PortTypes { get; } = [typeof(AprsIsSettings), typeof(KissSettings), typeof(AfskSettings)];
+    public PortType[] PortTypes { get; } = [PortType.AprsIs, PortType.Kiss, PortType.Afsk];
+
+    /// <summary>Whether the APRS-IS form section applies to the selected type.</summary>
+    public bool IsAprsIsSectionVisible => SelectedPortSettingsType is PortType.AprsIs;
+
+    /// <summary>Whether the KISS form section applies to the selected type.</summary>
+    public bool IsKissSectionVisible => SelectedPortSettingsType is PortType.Kiss;
+
+    /// <summary>Whether the AFSK form section applies to the selected type.</summary>
+    public bool IsAfskSectionVisible => SelectedPortSettingsType is PortType.Afsk;
 
     /// <summary>
     /// Transmitter keying modes the operator can choose. A platform without a
@@ -564,9 +576,9 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 : KissConnectionStatusText.DescribeUnavailableTransport(transportType);
     }
 
-    partial void OnSelectedPortSettingsTypeChanged(Type value)
+    partial void OnSelectedPortSettingsTypeChanged(PortType value)
     {
-        if (value != typeof(KissSettings))
+        if (value != PortType.Kiss)
         {
             StopBleScan();
         }
@@ -583,12 +595,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         ArgumentNullException.ThrowIfNull(config);
 
         Name = config.Name;
-        SelectedPortSettingsType = config.TypeSettings switch
-        {
-            KissSettings => typeof(KissSettings),
-            AfskSettings => typeof(AfskSettings),
-            _ => typeof(AprsIsSettings)
-        };
+        SelectedPortSettingsType = config.TypeSettings?.Type ?? PortType.AprsIs;
         IsRx = config.IsRx;
         IsTx = config.IsTx;
         ShowOnMap = config.ShowOnMap;
@@ -696,17 +703,17 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             return false;
         }
 
-        if (SelectedPortSettingsType == typeof(AprsIsSettings))
+        if (SelectedPortSettingsType is PortType.AprsIs)
         {
             return TryValidateAprsIs(out error);
         }
 
-        if (SelectedPortSettingsType == typeof(KissSettings))
+        if (SelectedPortSettingsType is PortType.Kiss)
         {
             return TryValidateKiss(out error);
         }
 
-        if (SelectedPortSettingsType == typeof(AfskSettings))
+        if (SelectedPortSettingsType is PortType.Afsk)
         {
             return TryValidateAfsk(out error);
         }
@@ -854,7 +861,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             AllowDigipeat = AllowDigipeat
         };
 
-        if (SelectedPortSettingsType == typeof(AprsIsSettings))
+        if (SelectedPortSettingsType is PortType.AprsIs)
         {
             // Saving the form without re-entering a lost passcode keeps the port
             // receive-only: persisting an empty passcode would look configured while
@@ -872,7 +879,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 }
             };
         }
-        else if (SelectedPortSettingsType == typeof(KissSettings))
+        else if (SelectedPortSettingsType is PortType.Kiss)
         {
             settings = settings with
             {
@@ -882,7 +889,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                 }
             };
         }
-        else if (SelectedPortSettingsType == typeof(AfskSettings))
+        else if (SelectedPortSettingsType is PortType.Afsk)
         {
             settings = settings with
             {

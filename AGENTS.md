@@ -178,6 +178,9 @@ standing gates; they apply to every change, not only to cleanup slices.
   architecture rules name. A single-implementation wrapper is deleted, not kept.
 - When a concept has one authoritative home, delete the other one in the same change. Do not mark
   it `[Obsolete]`, do not leave a forwarding shim — there is no external consumer of this library.
+- A default value has one home: the settings type's `Default*` constant or the type's factory.
+  Every other class reads that home; a literal that repeats a default is a finding. Tests pin the
+  default by reading it, not by restating its value.
 
 ## Localization and licensing
 

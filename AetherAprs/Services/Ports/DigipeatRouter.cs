@@ -229,14 +229,14 @@ internal sealed class DigipeatRouter : IDigipeatRouter
             .Where(port => _sessionManager.IsRunning(port.Id))
             .Select(port => new PortInfo(
                 port.Id,
-                port.TypeSettings is AprsIsSettings,
+                port.TypeSettings?.Type == PortType.AprsIs,
                 port.IsTx,
                 port.AllowDigipeat))];
 
         IReadOnlyList<DigipeatTarget> targets = _digipeaterService.GetDigipeatTargets(
             candidate.Packet,
             candidate.SourcePortId,
-            sourcePort.TypeSettings is AprsIsSettings,
+            sourcePort.TypeSettings?.Type == PortType.AprsIs,
             availablePorts);
 
         foreach (DigipeatTarget target in targets)

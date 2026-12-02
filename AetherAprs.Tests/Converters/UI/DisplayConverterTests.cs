@@ -81,13 +81,14 @@ public sealed class DisplayConverterTests
     }
 
     [Fact]
-    public void EnumDisplayConverter_ForwardsAfskPortType()
+    public void EnumDisplayConverter_ForwardsPortTypeAndTransportType()
     {
         EnumDisplayConverter converter = new();
 
-        Assert.Equal(Strings.Get("PortTypeAfsk"), converter.Convert(typeof(AfskSettings), typeof(string), null, Culture));
-        Assert.Equal(typeof(AfskSettings), converter.ConvertBack(Strings.Get("PortTypeAfsk"), typeof(Type), null, Culture));
-        Assert.Equal(typeof(AfskSettings), converter.ConvertBack("AFSK", typeof(Type), null, Culture));
+        Assert.Equal(Strings.Get("PortTypeAfsk"), converter.Convert(PortType.Afsk, typeof(string), null, Culture));
+        Assert.Equal(Strings.Get("TransportTcp"), converter.Convert(typeof(TcpKissTransportSettings), typeof(string), null, Culture));
+        Assert.Equal(typeof(TcpKissTransportSettings), converter.ConvertBack(Strings.Get("TransportTcp"), typeof(Type), null, Culture));
+        Assert.Equal(typeof(TcpKissTransportSettings), converter.ConvertBack("TCP", typeof(Type), null, Culture));
     }
 
     [Theory]

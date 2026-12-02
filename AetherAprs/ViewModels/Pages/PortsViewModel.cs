@@ -293,7 +293,12 @@ public partial class PortsViewModel : ViewModelBase, IDisposable, IPageLoadable
 
     private static int DefaultNameNumber(PortConfig port)
     {
-        string template = PortTypeDisplayName.DefaultNameTemplate(port.TypeSettings?.GetType());
+        if (port.TypeSettings is not { } settings)
+        {
+            return 0;
+        }
+
+        string template = PortTypeDisplayName.DefaultNameTemplate(settings.Type);
 
         // Formatting with an empty argument yields the localized prefix
         // ("APRS-IS Port ", "KISS Port ") that the editor prepends to a number.

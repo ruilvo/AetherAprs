@@ -71,8 +71,14 @@ internal static class PortRecordMapper
     {
         switch (typeSettings)
         {
+            case null:
+                record.Type = null;
+                record.AprsIs = null;
+                record.Kiss = null;
+                record.Afsk = null;
+                break;
             case AprsIsSettings aprsIs:
-                record.Type = "aprs-is";
+                record.Type = ToStorageString(aprsIs.Type);
                 record.AprsIs = new AprsIsSettingsRecord
                 {
                     Server = aprsIs.Server,
@@ -84,7 +90,7 @@ internal static class PortRecordMapper
                 record.Afsk = null;
                 break;
             case AfskSettings afsk:
-                record.Type = "afsk";
+                record.Type = ToStorageString(afsk.Type);
                 record.AprsIs = null;
                 record.Kiss = null;
                 record.Afsk = new AfskSettingsRecord
@@ -97,7 +103,7 @@ internal static class PortRecordMapper
                 };
                 break;
             case KissSettings kiss:
-                record.Type = "kiss";
+                record.Type = ToStorageString(kiss.Type);
                 record.AprsIs = null;
                 record.Afsk = null;
                 record.Kiss = new KissSettingsRecord
@@ -132,19 +138,29 @@ internal static class PortRecordMapper
                 };
                 break;
             default:
-                record.Type = null;
-                record.AprsIs = null;
-                record.Kiss = null;
-                record.Afsk = null;
-                break;
+                throw new ArgumentOutOfRangeException(
+                    nameof(typeSettings),
+                    typeSettings,
+                    "Unknown port settings type.");
         }
     }
 
     private static IPortTypeSettings? ToTypeSettings(PortRecord record, ILogger? logger)
     {
-        switch (record.Type)
+        if (record.Type is null)
         {
-            case "aprs-is":
+            return null;
+        }
+
+        if (!TryParsePortType(record.Type, out PortType type))
+        {
+            ReportUnusable(logger, record, $"type '{record.Type}' is not supported");
+            return null;
+        }
+
+        switch (type)
+        {
+            case PortType.AprsIs:
                 if (record.AprsIs is { } aprsIs)
                 {
                     return new AprsIsSettings
@@ -159,12 +175,12 @@ internal static class PortRecordMapper
                 ReportUnusable(logger, record, "APRS-IS settings are missing from the row");
                 return null;
 
-            case "kiss":
+            case PortType.Kiss:
                 // Keep the KISS shape even when the transport cannot be read, so the
                 // operator still edits a KISS port instead of an untyped one.
                 return new KissSettings { Transport = ToKissTransport(record, logger) };
 
-            case "afsk":
+            case PortType.Afsk:
                 if (record.Afsk is null)
                 {
                     ReportUnusable(logger, record, "AFSK settings are missing from the row; defaults were applied");
@@ -186,14 +202,51 @@ internal static class PortRecordMapper
                     Persist = ClampPersist(record.Afsk?.Persist, logger, record)
                 };
 
-            case null:
-                return null;
-
             default:
-                ReportUnusable(logger, record, $"type '{record.Type}' is not supported");
-                return null;
+                throw new ArgumentOutOfRangeException(nameof(record), type, "Unknown port type.");
         }
     }
+
+    /// <summary>
+    /// Parses the persisted discriminator without inventing a type for an
+    /// unrecognized value.
+    /// </summary>
+    /// <param name="value">The stored discriminator.</param>
+    /// <param name="type">The parsed type, or the default when parsing fails.</param>
+    /// <returns>Whether the value names a known port type.</returns>
+    internal static bool TryParsePortType(string value, out PortType type)
+    {
+        switch (value)
+        {
+            case "aprs-is":
+                type = PortType.AprsIs;
+                return true;
+            case "kiss":
+                type = PortType.Kiss;
+                return true;
+            case "afsk":
+                type = PortType.Afsk;
+                return true;
+            default:
+                // An unknown stored value is expected input, not a programming
+                // error; the caller reports it and leaves the port untyped.
+                type = default;
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Produces the persisted discriminator for a known port type.
+    /// </summary>
+    /// <param name="type">The port type.</param>
+    /// <returns>The stable stored string.</returns>
+    internal static string ToStorageString(PortType type) => type switch
+    {
+        PortType.AprsIs => "aprs-is",
+        PortType.Kiss => "kiss",
+        PortType.Afsk => "afsk",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
+    };
 
     private static IKissTransportSettings? ToKissTransport(PortRecord record, ILogger? logger)
     {

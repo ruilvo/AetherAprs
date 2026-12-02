@@ -9,7 +9,8 @@ using AetherAprs.Localization;
 namespace AetherAprs.Configuration;
 
 /// <summary>
-/// The one place a port settings type is turned into the name an operator reads.
+/// The one place a port or transport settings type is turned into the name an
+/// operator reads.
 /// </summary>
 /// <remarks>
 /// Four surfaces name a type — the port card, the port type picker, the transport
@@ -21,31 +22,62 @@ namespace AetherAprs.Configuration;
 public static class PortTypeDisplayName
 {
     /// <summary>
-    /// Names a port settings type or a KISS transport settings type.
+    /// Names a port type.
     /// </summary>
-    /// <param name="settingsType">A settings type, or <see langword="null"/>.</param>
-    /// <returns>A localized name, or a localized "unknown" when the type has none.</returns>
-    public static string ForType(Type? settingsType)
+    /// <param name="type">The port type.</param>
+    /// <returns>A localized name.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="type"/> is not a member of <see cref="PortType"/>.
+    /// </exception>
+    public static string ForType(PortType type) => type switch
     {
-        if (settingsType is null)
-        {
-            return Strings.Get("PortTypeUnknown");
-        }
+        PortType.AprsIs => Strings.Get("PortTypeAprsIs"),
+        PortType.Kiss => Strings.Get("PortTypeKiss"),
+        PortType.Afsk => Strings.Get("PortTypeAfsk"),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
+    };
 
-        if (settingsType == typeof(AprsIsSettings))
-        {
-            return Strings.Get("PortTypeAprsIs");
-        }
+    /// <summary>
+    /// Names the type of a port's settings, or "unknown" when the port carries
+    /// settings this build does not know.
+    /// </summary>
+    /// <param name="settings">The port's settings object.</param>
+    public static string ForSettingObject(IPortTypeSettings? settings) =>
+        settings is null ? Strings.Get("PortTypeUnknown") : ForType(settings.Type);
 
-        if (settingsType == typeof(KissSettings))
-        {
-            return Strings.Get("PortTypeKiss");
-        }
+    /// <summary>
+    /// The resource key of the template a new port of this type is named from.
+    /// </summary>
+    /// <remarks>
+    /// The editor and the port list both need this: one to propose a name for a new
+    /// port, the other to read the number back out of an existing one. A third port
+    /// type used to silently take the KISS template in both, so a new type was named
+    /// "KISS Port 4".
+    /// </remarks>
+    /// <param name="type">The port type.</param>
+    /// <returns>The resource key of the name template.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="type"/> is not a member of <see cref="PortType"/>.
+    /// </exception>
+    public static string DefaultNameTemplate(PortType type) => type switch
+    {
+        PortType.AprsIs => "DefaultAprsIsPortName",
+        PortType.Afsk => "DefaultAfskPortName",
+        PortType.Kiss => "DefaultKissPortName",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
+    };
 
-        if (settingsType == typeof(AfskSettings))
-        {
-            return Strings.Get("PortTypeAfsk");
-        }
+    /// <summary>
+    /// Names a KISS transport settings type.
+    /// </summary>
+    /// <param name="settingsType">A transport settings type.</param>
+    /// <returns>A localized name.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="settingsType"/> is not a known KISS transport settings type.
+    /// </exception>
+    public static string ForTransportType(Type settingsType)
+    {
+        ArgumentNullException.ThrowIfNull(settingsType);
 
         if (settingsType == typeof(TcpKissTransportSettings))
         {
@@ -62,39 +94,9 @@ public static class PortTypeDisplayName
             return Strings.Get("TransportBluetoothLe");
         }
 
-        return Strings.Get("PortTypeUnknown");
-    }
-
-    /// <summary>
-    /// Names the type of a port's settings, or "unknown" when the port carries
-    /// settings this build does not know.
-    /// </summary>
-    /// <param name="settings">The port's settings object.</param>
-    public static string ForSettingObject(IPortTypeSettings? settings) =>
-        ForType(settings?.GetType());
-
-    /// <summary>
-    /// The resource key of the template a new port of this type is named from.
-    /// </summary>
-    /// <remarks>
-    /// The editor and the port list both need this: one to propose a name for a new
-    /// port, the other to read the number back out of an existing one. A third port
-    /// type used to silently take the KISS template in both, so a new type was named
-    /// "KISS Port 4".
-    /// </remarks>
-    /// <param name="settingsType">A port settings type, or <see langword="null"/>.</param>
-    public static string DefaultNameTemplate(Type? settingsType)
-    {
-        if (settingsType == typeof(AprsIsSettings))
-        {
-            return "DefaultAprsIsPortName";
-        }
-
-        if (settingsType == typeof(AfskSettings))
-        {
-            return "DefaultAfskPortName";
-        }
-
-        return "DefaultKissPortName";
+        throw new ArgumentOutOfRangeException(
+            nameof(settingsType),
+            settingsType,
+            "Unknown KISS transport settings type.");
     }
 }

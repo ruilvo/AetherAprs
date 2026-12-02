@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
              xmlns:local="using:AetherAprs"
              xmlns:loc="using:AetherAprs.Localization"
              xmlns:converters="using:AetherAprs.Converters.UI"
+             xmlns:configuration="using:AetherAprs.Configuration"
              xmlns:sys="using:System"
              xmlns:bt="using:AetherAprs.Services.Bluetooth"
               xmlns:controls="clr-namespace:Material.Styles.Controls;assembly=Material.Styles"
@@ -92,7 +93,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
                     SelectedItem="{Binding SelectedPortSettingsType}"
                     wpf:ComboBoxAssist.Label="{loc:Loc SelectPortType}">
             <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="sys:Type">
+              <DataTemplate x:DataType="configuration:PortType">
                 <TextBlock Text="{Binding Converter={StaticResource EnumDisplayConverter}}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
@@ -101,7 +102,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
         <!-- APRS-IS Settings Section -->
         <StackPanel Spacing="12"
-                    IsVisible="{Binding SelectedPortSettingsType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=AprsIsSettings}">
+                    IsVisible="{Binding IsAprsIsSectionVisible}">
           <TextBlock Classes="Subtitle2"
                      Text="{loc:Loc AprsIsSettings}"
                      Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
@@ -133,7 +134,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
         <!-- KISS Settings Section -->
         <StackPanel Spacing="12"
-                    IsVisible="{Binding SelectedPortSettingsType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=KissSettings}">
+                    IsVisible="{Binding IsKissSectionVisible}">
           <TextBlock Classes="Subtitle2"
                      Text="{loc:Loc KissSettings}"
                      Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
@@ -263,7 +264,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
         <!-- AFSK Settings Section -->
         <StackPanel Spacing="12"
-                    IsVisible="{Binding SelectedPortSettingsType, Converter={StaticResource TypeNameToIsVisibleConverter}, ConverterParameter=AfskSettings}">
+                    IsVisible="{Binding IsAfskSectionVisible}">
           <TextBlock Classes="Subtitle2"
                      Text="{loc:Loc AfskSettings}"
                      Foreground="{DynamicResource MaterialPrimaryMidBrush}" />

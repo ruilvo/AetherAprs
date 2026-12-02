@@ -63,7 +63,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public void BuildConfigUsesLoRaAprsTrackerBleProfile()
     {
         AddEditPortViewModel viewModel = CreateViewModel();
-        viewModel.SelectedPortSettingsType = typeof(KissSettings);
+        viewModel.SelectedPortSettingsType = PortType.Kiss;
         viewModel.SelectedKissTransportType = typeof(BluetoothLeKissTransportSettings);
 
         BluetoothLeAdvertisement device = new(
@@ -114,7 +114,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         viewModel.PopulateFrom(config);
 
         Assert.Equal("Test Port", viewModel.Name);
-        Assert.Equal(typeof(AprsIsSettings), viewModel.SelectedPortSettingsType);
+        Assert.Equal(PortType.AprsIs, viewModel.SelectedPortSettingsType);
         Assert.Equal("example.com", viewModel.Server);
         Assert.Equal(14580, viewModel.ServerPort);
         Assert.Equal("12345", viewModel.Passcode);
@@ -144,7 +144,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         viewModel.PopulateFrom(config);
 
         Assert.Equal("KISS Port", viewModel.Name);
-        Assert.Equal(typeof(KissSettings), viewModel.SelectedPortSettingsType);
+        Assert.Equal(PortType.Kiss, viewModel.SelectedPortSettingsType);
         Assert.Equal(typeof(TcpKissTransportSettings), viewModel.SelectedKissTransportType);
         Assert.Equal("192.168.1.100", viewModel.TcpHost);
         Assert.Equal(8001, viewModel.TcpPort);
@@ -388,7 +388,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task Save_WithBluetoothTransportAndNoDevice_ReportsTheField()
     {
         PortEditingHarness harness = CreateHarness();
-        harness.ViewModel.SelectedPortSettingsType = typeof(KissSettings);
+        harness.ViewModel.SelectedPortSettingsType = PortType.Kiss;
         harness.ViewModel.SelectedKissTransportType = typeof(BluetoothLeKissTransportSettings);
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
@@ -530,7 +530,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         viewModel.PopulateFrom(config);
 
-        Assert.Equal(typeof(AfskSettings), viewModel.SelectedPortSettingsType);
+        Assert.Equal(PortType.Afsk, viewModel.SelectedPortSettingsType);
         Assert.Equal(PttMode.SpeakerMic, viewModel.SelectedPttMode);
         Assert.Equal(250, viewModel.AfskTxDelayMs);
         Assert.Equal(40, viewModel.AfskTxTailMs);
@@ -598,7 +598,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task Save_WithAfskPortPersistsTheEditedSettings()
     {
         PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
-        harness.ViewModel.SelectedPortSettingsType = typeof(AfskSettings);
+        harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         harness.ViewModel.SelectedPttMode = PttMode.SpeakerMic;
         harness.ViewModel.AfskTxDelayMs = 150;
         harness.ViewModel.AfskTxTailMs = 30;
@@ -622,7 +622,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task Save_WithANewPort_PersistsItEnabledSoItStartsImmediately()
     {
         PortEditingHarness harness = CreateHarness();
-        harness.ViewModel.SelectedPortSettingsType = typeof(KissSettings);
+        harness.ViewModel.SelectedPortSettingsType = PortType.Kiss;
         harness.ViewModel.Name = "New port";
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);
@@ -656,7 +656,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task Save_WithNegativeAfskTiming_ReportsTheField(string field, int value)
     {
         PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
-        harness.ViewModel.SelectedPortSettingsType = typeof(AfskSettings);
+        harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         switch (field)
         {
             case "delay":
@@ -688,7 +688,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task Save_WithOutOfRangeAfskPersist_ReportsTheField(int persist)
     {
         PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
-        harness.ViewModel.SelectedPortSettingsType = typeof(AfskSettings);
+        harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         harness.ViewModel.AfskPersist = persist;
 
         await harness.ViewModel.SaveCommand.ExecuteAsync(null);

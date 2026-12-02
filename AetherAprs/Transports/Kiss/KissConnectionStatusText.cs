@@ -143,6 +143,6 @@ public static class KissConnectionStatusText
     {
         ArgumentNullException.ThrowIfNull(settingsType);
 
-        return PortTypeDisplayName.ForType(settingsType);
+        return PortTypeDisplayName.ForTransportType(settingsType);
     }
 }

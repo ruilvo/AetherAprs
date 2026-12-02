@@ -24,7 +24,12 @@ public class EnumDisplayConverter : IValueConverter
 
         if (value is Type type)
         {
-            return PortTypeDisplayName.ForType(type);
+            return PortTypeDisplayName.ForTransportType(type);
+        }
+
+        if (value is PortType portType)
+        {
+            return PortTypeDisplayName.ForType(portType);
         }
 
         if (value is DynamicBeaconMode mode)
@@ -60,12 +65,9 @@ public class EnumDisplayConverter : IValueConverter
             // does not name.
             return str switch
             {
-                _ when str == PortTypeDisplayName.ForType(typeof(AprsIsSettings)) || str == "APRS-IS" => typeof(AprsIsSettings),
-                _ when str == PortTypeDisplayName.ForType(typeof(KissSettings)) || str == "KISS" => typeof(KissSettings),
-                _ when str == PortTypeDisplayName.ForType(typeof(AfskSettings)) || str == "AFSK" => typeof(AfskSettings),
-                _ when str == PortTypeDisplayName.ForType(typeof(TcpKissTransportSettings)) || str == "TCP" => typeof(TcpKissTransportSettings),
-                _ when str == PortTypeDisplayName.ForType(typeof(BluetoothClassicKissTransportSettings)) || str == "Bluetooth Classic (SPP)" => typeof(BluetoothClassicKissTransportSettings),
-                _ when str == PortTypeDisplayName.ForType(typeof(BluetoothLeKissTransportSettings)) || str == "Bluetooth LE" => typeof(BluetoothLeKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForTransportType(typeof(TcpKissTransportSettings)) || str == "TCP" => typeof(TcpKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForTransportType(typeof(BluetoothClassicKissTransportSettings)) || str == "Bluetooth Classic (SPP)" => typeof(BluetoothClassicKissTransportSettings),
+                _ when str == PortTypeDisplayName.ForTransportType(typeof(BluetoothLeKissTransportSettings)) || str == "Bluetooth LE" => typeof(BluetoothLeKissTransportSettings),
                 _ => null
             };
         }

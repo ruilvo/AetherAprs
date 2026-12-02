@@ -3,17 +3,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Text.Json.Serialization;
 
 namespace AetherAprs.Configuration;
 
 /// <summary>
 /// Marker interface for KISS transport-specific settings.
 /// </summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
-[JsonDerivedType(typeof(TcpKissTransportSettings), "tcp")]
-[JsonDerivedType(typeof(BluetoothClassicKissTransportSettings), "bt-spp")]
-[JsonDerivedType(typeof(BluetoothLeKissTransportSettings), "ble")]
+/// <remarks>
+/// Port configuration is stored in the database, not in the settings JSON file.
+/// <see cref="Data.Mappers.PortRecordMapper"/> is the only place that translates
+/// a transport to and from its persisted discriminator.
+/// </remarks>
 public interface IKissTransportSettings
 {
     /// <summary>Creates an independent copy of these transport settings.</summary>

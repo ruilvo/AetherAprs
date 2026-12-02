@@ -178,7 +178,7 @@ public sealed class PortRecordMapperTests
     [Fact]
     public void ToConfig_WhenAfskSettingsAreMissing_UsesTheDomainDefaults()
     {
-        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Radio", Type = "afsk", Afsk = null };
+        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Radio", Type = PortRecordMapper.ToStorageString(PortType.Afsk), Afsk = null };
 
         PortConfig loaded = PortRecordMapper.ToConfig(record);
 
@@ -197,7 +197,7 @@ public sealed class PortRecordMapperTests
         {
             Id = Guid.NewGuid(),
             Name = "Radio",
-            Type = "afsk",
+            Type = PortRecordMapper.ToStorageString(PortType.Afsk),
             Afsk = new AfskSettingsRecord
             {
                 PttMode = 99,
@@ -225,7 +225,7 @@ public sealed class PortRecordMapperTests
         {
             Id = Guid.NewGuid(),
             Name = "TNC",
-            Type = "kiss",
+            Type = PortRecordMapper.ToStorageString(PortType.Kiss),
             Kiss = new KissSettingsRecord { Transport = "carrier-pigeon" }
         };
 

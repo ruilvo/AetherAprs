@@ -173,6 +173,10 @@ public sealed class ModemFactoryTests
     /// </summary>
     private sealed class UnregisteredPortTypeSettings : IPortTypeSettings
     {
+        // The value is never trusted for this fake: the factory must reject the
+        // concrete type, not dispatch on a member it has never seen.
+        public PortType Type => PortType.AprsIs;
+
         public IPortTypeSettings Clone() => new UnregisteredPortTypeSettings();
     }
 

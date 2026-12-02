@@ -31,7 +31,8 @@ public sealed class PortRecord
     public bool AllowDigipeat { get; set; } = true;
 
     /// <summary>
-    /// Discriminator for <see cref="AprsIs"/> vs <see cref="Kiss"/>: "aprs-is", "kiss", "afsk", or null.
+    /// Discriminator for the port type: the stable storage string produced by
+    /// <see cref="Data.Mappers.PortRecordMapper"/>, or null when the row has no settings.
     /// </summary>
     public string? Type { get; set; }
 
