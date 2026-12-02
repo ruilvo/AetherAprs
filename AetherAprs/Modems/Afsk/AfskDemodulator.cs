@@ -7,6 +7,8 @@ using System.Collections.Generic;
 
 using AetherAprs.Models.Quantities;
 
+using NWaves.Filters.Base;
+
 namespace AetherAprs.Modems.Afsk;
 
 /// <summary>
@@ -21,10 +23,17 @@ namespace AetherAprs.Modems.Afsk;
 /// that reassembles HDLC frames and verifies their CRC-16/X.25 FCS.
 /// </summary>
 /// <remarks>
-/// The bit clock is recovered from the known baud rate and sample rate on a
-/// fixed grid that mirrors <see cref="AfskModulator"/>'s bit mapping, so a
-/// clean synthesized signal (zero drift) round-trips exactly. A PLL for
-/// real-world sample-clock drift is a later slice.
+/// The bit clock is recovered by <see cref="SymbolTimingLoop"/> from the tone
+/// transitions rather than from a fixed sample grid, so a transmitter clock that
+/// drifts against the capture clock is followed across the frame (ADR-0002). The
+/// loop reports a bit boundary; the samples accumulated since the previous boundary
+/// are scored as one bit.
+///
+/// The loop needs one soft value per sample whose sign is the current tone. Four
+/// Hann-windowed tone kernels (mark and space, in phase and quadrature) are applied
+/// as NWaves FIR filters (ADR-0035); comparing the two power pairs gives that soft
+/// value, and the kernels' shared group delay is handed to the loop so a delayed
+/// crossing is not mistaken for a timing error.
 ///
 /// The NRZI reference tone before the first bit is mark, matching the
 /// modulator's initial state, so the leading flag bit decodes correctly.
@@ -32,16 +41,18 @@ namespace AetherAprs.Modems.Afsk;
 public sealed class AfskDemodulator
 {
     private const double TwoPi = 2.0 * Math.PI;
+    private const double SoftValueFloor = 1e-12;
 
     private readonly int _sampleRate;
     private readonly double _markFrequency;
     private readonly double _spaceFrequency;
-    private readonly double _samplesPerBit;
+    private readonly FirFilter _markInPhase;
+    private readonly FirFilter _markQuadrature;
+    private readonly FirFilter _spaceInPhase;
+    private readonly FirFilter _spaceQuadrature;
+    private readonly SymbolTimingLoop _timing;
 
-    // Bit-grid state. _sampleIndex is the global sample position; the current
-    // bit is floor(sampleIndex / samplesPerBit), matching the modulator exactly.
-    private long _sampleIndex;
-    private int _bitIndex = -1;
+    // Sample position within the current bit, used to phase the per-bit DFT.
     private int _sampleInBit;
 
     // Per-bit DFT accumulators (in-phase and quadrature at each tone).
@@ -69,8 +80,21 @@ public sealed class AfskDemodulator
         _sampleRate = sampleRate.Value;
         _markFrequency = profile.MarkFrequency.Value;
         _spaceFrequency = profile.SpaceFrequency.Value;
-        _samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
+
+        double samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
+        int window = Math.Max(8, (int)Math.Round(samplesPerBit));
+        _markInPhase = new FirFilter(ToneKernel(window, _markFrequency, _sampleRate, quadrature: false));
+        _markQuadrature = new FirFilter(ToneKernel(window, _markFrequency, _sampleRate, quadrature: true));
+        _spaceInPhase = new FirFilter(ToneKernel(window, _spaceFrequency, _sampleRate, quadrature: false));
+        _spaceQuadrature = new FirFilter(ToneKernel(window, _spaceFrequency, _sampleRate, quadrature: true));
+        _timing = new SymbolTimingLoop(samplesPerBit, (window - 1) / 2.0);
     }
+
+    /// <summary>Whether the symbol timing loop has locked onto the incoming signal.</summary>
+    public bool Locked => _timing.Locked;
+
+    /// <summary>The last symbol timing error, in bits, in the range ±0.5.</summary>
+    public double TimingError => _timing.TimingError;
 
     /// <summary>
     /// Processes a block of PCM samples, returning any AX.25 frames decoded
@@ -99,10 +123,9 @@ public sealed class AfskDemodulator
     public IReadOnlyList<byte[]> Flush()
     {
         List<byte[]> frames = [];
-        if (_bitIndex >= 0 && _sampleInBit > 0)
+        if (_sampleInBit > 0)
         {
             FinalizeBit(frames);
-            _bitIndex = -1;
             _sampleInBit = 0;
         }
 
@@ -114,30 +137,64 @@ public sealed class AfskDemodulator
     /// </summary>
     public void Reset()
     {
-        _sampleIndex = 0;
-        _bitIndex = -1;
         _sampleInBit = 0;
         _markCos = 0;
         _markSin = 0;
         _spaceCos = 0;
         _spaceSin = 0;
         _previousToneMark = true;
+        _markInPhase.Reset();
+        _markQuadrature.Reset();
+        _spaceInPhase.Reset();
+        _spaceQuadrature.Reset();
+        _timing.Reset();
         _deframer.Reset();
+    }
+
+    /// <summary>
+    /// Builds a unit-energy Hann-windowed tone kernel: one arm of the matched filter
+    /// that turns the sample stream into the loop's per-sample tone measure.
+    /// </summary>
+    private static float[] ToneKernel(int length, double frequency, int sampleRate, bool quadrature)
+    {
+        float[] kernel = new float[length];
+        double energy = 0.0;
+        for (int index = 0; index < length; index++)
+        {
+            double window = 0.5 - (0.5 * Math.Cos(TwoPi * index / (length - 1)));
+            double phase = TwoPi * frequency * index / sampleRate;
+            double value = window * (quadrature ? Math.Sin(phase) : Math.Cos(phase));
+            kernel[index] = (float)value;
+            energy += value * value;
+        }
+
+        float scale = (float)(1.0 / Math.Sqrt(energy));
+        for (int index = 0; index < length; index++)
+        {
+            kernel[index] *= scale;
+        }
+
+        return kernel;
     }
 
     private void ProcessSample(float sample, List<byte[]> frames)
     {
-        int bitIndex = (int)(_sampleIndex / _samplesPerBit);
-        _sampleIndex++;
+        float markInPhase = _markInPhase.Process(sample);
+        float markQuadrature = _markQuadrature.Process(sample);
+        float spaceInPhase = _spaceInPhase.Process(sample);
+        float spaceQuadrature = _spaceQuadrature.Process(sample);
 
-        if (bitIndex != _bitIndex)
+        double markPower = (markInPhase * markInPhase) + (markQuadrature * markQuadrature);
+        double spacePower = (spaceInPhase * spaceInPhase) + (spaceQuadrature * spaceQuadrature);
+        float softValue = (float)((markPower - spacePower) / (markPower + spacePower + SoftValueFloor));
+
+        if (_timing.Process(softValue))
         {
-            if (_bitIndex >= 0)
+            if (_sampleInBit > 0)
             {
                 FinalizeBit(frames);
             }
 
-            _bitIndex = bitIndex;
             _sampleInBit = 0;
         }
 
