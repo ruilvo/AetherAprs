@@ -1,0 +1,62 @@
+// This file is part of AetherAprs
+// SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using AetherAprs.Models.Quantities;
+
+namespace AetherAprs.Modems;
+
+/// <summary>
+/// The modulation parameters of one mode (ADR-0007). A profile is produced by
+/// <see cref="ModemProfiles"/> from its <see cref="ModemMode"/>; the constructor is
+/// internal so a caller cannot assemble a profile the catalog would not.
+/// </summary>
+public sealed record ModemProfile
+{
+    internal ModemProfile(
+        ModemMode mode,
+        BaudRate baud,
+        Hertz markFrequency,
+        Hertz spaceFrequency,
+        Hertz deviation,
+        bool scrambled,
+        DetectorKind detector,
+        Hertz? tuneOffset = null)
+    {
+        Mode = mode;
+        Baud = baud;
+        MarkFrequency = markFrequency;
+        SpaceFrequency = spaceFrequency;
+        Deviation = deviation;
+        Scrambled = scrambled;
+        Detector = detector;
+        TuneOffset = tuneOffset ?? Hertz.Zero;
+    }
+
+    /// <summary>The mode this profile describes.</summary>
+    public ModemMode Mode { get; }
+
+    /// <summary>The symbol rate.</summary>
+    public BaudRate Baud { get; }
+
+    /// <summary>The mark tone of an AFSK profile; <see cref="Hertz.Zero"/> for baseband FSK.</summary>
+    public Hertz MarkFrequency { get; }
+
+    /// <summary>The space tone of an AFSK profile; <see cref="Hertz.Zero"/> for baseband FSK.</summary>
+    public Hertz SpaceFrequency { get; }
+
+    /// <summary>
+    /// The offset from the channel centre of a baseband FSK profile;
+    /// <see cref="Hertz.Zero"/> for AFSK, whose shift lives in the tone pair.
+    /// </summary>
+    public Hertz Deviation { get; }
+
+    /// <summary>Whether the bit stream is scrambled before NRZI (G3RUH, ADR-0018).</summary>
+    public bool Scrambled { get; }
+
+    /// <summary>The detector that recovers symbols from the signal.</summary>
+    public DetectorKind Detector { get; }
+
+    /// <summary>The per-port tuning offset; the catalog row is <see cref="Hertz.Zero"/>.</summary>
+    public Hertz TuneOffset { get; }
+}
