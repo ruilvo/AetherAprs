@@ -12,7 +12,9 @@ using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Platform;
+using AetherAprs.Tests.Helpers;
 
 using Geo;
 
@@ -43,38 +45,22 @@ public sealed class AfskModemTests
         Precision = 2
     };
 
-    private static IAudioStreamService CreateAudioStream(int sampleRate = 48000)
-    {
-        IAudioStreamService stream = Substitute.For<IAudioStreamService>();
-        stream.SampleRate.Returns(sampleRate);
-        return stream;
-    }
+    private static ScriptedAudioCaptureSession CreateAudioStream(int sampleRate = 48000) => new(sampleRate);
 
-    private static IAudioPlaybackService CreatePlayback(
+    private static RecordingAudioPlaybackSession CreatePlayback(
         int sampleRate = 48000,
-        Action<ReadOnlyMemory<float>>? onPlay = null)
-    {
-        IAudioPlaybackService playback = Substitute.For<IAudioPlaybackService>();
-        playback.SampleRate.Returns(sampleRate);
-        playback.PlayAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
-            {
-                onPlay?.Invoke(callInfo.Arg<ReadOnlyMemory<float>>());
-                return Task.CompletedTask;
-            });
-        return playback;
-    }
+        Action<ReadOnlyMemory<float>>? onPlay = null) => new(sampleRate, onPlay);
 
     private static AfskModem CreateModem(
         AfskSettings settings,
         ModemProfile? profile = null,
-        IAudioStreamService? audioStream = null,
-        IAudioPlaybackService? playback = null,
+        IAudioCaptureSession? capture = null,
+        IAudioPlaybackSession? playback = null,
         IPttService? ptt = null,
         TxTiming? txTiming = null)
     {
         AfskModem modem = new(
-            audioStream ?? CreateAudioStream(),
+            capture ?? CreateAudioStream(),
             playback ?? CreatePlayback(),
             ptt ?? Substitute.For<IPttService>(),
             settings,
@@ -96,16 +82,17 @@ public sealed class AfskModemTests
     }
 
     [Fact]
-    public async Task DisposeAsync_DoesNotDisposeTheSharedAudioStream()
+    public async Task DisposeAsync_DisposesTheSessionsThePortOwns()
     {
-        IAudioStreamService audioStream = CreateAudioStream();
-        AfskModem modem = CreateModem(new AfskSettings(), audioStream: audioStream);
+        ScriptedAudioCaptureSession capture = CreateAudioStream();
+        RecordingAudioPlaybackSession playback = CreatePlayback();
+        AfskModem modem = CreateModem(new AfskSettings(), capture: capture, playback: playback);
 
         await modem.DisposeAsync();
 
-        // The audio capture service is a shared application resource. A modem that
-        // disposed it would break every later session that reuses it.
-        audioStream.DidNotReceive().Dispose();
+        // Both devices were opened for this port alone, so this modem is their only
+        // owner and must close them when the port closes (ADR-0008).
+        Assert.Equal(1, capture.DisposeCount);
     }
 
     [Fact]
@@ -143,7 +130,7 @@ public sealed class AfskModemTests
         ptt.TryEngage().Returns(AudioTransmitBlockReason.FocusLost);
         ptt.When(p => p.Release()).Do(_ => order.Add("release"));
 
-        IAudioPlaybackService playback = CreatePlayback(onPlay: _ => order.Add("play"));
+        RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
         AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, playback: playback, ptt: ptt);
 
         AudioRouteBlockedException exception = await Assert.ThrowsAsync<AudioRouteBlockedException>(
@@ -161,7 +148,7 @@ public sealed class AfskModemTests
     public async Task SendAsync_PlaysModulatedSamples_AtConfiguredLevel()
     {
         ReadOnlyMemory<float>? played = null;
-        IAudioPlaybackService playback = CreatePlayback(onPlay: samples => played = samples);
+        RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: samples => played = samples);
         AfskModem modem = CreateModem(
             new AfskSettings { PttMode = PttMode.Vox },
             playback: playback);
@@ -186,7 +173,7 @@ public sealed class AfskModemTests
         ptt.When(p => p.TryEngage()).Do(_ => order.Add("engage"));
         ptt.When(p => p.Release()).Do(_ => order.Add("release"));
 
-        IAudioPlaybackService playback = CreatePlayback(onPlay: _ => order.Add("play"));
+        RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
         AfskModem modem = CreateModem(
             new AfskSettings { PttMode = PttMode.SpeakerMic, TxDelayMs = 1, TxTailMs = 1 },
             playback: playback,
@@ -201,10 +188,8 @@ public sealed class AfskModemTests
     public async Task SendAsync_PlaybackThrows_StillReleasesPtt()
     {
         IPttService ptt = Substitute.For<IPttService>();
-        IAudioPlaybackService playback = Substitute.For<IAudioPlaybackService>();
-        playback.SampleRate.Returns(48000);
-        playback.PlayAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("boom")));
+        RecordingAudioPlaybackSession playback = CreatePlayback();
+        playback.WriteException = new InvalidOperationException("boom");
 
         AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, playback: playback, ptt: ptt);
 
@@ -236,18 +221,13 @@ public sealed class AfskModemTests
     [Fact]
     public async Task SendAsync_RecentlyTransmittedFrame_IsSuppressed()
     {
-        IAudioPlaybackService playback = Substitute.For<IAudioPlaybackService>();
-        playback.SampleRate.Returns(48000);
-        playback.PlayAsync(Arg.Any<ReadOnlyMemory<float>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        RecordingAudioPlaybackSession playback = CreatePlayback();
 
         AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.Vox }, playback: playback);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
-        await playback.Received(1).PlayAsync(
-            Arg.Any<ReadOnlyMemory<float>>(),
-            Arg.Any<CancellationToken>());
+        Assert.Single(playback.Blocks);
     }
 }

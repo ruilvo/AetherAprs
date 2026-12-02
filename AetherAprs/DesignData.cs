@@ -21,6 +21,7 @@ using AetherAprs.Factories.ViewModels;
 using AetherAprs.Imaging;
 using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Beaconing;
 using AetherAprs.Services.Bluetooth;
 using AetherAprs.Services.Configuration;
@@ -96,8 +97,8 @@ public static class DesignData
 
         // Design-time audio and PTT are no-ops: the designer must never open a
         // microphone or key a transmitter.
-        services.AddSingleton<IAudioStreamService, NoOpAudioStreamService>();
-        services.AddSingleton<IAudioPlaybackService, NoOpAudioPlaybackService>();
+        services.AddSingleton<IAudioDeviceCatalog, NoOpAudioDeviceCatalog>();
+        services.AddSingleton<IAudioSessionFactory, NoOpAudioSessionFactory>();
         services.AddSingleton<IPttService, NoOpPttService>();
         services.AddSingleton<IModemFactory, ModemFactory>();
         services.AddSingleton<IPortSessionManager, PortSessionManager>();

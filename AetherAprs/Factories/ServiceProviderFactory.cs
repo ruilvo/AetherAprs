@@ -91,12 +91,12 @@ public static class ServiceProviderFactory
         services.AddSingleton<ICompassService, NoOpCompassService>();
         services.AddSingleton<IKeepAliveService, KeepAliveService>();
         services.AddSingleton<INotificationService, NoOpNotificationService>();
-        services.AddSingleton<IAudioStreamService, NoOpAudioStreamService>();
-        services.AddSingleton<IAudioPlaybackService, NoOpAudioPlaybackService>();
         services.AddSingleton<IPttService, NoOpPttService>();
-        // The catalog only names devices; a host with no audio hardware still
-        // resolves it, and the per-port sessions fall back to the default device.
+        // Audio capture and playback are opened per port through the session factory
+        // (ADR-0008). The catalog only names devices; a host with no audio hardware
+        // still resolves both, and the factory refuses a device it cannot bind.
         services.AddSingleton<IAudioDeviceCatalog, NoOpAudioDeviceCatalog>();
+        services.AddSingleton<IAudioSessionFactory, NoOpAudioSessionFactory>();
         // One route monitor and one transmit gate per process: the platform
         // observation feeds the monitor and every transmit path authorizes the same
         // generation, so a route change is seen by the keying and playback paths alike.

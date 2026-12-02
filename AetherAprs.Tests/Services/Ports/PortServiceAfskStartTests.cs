@@ -4,10 +4,12 @@
 
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
@@ -22,7 +24,7 @@ namespace AetherAprs.Tests.Services.Ports;
 public sealed class PortServiceAfskStartTests
 {
     [Fact]
-    public async Task SetPortEnabledAsync_EnablingAfskPort_StartsAudioCapture()
+    public async Task SetPortEnabledAsync_EnablingAfskPort_OpensThePortsCaptureSession()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -35,15 +37,16 @@ public sealed class PortServiceAfskStartTests
             TypeSettings = new AfskSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
-        IAudioStreamService audioStream = Substitute.For<IAudioStreamService>();
-        audioStream.SampleRate.Returns(48000);
-        PortService service = await CreateAndInitializeServiceAsync(db, audioStream);
+        IAudioSessionFactory sessionFactory = CreateSessionFactory(out _);
+        PortService service = await CreateAndInitializeServiceAsync(db, sessionFactory);
 
         // Act
         await service.SetPortEnabledAsync(portId, true);
 
         // Assert
-        audioStream.Received(1).StartCapture();
+        await sessionFactory.Received(1).OpenCaptureAsync(
+            Arg.Any<AudioDeviceSelection>(),
+            Arg.Any<CancellationToken>());
         Assert.True(service.Ports.Single(p => p.Id == portId).IsEnabled);
 
         // Cleanup
@@ -51,7 +54,7 @@ public sealed class PortServiceAfskStartTests
     }
 
     [Fact]
-    public async Task SetPortEnabledAsync_DisablingAfskPort_StopsAudioCapture()
+    public async Task SetPortEnabledAsync_DisablingAfskPort_ClosesTheSessionItOpened()
     {
         // Arrange
         Guid portId = Guid.NewGuid();
@@ -64,19 +67,17 @@ public sealed class PortServiceAfskStartTests
             TypeSettings = new AfskSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
-        IAudioStreamService audioStream = Substitute.For<IAudioStreamService>();
-        audioStream.SampleRate.Returns(48000);
-        PortService service = await CreateAndInitializeServiceAsync(db, audioStream);
+        IAudioSessionFactory sessionFactory = CreateSessionFactory(out ScriptedAudioCaptureSession capture);
+        PortService service = await CreateAndInitializeServiceAsync(db, sessionFactory);
 
         // Start the port first so an active session exists.
         await service.SetPortEnabledAsync(portId, true);
-        audioStream.ClearReceivedCalls();
 
         // Act
         await service.SetPortEnabledAsync(portId, false);
 
         // Assert
-        audioStream.Received(1).StopCapture();
+        Assert.Equal(1, capture.DisposeCount);
         Assert.False(service.Ports.Single(p => p.Id == portId).IsEnabled);
     }
 
@@ -92,18 +93,34 @@ public sealed class PortServiceAfskStartTests
             TypeSettings = new AfskSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
-        IAudioStreamService audioStream = Substitute.For<IAudioStreamService>();
-        audioStream.SampleRate.Returns(48000);
+        IAudioSessionFactory sessionFactory = CreateSessionFactory(out _);
 
         // Act
-        PortService service = await CreateAndInitializeServiceAsync(db, audioStream);
+        PortService service = await CreateAndInitializeServiceAsync(db, sessionFactory);
 
         // Assert - the AFSK type settings survive the DB round-trip.
         PortConfig persisted = Assert.Single(service.Ports);
         Assert.IsType<AfskSettings>(persisted.TypeSettings);
     }
 
-    private static PortService CreateService(TempAppDatabase db, IAudioStreamService audioStream)
+    /// <summary>
+    /// A session factory whose sessions a test can inspect, so the assertion is about
+    /// the ownership the port took rather than about a device.
+    /// </summary>
+    private static IAudioSessionFactory CreateSessionFactory(out ScriptedAudioCaptureSession capture)
+    {
+        capture = new ScriptedAudioCaptureSession();
+        IAudioSessionFactory factory = Substitute.For<IAudioSessionFactory>();
+
+        factory.OpenCaptureAsync(Arg.Any<AudioDeviceSelection>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IAudioCaptureSession>(capture));
+        factory.OpenPlaybackAsync(Arg.Any<AudioDeviceSelection>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IAudioPlaybackSession>(new RecordingAudioPlaybackSession()));
+
+        return factory;
+    }
+
+    private static PortService CreateService(TempAppDatabase db, IAudioSessionFactory sessionFactory)
     {
         IPacketStorageService mockPacketStorage = Substitute.For<IPacketStorageService>();
         IKeepAliveService mockKeepAliveService = Substitute.For<IKeepAliveService>();
@@ -117,7 +134,7 @@ public sealed class PortServiceAfskStartTests
 
         return TestPortService.Create(
             db,
-            TestSessionManager.Create(TestModemFactory.Create(audioStreamService: audioStream)),
+            TestSessionManager.Create(TestModemFactory.Create(audioSessionFactory: sessionFactory)),
             new TestPortService.PortServiceCollaborators
             {
                 PacketStorageService = mockPacketStorage,
@@ -128,11 +145,10 @@ public sealed class PortServiceAfskStartTests
 
     private static async Task<PortService> CreateAndInitializeServiceAsync(
         TempAppDatabase db,
-        IAudioStreamService audioStream)
+        IAudioSessionFactory sessionFactory)
     {
-        PortService service = CreateService(db, audioStream);
+        PortService service = CreateService(db, sessionFactory);
         await service.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return service;
     }
-
 }

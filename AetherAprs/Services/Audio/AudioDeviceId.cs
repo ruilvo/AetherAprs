@@ -22,6 +22,13 @@ public readonly record struct AudioDeviceId
 
     private AudioDeviceId(string value) => _value = value;
 
+    /// <summary>
+    /// The identity of whatever device the platform currently routes to. A host that
+    /// enumerates no devices still has a default route, and a session reports this
+    /// rather than leaving the bound device unknown.
+    /// </summary>
+    public static AudioDeviceId PlatformDefault { get; } = new("platform-default");
+
     /// <summary>Gets the platform identity this value wraps.</summary>
     public string Value => _value ?? string.Empty;
 

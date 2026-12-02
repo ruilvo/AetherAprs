@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -11,6 +10,7 @@ using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Quantities;
 using AetherAprs.Modems.Aprs;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Platform;
 
 using Microsoft.Extensions.Logging;
@@ -24,56 +24,64 @@ namespace AetherAprs.Modems.Afsk;
 /// packets into a played-back audio stream (APRS → AX.25 → HDLC → AFSK), with
 /// optional PTT keying.
 /// </summary>
+/// <remarks>
+/// The audio devices belong to this port alone: they arrive as open sessions and
+/// are disposed with the modem (ADR-0008). The modem never opens a device, so a
+/// second port can never be handed the first port's stream.
+/// </remarks>
 public sealed class AfskModem : IAprsModem, IAsyncDisposable
 {
+    /// <summary>
+    /// Milliseconds of audio per capture block. The block size is derived from the
+    /// negotiated rate, so a device that binds at a higher rate still produces
+    /// blocks of the same duration.
+    /// </summary>
+    private const int CaptureBlockMilliseconds = 250;
+
     private readonly AfskDemodulator _demodulator;
     private readonly AfskModulator _modulator;
-    private readonly IAudioStreamService _audioStream;
-    private readonly IAudioPlaybackService _audioPlayback;
+    private readonly IAudioCaptureSession _capture;
+    private readonly IAudioPlaybackSession _playback;
     private readonly IPttService _ptt;
     private readonly AfskSettings _settings;
     private readonly TxTiming _txTiming;
     private readonly ILogger<AfskModem> _logger;
     private readonly Lock _lifecycleLock = new();
+    private CancellationTokenSource? _captureCts;
+    private Task? _captureTask;
     private bool _started;
     private bool _disposed;
 
     /// <summary>
-    /// The capture contract is mono, so a receiver always reports one channel; the
-    /// per-port DSP worker becomes the owner of the negotiated count in M2 (ADR-0011).
-    /// </summary>
-    private const int CaptureChannels = 1;
-
-    /// <summary>
     /// Initializes a new instance of <see cref="AfskModem"/>.
     /// </summary>
-    /// <param name="audioStream">The audio capture source. Must not be null.</param>
-    /// <param name="audioPlayback">The audio playback sink. Must not be null.</param>
+    /// <param name="capture">The capture session this port owns. Must not be null.</param>
+    /// <param name="playback">The playback session this port owns. Must not be null.</param>
     /// <param name="ptt">The PTT control. Must not be null.</param>
     /// <param name="settings">The AFSK port configuration. Must not be null.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
     /// <param name="txTiming">Optional channel-access timing helper; defaults to a shared instance.</param>
     /// <exception cref="ArgumentNullException">Thrown if any required argument is null.</exception>
     public AfskModem(
-        IAudioStreamService audioStream,
-        IAudioPlaybackService audioPlayback,
+        IAudioCaptureSession capture,
+        IAudioPlaybackSession playback,
         IPttService ptt,
         AfskSettings settings,
         ILoggerFactory? loggerFactory = null,
         TxTiming? txTiming = null)
     {
-        ArgumentNullException.ThrowIfNull(audioStream);
-        ArgumentNullException.ThrowIfNull(audioPlayback);
+        ArgumentNullException.ThrowIfNull(capture);
+        ArgumentNullException.ThrowIfNull(playback);
         ArgumentNullException.ThrowIfNull(ptt);
         ArgumentNullException.ThrowIfNull(settings);
 
-        _audioStream = audioStream;
-        _audioPlayback = audioPlayback;
+        _capture = capture;
+        _playback = playback;
         _ptt = ptt;
         _settings = settings;
         _txTiming = txTiming ?? new TxTiming();
         ModemProfile profile = ResolveProfile(settings);
-        _demodulator = new AfskDemodulator(SampleRate.FromDevice(audioStream.SampleRate), profile);
+        _demodulator = new AfskDemodulator(capture.SampleRate, profile);
         _modulator = new AfskModulator(profile);
         _logger = loggerFactory?.CreateLogger<AfskModem>() ?? NullLogger<AfskModem>.Instance;
         Capabilities = new ModemCapabilities(
@@ -121,9 +129,9 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// <inheritdoc/>
     /// <remarks>
     /// The counters come from the demodulator, which is the only owner of them. No
-    /// block is dropped today because capture and decoding share one thread; the
-    /// per-port DSP worker reports its own drops in M2 (ADR-0011). FX.25 repaired bytes
-    /// stay zero until M3 installs the decoder.
+    /// block is dropped today because the capture session reads one block at a time;
+    /// the per-port DSP worker reports its own drops in a later slice (ADR-0011).
+    /// FX.25 repaired bytes stay zero until M3 installs the decoder.
     /// </remarks>
     public ModemStatistics? Statistics => new(
         _demodulator.FramesDecoded,
@@ -131,13 +139,13 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _demodulator.EstimatedOffset,
         _demodulator.TimingError,
         0,
-        SampleRate.FromDevice(_audioStream.SampleRate),
-        CaptureChannels,
+        _capture.SampleRate,
+        _capture.ChannelCount,
         0,
         _demodulator.OffsetLocked);
 
     /// <summary>
-    /// Starts audio capture and the demodulation pipeline.
+    /// Starts the receive loop over the port's own capture session.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if already started.</exception>
     public void Start()
@@ -151,48 +159,60 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
                 throw new InvalidOperationException("AfskModem is already started.");
             }
 
-            // Subscribe before starting capture so a synchronous audio source
-            // cannot dispatch samples before the handler is attached.
-            _audioStream.SamplesAvailable += OnSamplesAvailable;
+            _captureCts = new CancellationTokenSource();
             _started = true;
+
+            // The loop is stored and awaited by StopAsync, so nothing is left running
+            // unattended when the port closes.
+            _captureTask = CaptureLoopAsync(_captureCts.Token);
         }
 
-        try
-        {
-            _audioStream.StartCapture();
-        }
-        catch
-        {
-            lock (_lifecycleLock)
-            {
-                _audioStream.SamplesAvailable -= OnSamplesAvailable;
-                _started = false;
-            }
-
-            throw;
-        }
-
-        _logger.LogInformation("AFSK modem started at {SampleRate} Hz.", _audioStream.SampleRate);
+        _logger.LogInformation(
+            "AFSK modem started at {SampleRate} Hz on device {Device}.",
+            _capture.SampleRate.Value,
+            _capture.BoundDevice.Value);
     }
 
     /// <inheritdoc/>
-    public Task StopAsync()
+    public async Task StopAsync()
     {
+        CancellationTokenSource? captureCts;
+        Task? captureTask;
+
         lock (_lifecycleLock)
         {
             if (!_started)
             {
-                return Task.CompletedTask;
+                return;
             }
 
-            _audioStream.SamplesAvailable -= OnSamplesAvailable;
+            captureCts = _captureCts;
+            captureTask = _captureTask;
+            _captureCts = null;
+            _captureTask = null;
             _started = false;
         }
 
-        _audioStream.StopCapture();
-        _logger.LogInformation("AFSK modem stopped.");
+        if (captureCts is null)
+        {
+            return;
+        }
 
-        return Task.CompletedTask;
+        await captureCts.CancelAsync().ConfigureAwait(false);
+        if (captureTask is not null)
+        {
+            try
+            {
+                await captureTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected on cancellation.
+            }
+        }
+
+        captureCts.Dispose();
+        _logger.LogInformation("AFSK modem stopped.");
     }
 
     /// <inheritdoc/>
@@ -222,7 +242,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         // APRS → AX.25 → HDLC → AFSK PCM.
         byte[] ax25Data = Ax25Serializer.Serialize(packet);
         byte[] bits = HdlcFramer.Encode(ax25Data);
-        float[] samples = _modulator.Modulate(bits, SampleRate.FromDevice(_audioPlayback.SampleRate));
+        float[] samples = _modulator.Modulate(bits, _playback.SampleRate);
 
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
         if (pttKeyed)
@@ -249,7 +269,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
                 await Task.Delay(_settings.TxDelayMs, cancellationToken).ConfigureAwait(false);
             }
 
-            await _audioPlayback.PlayAsync(samples, cancellationToken).ConfigureAwait(false);
+            await _playback.WriteAsync(samples, cancellationToken).ConfigureAwait(false);
 
             if (_settings.TxTailMs > 0)
             {
@@ -272,29 +292,51 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             packet.Source);
     }
 
-    private void OnSamplesAvailable(object? sender, float[] samples)
+    private async Task CaptureLoopAsync(CancellationToken cancellationToken)
     {
-        try
+        int blockLength = Math.Max(1, _capture.SampleRate.Value * CaptureBlockMilliseconds / 1000);
+        Memory<float> buffer = new float[blockLength];
+
+        while (!cancellationToken.IsCancellationRequested)
         {
-            IReadOnlyList<byte[]> frames = _demodulator.Process(samples);
-            foreach (byte[] frame in frames)
+            int read;
+            try
             {
-                AprsPacket packet = Ax25Parser.ParseFrame(frame);
-                PacketReceived?.Invoke(this, packet);
+                read = await _capture.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Error decoding AFSK audio block.");
-            ReceiveError?.Invoke(this, ex);
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (read <= 0)
+            {
+                // The device produced no more samples; a stopped device ends the loop
+                // rather than spinning on an empty read.
+                return;
+            }
+
+            try
+            {
+                foreach (byte[] frame in _demodulator.Process(buffer.Span[..read]))
+                {
+                    AprsPacket packet = Ax25Parser.ParseFrame(frame);
+                    PacketReceived?.Invoke(this, packet);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error decoding AFSK audio block.");
+                ReceiveError?.Invoke(this, ex);
+            }
         }
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The audio capture source is supplied by the caller and shared with the rest
-    /// of the application, so this modem stops capture but never disposes it. Only
-    /// the resources this type created belong to it.
+    /// The capture and playback sessions were opened for this port and are owned by
+    /// it, so they are released here. The modem stops the receive loop before the
+    /// devices close, so no read is left waiting on a released device.
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
@@ -304,6 +346,15 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         }
 
         _disposed = true;
-        await StopAsync().ConfigureAwait(false);
+
+        try
+        {
+            await StopAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await _capture.DisposeAsync().ConfigureAwait(false);
+            await _playback.DisposeAsync().ConfigureAwait(false);
+        }
     }
 }

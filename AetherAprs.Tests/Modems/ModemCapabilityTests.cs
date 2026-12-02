@@ -15,7 +15,9 @@ using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Modems.Kiss;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Platform;
+using AetherAprs.Tests.Helpers;
 
 using NSubstitute;
 
@@ -85,8 +87,8 @@ public sealed class ModemCapabilityTests
         PttMode pttMode,
         bool expected)
     {
-        IAudioStreamService audioStream = CreateAudioStream();
-        IAudioPlaybackService playback = Substitute.For<IAudioPlaybackService>();
+        IAudioCaptureSession audioStream = CreateAudioStream();
+        RecordingAudioPlaybackSession playback = new(SampleRate.CdAudioHertz);
         IPttService ptt = Substitute.For<IPttService>();
         ptt.SupportsPhysicalPtt.Returns(platformSupportsPhysicalPtt);
 
@@ -135,7 +137,7 @@ public sealed class ModemCapabilityTests
 
     private static AfskModem CreateAfskModem() => new(
         CreateAudioStream(),
-        Substitute.For<IAudioPlaybackService>(),
+        new RecordingAudioPlaybackSession(SampleRate.CdAudioHertz),
         Substitute.For<IPttService>(),
         new AfskSettings());
 
@@ -143,10 +145,5 @@ public sealed class ModemCapabilityTests
         new KissModem(new MemoryStream()),
         loggerFactory: null);
 
-    private static IAudioStreamService CreateAudioStream()
-    {
-        IAudioStreamService stream = Substitute.For<IAudioStreamService>();
-        stream.SampleRate.Returns(SampleRate.CdAudioHertz);
-        return stream;
-    }
+    private static ScriptedAudioCaptureSession CreateAudioStream() => new(SampleRate.CdAudioHertz);
 }

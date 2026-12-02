@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration.Settings;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Location;
 using AetherAprs.Services.Platform;
@@ -26,8 +27,7 @@ internal static class TestModemFactory
 {
     public static ModemFactory Create(
         IKissStreamFactory? kissStreamFactory = null,
-        IAudioStreamService? audioStreamService = null,
-        IAudioPlaybackService? audioPlaybackService = null,
+        IAudioSessionFactory? audioSessionFactory = null,
         IPttService? pttService = null,
         IConfigurationService? configurationService = null,
         ILoggerFactory? loggerFactory = null,
@@ -35,8 +35,7 @@ internal static class TestModemFactory
         new(
             kissStreamFactory ?? new KissStreamFactory([new TcpKissStreamConnector()]),
             configurationService ?? new StubConfigurationService(),
-            audioStreamService ?? new NoOpAudioStreamService(),
-            audioPlaybackService ?? new NoOpAudioPlaybackService(),
+            audioSessionFactory ?? new NoOpAudioSessionFactory(),
             pttService ?? new NoOpPttService(),
             loggerFactory ?? NullLoggerFactory.Instance,
             locationTrackingService);

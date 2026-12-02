@@ -14,6 +14,7 @@ using AetherAprs.Models.Quantities;
 using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
@@ -66,13 +67,15 @@ public sealed class ModemStatisticsSeamTests
     }
 
     [Fact]
-    public void AFailureToDecode_IsVisibleAsARejectionNotAsSilence()
+    public async Task AFailureToDecode_IsVisibleAsARejectionNotAsSilence()
     {
         byte[] frame = Ax25Serializer.Serialize(CreatePositionPacket());
 
-        AfskModem accepted = CreateModem(out AudioStream acceptedStream);
-        accepted.Start();
+        ScriptedAudioCaptureSession acceptedStream = new();
+        await using AfskModem accepted = CreateModem(acceptedStream);
         Feed(acceptedStream, HdlcFramer.Encode(frame));
+        accepted.Start();
+        await WaitForAsync(() => accepted.Statistics?.FramesDecoded > 0);
 
         ModemStatistics? decoded = accepted.Statistics;
         Assert.NotNull(decoded);
@@ -85,9 +88,11 @@ public sealed class ModemStatisticsSeamTests
         int payloadCenter = 8 + ((corrupted.Length - 16) / 2);
         corrupted[payloadCenter] ^= 1;
 
-        AfskModem rejected = CreateModem(out AudioStream rejectedStream);
-        rejected.Start();
+        ScriptedAudioCaptureSession rejectedStream = new();
+        await using AfskModem rejected = CreateModem(rejectedStream);
         Feed(rejectedStream, corrupted);
+        rejected.Start();
+        await WaitForAsync(() => rejected.Statistics?.FramesRejectedByFcs > 0);
 
         ModemStatistics? failure = rejected.Statistics;
         Assert.NotNull(failure);
@@ -95,27 +100,37 @@ public sealed class ModemStatisticsSeamTests
         Assert.Equal(0, failure.FramesDecoded);
     }
 
-    private static void Feed(AudioStream stream, byte[] bits)
+    /// <summary>
+    /// Waits until the modem's receive loop has published what the test fed it. The
+    /// bound is <see cref="TestTimeouts.TestTimeout"/>, so a loop that never decodes
+    /// fails the test instead of hanging it.
+    /// </summary>
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using CancellationTokenSource timeout = new(TestTimeouts.TestTimeout);
+        while (!condition())
+        {
+            await Task.Delay(5, timeout.Token);
+        }
+    }
+
+    private static void Feed(ScriptedAudioCaptureSession stream, byte[] bits)
     {
         AfskModulator modulator = new(ModemProfiles.For(ModemMode.Bell202_1200));
-        float[] signal = modulator.Modulate(bits, SampleRate.FromDevice(AudioStream.SampleRateHz));
+        float[] signal = modulator.Modulate(bits, SampleRate.FromDevice(ScriptedAudioCaptureSession.DefaultSampleRateHz));
 
         // A live capture always carries the squelch tail after the frame. The front end
         // delays the last bits by its window, so the trailing silence is what lets the
         // closing flag finish deciding.
-        float[] trailingSilence = new float[AudioStream.SampleRateHz / 5];
-        stream.Raise([.. signal, .. trailingSilence]);
+        float[] trailingSilence = new float[ScriptedAudioCaptureSession.DefaultSampleRateHz / 5];
+        stream.Enqueue([.. signal, .. trailingSilence]);
     }
 
-    private static AfskModem CreateModem(out AudioStream stream)
-    {
-        stream = new AudioStream();
-        return new AfskModem(
-            stream,
-            Substitute.For<IAudioPlaybackService>(),
-            Substitute.For<IPttService>(),
-            new AfskSettings());
-    }
+    private static AfskModem CreateModem(ScriptedAudioCaptureSession stream) => new(
+        stream,
+        new RecordingAudioPlaybackSession(ScriptedAudioCaptureSession.DefaultSampleRateHz),
+        Substitute.For<IPttService>(),
+        new AfskSettings());
 
     private static ModemStatistics CreateStatistics(long framesDecoded, long framesRejectedByFcs) => new(
         framesDecoded,
@@ -123,7 +138,7 @@ public sealed class ModemStatisticsSeamTests
         FrequencyOffset.From(12.5),
         0.01,
         0,
-        SampleRate.FromDevice(AudioStream.SampleRateHz),
+        SampleRate.FromDevice(ScriptedAudioCaptureSession.DefaultSampleRateHz),
         1,
         0,
         true);
@@ -213,32 +228,5 @@ public sealed class ModemStatisticsSeamTests
             PortConfig port,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(modem);
-    }
-
-    /// <summary>
-    /// A capture source a test drives directly, so the modem sees the exact blocks the
-    /// test wants decoded.
-    /// </summary>
-    private sealed class AudioStream : IAudioStreamService
-    {
-        public const int SampleRateHz = 48000;
-
-        public int SampleRate => SampleRateHz;
-
-        public event EventHandler<float[]>? SamplesAvailable;
-
-        public void StartCapture()
-        {
-        }
-
-        public void StopCapture()
-        {
-        }
-
-        public void Dispose()
-        {
-        }
-
-        public void Raise(float[] samples) => SamplesAvailable?.Invoke(this, samples);
     }
 }

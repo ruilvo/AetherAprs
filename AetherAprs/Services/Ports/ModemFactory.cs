@@ -17,6 +17,7 @@ using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Modems.Kiss;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Location;
 using AetherAprs.Services.Platform;
@@ -38,8 +39,7 @@ namespace AetherAprs.Services.Ports;
 public sealed class ModemFactory(
     IKissStreamFactory kissStreamFactory,
     IConfigurationService configurationService,
-    IAudioStreamService audioStreamService,
-    IAudioPlaybackService audioPlaybackService,
+    IAudioSessionFactory audioSessionFactory,
     IPttService pttService,
     ILoggerFactory loggerFactory,
     ILocationTrackingService? locationTrackingService = null) : IModemFactory
@@ -64,7 +64,7 @@ public sealed class ModemFactory(
         {
             AprsIsSettings aprsIs => CreateAprsIsModem(aprsIs),
             KissSettings kiss => await CreateKissModemAsync(kiss, context, cancellationToken).ConfigureAwait(false),
-            AfskSettings afsk => CreateAfskModem(afsk),
+            AfskSettings afsk => await CreateAfskModemAsync(afsk, cancellationToken).ConfigureAwait(false),
             null => throw new InvalidOperationException(
                 $"Port '{port.Name}' has no type settings, so no modem can be created."),
             var unsupported => throw new NotSupportedException(
@@ -137,12 +137,38 @@ public sealed class ModemFactory(
     [SuppressMessage(
         "Reliability",
         "CA2000:Dispose objects before losing scope",
-        Justification = "The modem is handed to the OwnedPortModem wrapper, which disposes it when the port closes.")]
-    private IPortModem CreateAfskModem(AfskSettings settings)
+        Justification = "The modem is handed to the OwnedPortModem wrapper, which disposes it and its two audio sessions when the port closes.")]
+    private async Task<IPortModem> CreateAfskModemAsync(
+        AfskSettings settings,
+        CancellationToken cancellationToken)
     {
+        // The port runs on the platform's default audio device at the CD rate until the
+        // operator-chosen device is persisted with the soundcard settings. Both sessions
+        // belong to this modem alone, so two AFSK ports never share one device.
+        AudioDeviceSelection selection = AudioDeviceSelection.Default;
+
+        IAudioCaptureSession capture = await audioSessionFactory
+            .OpenCaptureAsync(selection, cancellationToken)
+            .ConfigureAwait(false);
+
+        IAudioPlaybackSession playback;
+        try
+        {
+            playback = await audioSessionFactory
+                .OpenPlaybackAsync(selection, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // The factory opened the capture session, so it must not leak it when the
+            // modem cannot be built on top of it.
+            await capture.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
         AfskModem modem = new(
-            audioStreamService,
-            audioPlaybackService,
+            capture,
+            playback,
             pttService,
             settings,
             loggerFactory);

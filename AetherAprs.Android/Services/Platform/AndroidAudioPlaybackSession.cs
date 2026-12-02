@@ -6,36 +6,109 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AetherAprs.Models.Quantities;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Platform;
 
 using Android.Media;
 
-using SampleRateValue = AetherAprs.Models.Quantities.SampleRate;
+using Microsoft.Extensions.Logging;
 
 namespace AetherAprs.Android.Services.Platform;
 
 /// <summary>
-/// Android implementation of <see cref="IAudioPlaybackService"/> that plays
-/// mono PCM float samples through <see cref="AudioTrack"/> as 16-bit PCM.
+/// One Android playback device, held open for one port (ADR-0008): a streaming
+/// mono <see cref="AudioTrack"/> that consumes 16-bit PCM built from float
+/// samples.
 /// </summary>
-public sealed class AudioPlaybackService(
+/// <remarks>
+/// Audio focus and the transmit gate stay process-wide owners: the session asks
+/// them, it never keeps its own copy of the route state. The device this session
+/// reports comes from <see cref="AudioTrack.RoutedDevice"/>, so a platform that
+/// ignored the preferred device makes that visible.
+/// </remarks>
+public sealed class AndroidAudioPlaybackSession(
+    AudioTrack track,
+    SampleRate sampleRate,
     AudioRoutePlatformSource audioRoute,
-    AudioTransmitGate routeGate) : IAudioPlaybackService
+    AudioTransmitGate routeGate,
+    ILogger? logger = null) : IAudioPlaybackSession
 {
+    private const int ChannelCountValue = 1;
+
+    private readonly AudioTrack _track = track;
     private readonly AudioRoutePlatformSource _audioRoute = audioRoute;
     private readonly AudioTransmitGate _routeGate = routeGate;
+    private int _disposed;
 
     /// <inheritdoc/>
-    public int SampleRate => SampleRateValue.CdAudio.Value;
+    public SampleRate SampleRate { get; } = sampleRate;
 
     /// <inheritdoc/>
-    public async Task PlayAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken = default)
+    public int ChannelCount => ChannelCountValue;
+
+    /// <inheritdoc/>
+    public AudioDeviceId BoundDevice { get; } = ResolveBoundDevice(track, logger);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A block is only played while the route permits transmission, and the route is
+    /// revalidated before every chunk, because a frame can outlast the focus or the
+    /// headset it started on.
+    /// </remarks>
+    public async ValueTask WriteAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
         if (samples.IsEmpty)
         {
             return;
         }
 
+        await PlayBlockAsync(samples, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The device is released even when stopping it fails, so a device that refuses to
+    /// stop cannot be left open. Disposal is idempotent: a second call does nothing.
+    /// </remarks>
+    public ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        try
+        {
+            _track.Stop();
+        }
+        finally
+        {
+            _track.Release();
+            _track.Dispose();
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private static AudioDeviceId ResolveBoundDevice(AudioTrack track, ILogger? logger)
+    {
+        AudioDeviceInfo? routed = track.RoutedDevice;
+        if (routed is not null
+            && AudioDeviceId.TryCreate(
+                routed.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), out AudioDeviceId device))
+        {
+            return device;
+        }
+
+        logger?.LogWarning("AudioTrack reported no routed device; reporting the platform default instead.");
+        return AudioDeviceId.PlatformDefault;
+    }
+
+    private async Task PlayBlockAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken)
+    {
         // The PTT path already holds audio focus and authorized this generation
         // when the operator keyed; a VOX transmission owns focus for its burst.
         bool ownsFocus = false;
@@ -65,7 +138,7 @@ public sealed class AudioPlaybackService(
                     blockReason);
             }
 
-            await PlaySamplesAsync(samples, cancellationToken).ConfigureAwait(false);
+            await WriteBlockAsync(samples, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -80,33 +153,18 @@ public sealed class AudioPlaybackService(
         }
     }
 
-    private async Task PlaySamplesAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken)
+    private async Task WriteBlockAsync(ReadOnlyMemory<float> samples, CancellationToken cancellationToken)
     {
         short[] shorts = ToPcm16(samples.Span);
-        int bufferSize = Math.Max(
-            AudioTrack.GetMinBufferSize(SampleRate, ChannelOut.Mono, Encoding.Pcm16bit),
-            shorts.Length * sizeof(short));
 
-        // MODE_STATIC plays the whole buffer exactly once, which matches a
-        // burst of modulated AFSK audio.
-#pragma warning disable CA1422 // Legacy ctor is the simplest way to request a static, mono PCM16 track.
-        using AudioTrack track = new(
-            Stream.Music,
-            SampleRate,
-            ChannelOut.Mono,
-            Encoding.Pcm16bit,
-            bufferSize,
-            AudioTrackMode.Static);
-#pragma warning restore CA1422
-
-        if (track.State != AudioTrackState.Initialized)
-        {
-            throw new InvalidOperationException($"AudioTrack failed to initialize (state {track.State}).");
-        }
+        // The head position is used as a completion counter, so the offset it started
+        // at is remembered rather than assumed to be zero.
+        long startPosition = _track.PlaybackHeadPosition;
+        _track.Play();
 
         AudioTransferResult writeResult = AudioWriteLoop.WriteAll(
             shorts.Length,
-            (offset, count) => track.Write(shorts, offset, count),
+            (offset, count) => _track.Write(shorts, offset, count),
             // A frame can outlast the route it started on, so the sink is revalidated
             // before every chunk against the live platform observation.
             () => _routeGate.CheckBeforeTransmit(_audioRoute.CurrentSnapshot),
@@ -121,7 +179,7 @@ public sealed class AudioPlaybackService(
         {
             // Unkey and drop the frame: playing the remainder would put modulated
             // audio on a route the operator never authorized.
-            track.Stop();
+            _track.Stop();
             throw new AudioRouteBlockedException(
                 $"Audio playback stopped after {writeResult.Transferred} of {shorts.Length} samples ({writeResult.BlockReason}).",
                 writeResult.BlockReason);
@@ -129,17 +187,16 @@ public sealed class AudioPlaybackService(
 
         if (!writeResult.IsComplete)
         {
+            _track.Stop();
             throw new InvalidOperationException(
                 $"AudioTrack accepted {writeResult.Transferred} of {shorts.Length} samples ({writeResult.Status}).");
         }
 
-        track.Play();
-
         try
         {
-            // Await completion: the head advances as the buffer plays, then
-            // stops at the frame count once the static buffer is exhausted.
-            while (track.PlaybackHeadPosition < shorts.Length)
+            // Await completion: the head advances as the buffer plays, so the block is
+            // not finished until the head has moved by the whole frame count.
+            while (_track.PlaybackHeadPosition - startPosition < shorts.Length)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await Task.Delay(5, cancellationToken).ConfigureAwait(false);
@@ -147,13 +204,11 @@ public sealed class AudioPlaybackService(
         }
         catch (OperationCanceledException)
         {
-            track.Stop();
+            _track.Stop();
             throw;
         }
-        finally
-        {
-            track.Stop();
-        }
+
+        _track.Stop();
     }
 
     private static short[] ToPcm16(ReadOnlySpan<float> samples)
