@@ -115,7 +115,7 @@ public sealed class PortSessionSeamTests
         PortSessionStatus? settled = coordinator.FindStatus(portId);
         Assert.NotNull(settled);
         Assert.Equal(PortSessionState.Degraded, settled.State);
-        Assert.Equal(settled.State == PortSessionState.Connected, manager.IsRunning(portId));
+        SeamAssertions.AssertPortOwnersAgree(coordinator, manager, portId);
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class PortSessionSeamTests
             portId,
             TestContext.Current.CancellationToken);
         Assert.Equal(PortSessionState.Connected, started.State);
-        AssertAgreement(coordinator, manager, portId);
+        SeamAssertions.AssertPortOwnersAgree(coordinator, manager, portId);
 
         switch (transition)
         {
@@ -281,7 +281,7 @@ public sealed class PortSessionSeamTests
                 throw new ArgumentOutOfRangeException(nameof(transition));
         }
 
-        AssertAgreement(coordinator, manager, portId);
+        SeamAssertions.AssertPortOwnersAgree(coordinator, manager, portId);
     }
 
     private static async Task RaiseFaultAsync(
@@ -294,20 +294,6 @@ public sealed class PortSessionSeamTests
         await coordinator
             .ReportPortFaultAsync(portId, fault, TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
-    }
-
-    private static void AssertAgreement(
-        SessionCoordinator coordinator,
-        IPortSessionManager manager,
-        Guid portId)
-    {
-        PortSessionStatus status = Assert.IsType<PortSessionStatus>(coordinator.FindStatus(portId));
-        PortSessionLiveness liveness = manager.GetLiveness(portId);
-
-        // The only liveness fact is the manager's. The coordinator's state is a
-        // projection of that fact, never an independent opinion.
-        Assert.Equal(liveness is PortSessionLiveness.Live, status.State is PortSessionState.Connected);
-        Assert.Equal(liveness is PortSessionLiveness.Live, manager.IsRunning(portId));
     }
 
     private static async Task WaitForAsync(Func<bool> condition)
