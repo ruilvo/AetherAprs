@@ -391,3 +391,13 @@ the seam tests stop one *behaving*.
 | `docs/audits/ui-and-async-review.md` | UI duplication, conventions, wiring, async and threading hazards |
 | `docs/audits/seam-test-strategy.md` | five seam test patterns, ten-file register, the three tests to write first |
 | `docs/audits/deslop-ledger.md` | this file — every finding as a row, ordered by dependency |
+
+---
+
+## 8. Closure log
+
+One row per finding closed by a Phase 0 task, with the commit that closed it.
+
+| ID | Closed in | Note |
+|---|---|---|
+| C2-001 | `6a7edbf` | `RaiseTransportFault` detaches the session and bumps the generation before it raises `TransportFaulted`; `AetherAprs.Tests/Seams/PortSessionSeamTests.cs` asserts the ordering and that the coordinator and manager agree the port is down. |
