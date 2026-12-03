@@ -129,7 +129,7 @@ public sealed class ModemStatisticsSeamTests
     private static AfskModem CreateModem(ScriptedAudioCaptureSession stream) => new(
         stream,
         new RecordingAudioPlaybackSession(ScriptedAudioCaptureSession.DefaultSampleRateHz),
-        Substitute.For<IPttService>(),
+        new NoOpPttKeyer(),
         new AfskSettings());
 
     private static ModemStatistics CreateStatistics(long framesDecoded, long framesRejectedByFcs) => new(

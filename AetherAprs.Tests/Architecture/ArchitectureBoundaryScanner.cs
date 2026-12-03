@@ -312,7 +312,6 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
         "AetherAprs.Android/Services/Platform/AudioStreamService.cs",
         "AetherAprs.Android/Services/Platform/CompassService.cs",
         "AetherAprs.Android/Services/Platform/LocationService.cs",
-        "AetherAprs.Android/Services/Platform/PttService.cs",
         "AetherAprs.Android/Services/Transports/BluetoothClassicKissStreamConnector.cs",
         "AetherAprs.Android/Services/Transports/BluetoothKissPreamble.cs",
         "AetherAprs.Android/Services/Transports/BluetoothLeGattDuplexStream.cs",

@@ -12,8 +12,8 @@ using System.Threading.Tasks;
 using AetherAprs.Configuration;
 using AetherAprs.Helpers;
 using AetherAprs.Localization;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Bluetooth;
-using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
 using AetherAprs.Transports.Kiss;
@@ -201,14 +201,15 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     public bool IsBluetoothClassicSectionVisible => SelectedKissTransportKind is KissTransportKind.BluetoothClassicSpp;
 
     /// <summary>
-    /// Transmitter keying modes the operator can choose. A platform without a
-    /// physical PTT control only offers <see cref="PttMode.Vox"/>, because promising
-    /// speaker-mic keying there would be a setting that cannot work.
+    /// Transmitter keying modes the operator can choose. A platform whose PTT keyer
+    /// factory cannot key a transmitter only offers <see cref="PttMode.Vox"/>, because
+    /// promising speaker-mic keying there would be a setting that cannot work.
     /// </summary>
     public ObservableCollection<PttMode> AvailablePttModes { get; } = [];
 
     /// <summary>
-    /// Whether the platform can key a physical PTT control at all.
+    /// Whether this platform can key a physical PTT control at all, read from the
+    /// per-port keyer factory (ADR-0012).
     /// </summary>
     public bool SupportsPhysicalPtt { get; }
 
@@ -246,7 +247,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         ILogger<AddEditPortViewModel>? logger = null,
         ITransientFeedbackService? transientFeedbackService = null,
         IUiDispatcher? uiDispatcher = null,
-        IPttService? pttService = null)
+        IPttKeyerFactory? pttKeyerFactory = null)
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _portService = portService ?? throw new ArgumentNullException(nameof(portService));
@@ -258,7 +259,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         _logger = logger;
         _transientFeedbackService = transientFeedbackService;
         _uiDispatcher = uiDispatcher;
-        SupportsPhysicalPtt = pttService?.SupportsPhysicalPtt ?? false;
+        SupportsPhysicalPtt = pttKeyerFactory?.CanKeyTransmitter ?? false;
         AvailablePttModes.Add(PttMode.Vox);
         if (SupportsPhysicalPtt)
         {

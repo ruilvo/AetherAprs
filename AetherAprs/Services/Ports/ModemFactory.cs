@@ -40,7 +40,7 @@ public sealed class ModemFactory(
     IKissStreamFactory kissStreamFactory,
     IConfigurationService configurationService,
     IAudioSessionFactory audioSessionFactory,
-    IPttService pttService,
+    IPttKeyerFactory pttKeyerFactory,
     ILoggerFactory loggerFactory,
     ILocationTrackingService? locationTrackingService = null) : IModemFactory
 {
@@ -169,7 +169,7 @@ public sealed class ModemFactory(
         AfskModem modem = new(
             capture,
             playback,
-            pttService,
+            pttKeyerFactory.Create(settings.PttMode),
             settings,
             loggerFactory);
 

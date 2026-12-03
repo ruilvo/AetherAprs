@@ -91,7 +91,10 @@ public static class ServiceProviderFactory
         services.AddSingleton<ICompassService, NoOpCompassService>();
         services.AddSingleton<IKeepAliveService, KeepAliveService>();
         services.AddSingleton<INotificationService, NoOpNotificationService>();
-        services.AddSingleton<IPttService, NoOpPttService>();
+        // PTT keying is per port (ADR-0012): the factory builds one keyer per modem,
+        // and the no-op default can never key a radio. Android replaces this factory
+        // with its speaker-mic implementation in OverrideCoreServices.
+        services.AddSingleton<IPttKeyerFactory, NoOpPttKeyerFactory>();
         // Audio capture and playback are opened per port through the session factory
         // (ADR-0008). The catalog only names devices; a host with no audio hardware
         // still resolves both, and the factory refuses a device it cannot bind.

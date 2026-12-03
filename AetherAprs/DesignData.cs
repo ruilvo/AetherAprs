@@ -99,7 +99,7 @@ public static class DesignData
         // microphone or key a transmitter.
         services.AddSingleton<IAudioDeviceCatalog, NoOpAudioDeviceCatalog>();
         services.AddSingleton<IAudioSessionFactory, NoOpAudioSessionFactory>();
-        services.AddSingleton<IPttService, NoOpPttService>();
+        services.AddSingleton<IPttKeyerFactory, NoOpPttKeyerFactory>();
         services.AddSingleton<IModemFactory, ModemFactory>();
         services.AddSingleton<IPortSessionManager, PortSessionManager>();
         services.AddSingleton<IPortConfigurationService, PortConfigurationService>();

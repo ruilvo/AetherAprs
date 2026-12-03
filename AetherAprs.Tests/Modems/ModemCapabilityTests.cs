@@ -16,7 +16,6 @@ using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Modems.Kiss;
 using AetherAprs.Services.Audio;
-using AetherAprs.Services.Platform;
 using AetherAprs.Tests.Helpers;
 
 using NSubstitute;
@@ -78,24 +77,29 @@ public sealed class ModemCapabilityTests
             modem.Capabilities.MinimumSampleRate);
     }
 
+    /// <summary>
+    /// The keyer's declared <see cref="PttCapabilities.CanKey"/> is what the modem
+    /// reports as <see cref="ModemCapabilities.CanKeyTransmitter"/>: a keyer that
+    /// cannot key turns speaker-mic mode into an honest "no".
+    /// </summary>
     [Theory]
     [InlineData(true, PttMode.SpeakerMic, true)]
     [InlineData(true, PttMode.Vox, false)]
     [InlineData(false, PttMode.SpeakerMic, false)]
     public async Task AfskModem_ReportsTheKeyerItCanActuallyUse(
-        bool platformSupportsPhysicalPtt,
+        bool keyerCanKey,
         PttMode pttMode,
         bool expected)
     {
         IAudioCaptureSession audioStream = CreateAudioStream();
         RecordingAudioPlaybackSession playback = new(SampleRate.CdAudioHertz);
-        IPttService ptt = Substitute.For<IPttService>();
-        ptt.SupportsPhysicalPtt.Returns(platformSupportsPhysicalPtt);
+        IPttKeyer keyer = Substitute.For<IPttKeyer>();
+        keyer.Capabilities.Returns(new PttCapabilities(keyerCanKey, PttMethod.SpeakerRouting));
 
         await using AfskModem modem = new(
             audioStream,
             playback,
-            ptt,
+            keyer,
             new AfskSettings { PttMode = pttMode });
 
         Assert.Equal(expected, modem.Capabilities.CanKeyTransmitter);
@@ -138,7 +142,7 @@ public sealed class ModemCapabilityTests
     private static AfskModem CreateAfskModem() => new(
         CreateAudioStream(),
         new RecordingAudioPlaybackSession(SampleRate.CdAudioHertz),
-        Substitute.For<IPttService>(),
+        Substitute.For<IPttKeyer>(),
         new AfskSettings());
 
     private static AprsRfModem CreateKissModem() => new(

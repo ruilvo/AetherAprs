@@ -11,7 +11,6 @@ using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Quantities;
 using AetherAprs.Modems.Aprs;
 using AetherAprs.Services.Audio;
-using AetherAprs.Services.Platform;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -49,7 +48,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     private readonly AfskModulator _modulator;
     private readonly IAudioCaptureSession _capture;
     private readonly IAudioPlaybackSession _playback;
-    private readonly IPttService _ptt;
+    private readonly IPttKeyer _keyer;
     private readonly AfskSettings _settings;
     private readonly TxTiming _txTiming;
     private readonly ILogger<AfskModem> _logger;
@@ -65,7 +64,11 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// </summary>
     /// <param name="capture">The capture session this port owns. Must not be null.</param>
     /// <param name="playback">The playback session this port owns. Must not be null.</param>
-    /// <param name="ptt">The PTT control. Must not be null.</param>
+    /// <param name="keyer">
+    /// The per-port PTT keyer this modem keys with. Must not be null. It is disposed
+    /// with the modem, and its <see cref="IPttKeyer.Capabilities"/> are what the modem
+    /// reports as <see cref="ModemCapabilities.CanKeyTransmitter"/>.
+    /// </param>
     /// <param name="settings">The AFSK port configuration. Must not be null.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
     /// <param name="txTiming">Optional channel-access timing helper; defaults to a shared instance.</param>
@@ -73,19 +76,19 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     public AfskModem(
         IAudioCaptureSession capture,
         IAudioPlaybackSession playback,
-        IPttService ptt,
+        IPttKeyer keyer,
         AfskSettings settings,
         ILoggerFactory? loggerFactory = null,
         TxTiming? txTiming = null)
     {
         ArgumentNullException.ThrowIfNull(capture);
         ArgumentNullException.ThrowIfNull(playback);
-        ArgumentNullException.ThrowIfNull(ptt);
+        ArgumentNullException.ThrowIfNull(keyer);
         ArgumentNullException.ThrowIfNull(settings);
 
         _capture = capture;
         _playback = playback;
-        _ptt = ptt;
+        _keyer = keyer;
         _settings = settings;
         _txTiming = txTiming ?? new TxTiming();
         ModemProfile profile = ResolveProfile(settings);
@@ -96,20 +99,20 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             [profile.Mode],
             profile.MinimumSampleRate,
             canTransmit: true,
-            canKeyTransmitter: ResolveCanKeyTransmitter(settings, ptt),
+            canKeyTransmitter: ResolveCanKeyTransmitter(settings, keyer),
             requiresNetworkConnection: false);
     }
 
     /// <summary>
-    /// Decides whether this port keys the transmitter itself. A platform without a
-    /// physical PTT control can only rely on the radio's VOX, and an operator who
-    /// selected VOX asked the modem not to key at all.
+    /// Decides whether this port keys the transmitter itself. A keyer that cannot key,
+    /// or an operator who selected VOX, means the modem does not key at all: VOX asked
+    /// it not to, and a keyer with no physical mechanism cannot.
     /// </summary>
-    private static bool ResolveCanKeyTransmitter(AfskSettings settings, IPttService ptt) =>
+    private static bool ResolveCanKeyTransmitter(AfskSettings settings, IPttKeyer keyer) =>
         settings.PttMode switch
         {
             PttMode.Vox => false,
-            PttMode.SpeakerMic => ptt.SupportsPhysicalPtt,
+            PttMode.SpeakerMic => keyer.Capabilities.CanKey,
             _ => throw new ArgumentOutOfRangeException(
                 nameof(settings), settings.PttMode, "Unknown PTT mode."),
         };
@@ -276,19 +279,11 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
         if (pttKeyed)
         {
-            // Keying goes through the route-checked path, so a transmission started
-            // while audio focus is gone or the route is being unplugged is refused
-            // instead of modulating audio into the wrong sink.
-            AudioTransmitBlockReason blockReason = _ptt.TryEngage();
-            if (blockReason != AudioTransmitBlockReason.None)
-            {
-                _logger.LogWarning(
-                    "AFSK transmission refused because the audio route does not permit it ({BlockReason}).",
-                    blockReason);
-                throw new AudioRouteBlockedException(
-                    $"AFSK transmission refused because the audio route does not permit it ({blockReason}).",
-                    blockReason);
-            }
+            // Keying goes through the keyer, so a transmission started while the route
+            // is gone or the radio refuses is refused with a typed
+            // AudioRouteBlockedException instead of modulating audio into a sink
+            // nobody keyed.
+            await _keyer.KeyAsync(cancellationToken).ConfigureAwait(false);
         }
 
         try
@@ -309,7 +304,9 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         {
             if (pttKeyed)
             {
-                _ptt.Release();
+                // Unkey without the send token: a cancelled send must still release the
+                // transmitter, or the channel stays jammed.
+                await _keyer.UnkeyAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }
 
@@ -372,7 +369,8 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// <remarks>
     /// The capture and playback sessions were opened for this port and are owned by
     /// it, so they are released here. The modem stops the receive loop before the
-    /// devices close, so no read is left waiting on a released device.
+    /// devices close, so no read is left waiting on a released device. The keyer is
+    /// disposed too: its disposal unkeys a still-keyed transmitter (ADR-0012).
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
@@ -389,6 +387,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         }
         finally
         {
+            await _keyer.DisposeAsync().ConfigureAwait(false);
             await _capture.DisposeAsync().ConfigureAwait(false);
             await _playback.DisposeAsync().ConfigureAwait(false);
         }

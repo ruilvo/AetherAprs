@@ -28,7 +28,7 @@ internal static class TestModemFactory
     public static ModemFactory Create(
         IKissStreamFactory? kissStreamFactory = null,
         IAudioSessionFactory? audioSessionFactory = null,
-        IPttService? pttService = null,
+        IPttKeyerFactory? pttKeyerFactory = null,
         IConfigurationService? configurationService = null,
         ILoggerFactory? loggerFactory = null,
         ILocationTrackingService? locationTrackingService = null) =>
@@ -36,7 +36,7 @@ internal static class TestModemFactory
             kissStreamFactory ?? new KissStreamFactory([new TcpKissStreamConnector()]),
             configurationService ?? new StubConfigurationService(),
             audioSessionFactory ?? new NoOpAudioSessionFactory(),
-            pttService ?? new NoOpPttService(),
+            pttKeyerFactory ?? new NoOpPttKeyerFactory(),
             loggerFactory ?? NullLoggerFactory.Instance,
             locationTrackingService);
 

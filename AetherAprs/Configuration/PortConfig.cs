@@ -213,9 +213,9 @@ public class KissSettings : IPortTypeSettings
 /// </summary>
 /// <remarks>
 /// The mode states what the operator chose; whether the platform can key a
-/// transmitter at all is a separate capability, reported by
-/// <see cref="Services.Platform.IPttService.SupportsPhysicalPtt"/>. An operator on a
-/// platform without that capability can only select <see cref="Vox"/>.
+/// transmitter at all is a separate capability, reported by the per-port keyer
+/// factory's <see cref="Services.Audio.IPttKeyerFactory.CanKeyTransmitter"/>. An
+/// operator on a platform without that capability can only select <see cref="Vox"/>.
 /// </remarks>
 public enum PttMode
 {

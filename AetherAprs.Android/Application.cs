@@ -63,7 +63,7 @@ public class AndroidApp : App
         serviceOverrides.Replace<AetherAprs.Services.Platform.IForegroundService, AndroidForegroundService>();
         serviceOverrides.Replace<AetherAprs.Services.Platform.ICompassService, CompassService>();
         serviceOverrides.Replace<AetherAprs.Services.Platform.INotificationService, AndroidNotificationService>();
-        serviceOverrides.Replace<AetherAprs.Services.Platform.IPttService, PttService>();
+        serviceOverrides.Replace<AetherAprs.Services.Audio.IPttKeyerFactory, AndroidPttKeyerFactory>();
         serviceOverrides.Replace<AetherAprs.Services.Audio.IAudioSessionFactory, AndroidAudioSessionFactory>();
         serviceOverrides.Replace<AetherAprs.Services.Audio.IAudioDeviceCatalog, AndroidAudioDeviceCatalog>();
     }

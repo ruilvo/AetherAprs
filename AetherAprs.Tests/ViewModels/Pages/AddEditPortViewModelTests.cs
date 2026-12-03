@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Localization;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Bluetooth;
-using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
 using AetherAprs.Services.UI;
 using AetherAprs.Tests.Helpers;
@@ -514,7 +514,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [Fact]
     public void PopulateFromAfskConfig_RoundTripsEverySetting()
     {
-        AddEditPortViewModel viewModel = CreateViewModel(pttService: PhysicalPttService(true));
+        AddEditPortViewModel viewModel = CreateViewModel(pttKeyerFactory: KeyerFactory(true));
         PortConfig config = new()
         {
             Name = "Radio",
@@ -548,7 +548,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [Fact]
     public void AfskPort_OffersEveryModeWhenThePlatformCanKeyTheTransmitter()
     {
-        AddEditPortViewModel viewModel = CreateViewModel(pttService: PhysicalPttService(true));
+        AddEditPortViewModel viewModel = CreateViewModel(pttKeyerFactory: KeyerFactory(true));
 
         Assert.True(viewModel.SupportsPhysicalPtt);
         Assert.Contains(PttMode.Vox, viewModel.AvailablePttModes);
@@ -559,7 +559,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [Fact]
     public void AfskPort_OffersOnlyVoxWhenThePlatformHasNoPhysicalPtt()
     {
-        AddEditPortViewModel viewModel = CreateViewModel(pttService: PhysicalPttService(false));
+        AddEditPortViewModel viewModel = CreateViewModel(pttKeyerFactory: KeyerFactory(false));
 
         Assert.False(viewModel.SupportsPhysicalPtt);
         Assert.Equal([PttMode.Vox], viewModel.AvailablePttModes);
@@ -567,7 +567,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     }
 
     [Fact]
-    public void AfskPort_WithoutPttServiceOffersOnlyVox()
+    public void AfskPort_WithoutKeyerFactoryOffersOnlyVox()
     {
         AddEditPortViewModel viewModel = CreateViewModel();
 
@@ -580,7 +580,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     {
         // Stored on a phone with a speaker-mic, opened where only VOX can be keyed:
         // the saved mode must still be shown and saved verbatim.
-        AddEditPortViewModel viewModel = CreateViewModel(pttService: PhysicalPttService(false));
+        AddEditPortViewModel viewModel = CreateViewModel(pttKeyerFactory: KeyerFactory(false));
         PortConfig config = new()
         {
             Name = "Radio",
@@ -597,7 +597,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [Fact]
     public async Task Save_WithAfskPortPersistsTheEditedSettings()
     {
-        PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
+        PortEditingHarness harness = CreateHarness(pttKeyerFactory: KeyerFactory(true));
         harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         harness.ViewModel.SelectedPttMode = PttMode.SpeakerMic;
         harness.ViewModel.AfskTxDelayMs = 150;
@@ -655,7 +655,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [InlineData("slot", -1)]
     public async Task Save_WithNegativeAfskTiming_ReportsTheField(string field, int value)
     {
-        PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
+        PortEditingHarness harness = CreateHarness(pttKeyerFactory: KeyerFactory(true));
         harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         switch (field)
         {
@@ -687,7 +687,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     [InlineData(256)]
     public async Task Save_WithOutOfRangeAfskPersist_ReportsTheField(int persist)
     {
-        PortEditingHarness harness = CreateHarness(pttService: PhysicalPttService(true));
+        PortEditingHarness harness = CreateHarness(pttKeyerFactory: KeyerFactory(true));
         harness.ViewModel.SelectedPortSettingsType = PortType.Afsk;
         harness.ViewModel.AfskPersist = persist;
 
@@ -697,11 +697,11 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         await harness.PortService.DidNotReceive().AddPortAsync(Arg.Any<PortConfig>());
     }
 
-    private static IPttService PhysicalPttService(bool supportsPhysicalPtt)
+    private static IPttKeyerFactory KeyerFactory(bool canKeyTransmitter)
     {
-        IPttService service = Substitute.For<IPttService>();
-        service.SupportsPhysicalPtt.Returns(supportsPhysicalPtt);
-        return service;
+        IPttKeyerFactory factory = Substitute.For<IPttKeyerFactory>();
+        factory.CanKeyTransmitter.Returns(canKeyTransmitter);
+        return factory;
     }
 
     private static KissStreamFactory CreateFactory(params Type[] supportedSettingsTypes) =>
@@ -754,13 +754,13 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     private static PortEditingHarness CreateHarness(PortConfig? existingConfig = null)
         => CreateHarness(new KissStreamFactory([]), existingConfig, null);
 
-    private static PortEditingHarness CreateHarness(IPttService pttService, PortConfig? existingConfig = null)
-        => CreateHarness(new KissStreamFactory([]), existingConfig, pttService);
+    private static PortEditingHarness CreateHarness(IPttKeyerFactory pttKeyerFactory, PortConfig? existingConfig = null)
+        => CreateHarness(new KissStreamFactory([]), existingConfig, pttKeyerFactory);
 
     private static PortEditingHarness CreateHarness(
         IKissStreamFactory kissStreamFactory,
         PortConfig? existingConfig = null,
-        IPttService? pttService = null)
+        IPttKeyerFactory? pttKeyerFactory = null)
     {
         INavigationService navigation = Substitute.For<INavigationService>();
         IPortService portService = Substitute.For<IPortService>();
@@ -772,7 +772,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
             Substitute.For<IBluetoothLeScanner>(),
             Substitute.For<IBluetoothClassicDeviceProvider>(),
             new AprsIsFilterBuilderViewModel(),
-            pttService: pttService);
+            pttKeyerFactory: pttKeyerFactory);
         viewModel.Initialize("N0CALL", 1, existingConfig);
         return new PortEditingHarness(viewModel, portService, navigation);
     }
@@ -825,7 +825,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     private static AddEditPortViewModel CreateViewModel(
         IBluetoothLeScanner? bleScanner = null,
         bool initialize = true,
-        IPttService? pttService = null)
+        IPttKeyerFactory? pttKeyerFactory = null)
     {
         INavigationService nav = Substitute.For<INavigationService>();
         IPortService portService = Substitute.For<IPortService>();
@@ -833,7 +833,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         bleScanner ??= Substitute.For<IBluetoothLeScanner>();
         IBluetoothClassicDeviceProvider btClassic = Substitute.For<IBluetoothClassicDeviceProvider>();
 
-        AddEditPortViewModel vm = new(nav, portService, Substitute.For<IRuntimePortTelemetry>(), kissFactory, bleScanner, btClassic, new AprsIsFilterBuilderViewModel(), pttService: pttService);
+        AddEditPortViewModel vm = new(nav, portService, Substitute.For<IRuntimePortTelemetry>(), kissFactory, bleScanner, btClassic, new AprsIsFilterBuilderViewModel(), pttKeyerFactory: pttKeyerFactory);
         if (initialize)
         {
             vm.Initialize("N0CALL", 1);

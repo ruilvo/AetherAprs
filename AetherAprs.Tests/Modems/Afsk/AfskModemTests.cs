@@ -51,18 +51,54 @@ public sealed class AfskModemTests
         int sampleRate = 48000,
         Action<ReadOnlyMemory<float>>? onPlay = null) => new(sampleRate, onPlay);
 
+    /// <summary>
+    /// A keyer the test drives: it records key/unkey ordering and can refuse to key
+    /// with a route block, so the modem's keying contract is asserted without a radio.
+    /// </summary>
+    private static IPttKeyer CreateKeyer(
+        bool canKey = true,
+        Action? onKey = null,
+        Action? onUnkey = null,
+        AudioTransmitBlockReason? blockReason = null)
+    {
+        IPttKeyer keyer = Substitute.For<IPttKeyer>();
+        keyer.Capabilities.Returns(new PttCapabilities(canKey, PttMethod.SpeakerRouting));
+
+        if (blockReason is { } reason)
+        {
+            keyer.KeyAsync(Arg.Any<CancellationToken>())
+                .Returns(Task.FromException(new AudioRouteBlockedException("blocked", reason)));
+        }
+        else
+        {
+            keyer.KeyAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                onKey?.Invoke();
+                return Task.CompletedTask;
+            });
+        }
+
+        keyer.UnkeyAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            onUnkey?.Invoke();
+            return Task.CompletedTask;
+        });
+
+        return keyer;
+    }
+
     private static AfskModem CreateModem(
         AfskSettings settings,
         ModemProfile? profile = null,
         IAudioCaptureSession? capture = null,
         IAudioPlaybackSession? playback = null,
-        IPttService? ptt = null,
+        IPttKeyer? keyer = null,
         TxTiming? txTiming = null)
     {
         AfskModem modem = new(
             capture ?? CreateAudioStream(),
             playback ?? CreatePlayback(),
-            ptt ?? Substitute.For<IPttService>(),
+            keyer ?? CreateKeyer(),
             settings,
             txTiming: txTiming ?? new TxTiming(new FixedRandom(0)));
 
@@ -96,26 +132,39 @@ public sealed class AfskModemTests
     }
 
     [Fact]
+    public async Task DisposeAsync_DisposesTheKeyerThePortOwns()
+    {
+        IPttKeyer keyer = CreateKeyer();
+        AfskModem modem = CreateModem(new AfskSettings(), keyer: keyer);
+
+        await modem.DisposeAsync();
+
+        // The keyer is per port; its disposal unkeys a still-keyed transmitter, so the
+        // modem that owns it must dispose it (ADR-0012).
+        await keyer.Received(1).DisposeAsync();
+    }
+
+    [Fact]
     public async Task SendAsync_PttModeVox_DoesNotKeyPtt()
     {
-        IPttService ptt = Substitute.For<IPttService>();
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.Vox }, ptt: ptt);
+        IPttKeyer keyer = CreateKeyer();
+        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.Vox }, keyer: keyer);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
-        ptt.DidNotReceive().TryEngage();
-        ptt.DidNotReceive().Release();
+        await keyer.DidNotReceive().KeyAsync(Arg.Any<CancellationToken>());
+        await keyer.DidNotReceive().UnkeyAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task SendAsync_PttModeSpeakerMic_KeysAndReleasesTheTransmitter()
     {
         List<string> order = [];
-        IPttService ptt = Substitute.For<IPttService>();
-        ptt.When(p => p.TryEngage()).Do(_ => order.Add("engage"));
-        ptt.When(p => p.Release()).Do(_ => order.Add("release"));
+        IPttKeyer keyer = CreateKeyer(
+            onKey: () => order.Add("engage"),
+            onUnkey: () => order.Add("release"));
 
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, ptt: ptt);
+        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, keyer: keyer);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
@@ -126,12 +175,15 @@ public sealed class AfskModemTests
     public async Task SendAsync_AudioRouteBlocksKeying_ThrowsWithoutPlayingAndWithoutReleasing()
     {
         List<string> order = [];
-        IPttService ptt = Substitute.For<IPttService>();
-        ptt.TryEngage().Returns(AudioTransmitBlockReason.FocusLost);
-        ptt.When(p => p.Release()).Do(_ => order.Add("release"));
+        IPttKeyer keyer = CreateKeyer(
+            onUnkey: () => order.Add("release"),
+            blockReason: AudioTransmitBlockReason.FocusLost);
 
         RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, playback: playback, ptt: ptt);
+        AfskModem modem = CreateModem(
+            new AfskSettings { PttMode = PttMode.SpeakerMic },
+            playback: playback,
+            keyer: keyer);
 
         AudioRouteBlockedException exception = await Assert.ThrowsAsync<AudioRouteBlockedException>(
             () => modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken));
@@ -140,8 +192,8 @@ public sealed class AfskModemTests
         // route that lost focus, and nothing was keyed that would need releasing.
         Assert.Equal(AudioTransmitBlockReason.FocusLost, exception.BlockReason);
         Assert.Empty(order);
-        ptt.Received(1).TryEngage();
-        ptt.DidNotReceive().Release();
+        await keyer.Received(1).KeyAsync(Arg.Any<CancellationToken>());
+        await keyer.DidNotReceive().UnkeyAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -169,15 +221,15 @@ public sealed class AfskModemTests
     public async Task SendAsync_KeysPttBeforePlayback_AndReleasesAfterTail()
     {
         List<string> order = [];
-        IPttService ptt = Substitute.For<IPttService>();
-        ptt.When(p => p.TryEngage()).Do(_ => order.Add("engage"));
-        ptt.When(p => p.Release()).Do(_ => order.Add("release"));
+        IPttKeyer keyer = CreateKeyer(
+            onKey: () => order.Add("engage"),
+            onUnkey: () => order.Add("release"));
 
         RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
         AfskModem modem = CreateModem(
             new AfskSettings { PttMode = PttMode.SpeakerMic, TxDelayMs = 1, TxTailMs = 1 },
             playback: playback,
-            ptt: ptt);
+            keyer: keyer);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
@@ -187,17 +239,20 @@ public sealed class AfskModemTests
     [Fact]
     public async Task SendAsync_PlaybackThrows_StillReleasesPtt()
     {
-        IPttService ptt = Substitute.For<IPttService>();
+        IPttKeyer keyer = CreateKeyer();
         RecordingAudioPlaybackSession playback = CreatePlayback();
         playback.WriteException = new InvalidOperationException("boom");
 
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, playback: playback, ptt: ptt);
+        AfskModem modem = CreateModem(
+            new AfskSettings { PttMode = PttMode.SpeakerMic },
+            playback: playback,
+            keyer: keyer);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken));
 
-        ptt.Received(1).TryEngage();
-        ptt.Received(1).Release();
+        await keyer.Received(1).KeyAsync(Arg.Any<CancellationToken>());
+        await keyer.Received(1).UnkeyAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
