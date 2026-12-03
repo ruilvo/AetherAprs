@@ -24,7 +24,7 @@ namespace AetherAprs.Modems.Afsk;
 public sealed class BandPassFilter
 {
     /// <summary>How far outside the tone pair the pass band extends, as a fraction of the tone spacing.</summary>
-    private const double GuardFraction = 0.3;
+    private const double GuardFraction = 0.17;
 
     /// <summary>How many second-order sections the cascade holds.</summary>
     private const int Sections = 2;
