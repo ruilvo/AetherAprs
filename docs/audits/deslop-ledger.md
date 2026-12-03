@@ -370,7 +370,7 @@ the seam tests stop one *behaving*.
 ## 6. Confirmation
 
 - [x] Ground truth read: `AGENTS.md`, `docs/prompts/deslop.md`, `docs/adr/` (0001–0035),
-      `AetherAprs.Tests/Architecture/` (all 20 files).
+      `AetherAprs.Tests/Architecture/` (all 22 files).
 - [x] Work in flight checked: working tree clean, no branch folding.
 - [x] Findings are mechanical: every row names a file, a line and a symbol.
 - [x] Ledger ordered by dependency, not severity.
