@@ -603,7 +603,7 @@ the same commit, following ADR-0001's MADR format, with an index row above and t
 **Do not write an ADR number into any document before its file exists** — a citation of a missing ADR fails
 `AdrCorpusTests`. Take the next free number at the moment you write the file.
 
-### Decisions already recorded (Phase 0, unimplemented)
+### Decisions already recorded (Phase 0, implemented)
 
 | ADR | Task | Decision | Status |
 |---|---|---|---|

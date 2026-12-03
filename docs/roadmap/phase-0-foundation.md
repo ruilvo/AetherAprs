@@ -512,7 +512,7 @@ anything unknown — after a comment at `:79-84` claiming that exact bug was fix
 
 **Do not.**
 
-- Do not add `Icom` to the enum now. M6 (T-070) adds it, and the exhaustive switches are what make
+- Do not add `Icom` to the enum now. M6 (T-062) adds it, and the exhaustive switches are what make
   that a compile error rather than a silent `null`.
 - Do not delete `IPortTypeSettings`. It stays; it now carries its own `PortType`.
 
@@ -520,7 +520,7 @@ anything unknown — after a comment at `:79-84` claiming that exact bug was fix
 
 - [ ] The three `A020` literals exist only in `PortRecordMapper.cs`.
 - [ ] The four tests pass; the ADR is written with the index row and `Decisions` bumped.
-- [ ] Build clean; `C2-018`, `C2-019`, `S1-001`, `S8-005` closed.
+- [ ] Build clean; `C2-018`, `C2-019`, `S1-001` closed. (S8-005 deferred to separate validation task.)
 
 ---
 
