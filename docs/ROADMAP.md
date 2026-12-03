@@ -326,6 +326,7 @@ graph TD
     M1 --> M4["M4 HF 300 baud"]
     M2 --> M4
     M2 --> M5["M5 9600 G3RUH"]
+    M4 --> M5
     M2 --> M6["M6 Icom network"]
     M6 --> M7["M7 Icom USB"]
     P8a --> P8b["Phase 8b<br/>settings, keep-alive, god files"]
@@ -384,10 +385,9 @@ graph TD
     M1 --> M4
     M2 --> M4
     M2 --> M5
+    M4 --> M5
     M2 --> M6
     M6 --> M7
-    M3 --> P8
-    M7 --> P8
 ```
 
 **Cross-phase prerequisites.** These are the edges that matter if the phases are ever reordered; each is
@@ -396,12 +396,15 @@ a task that exists so a later task does not have to be done twice.
 | Later task | Needs | Because |
 |---|---|---|
 | T-034 (rename to `SoundcardSettings`) | T-009 (`PortType` enum) | otherwise the rename changes a string another mapper switches on |
-| T-062 (`Icom` port type) | T-009, T-011 | the `PortRecordMapper` default arm would persist `record.Type = null` |
-| T-062 | T-001 … T-004 | a fourth session kind on a two-owner lifecycle inherits the two owners |
+| T-062 (`Icom` port type) | T-009, T-034, T-001 … T-004 | `PortRecordMapper` default arm, session lifecycle |
 | T-082 (USB permission) | T-005 … T-008 | otherwise USB becomes a fifth permission path |
 | T-015 (`ModemProfile`) | T-012 (`BaudRate`, `Hertz`) | otherwise the profile is another primitive-obsessed record |
 | T-073 (keep-alive reason) | T-067, T-072 | a reason with no session is a leak with no owner |
-| T-097 … T-101 | T-093, T-099 | the state predicates must exist before the writers move |
+| T-097 (database writer) | — | the state predicates must exist before the writers move |
+| T-098 (settings write path) | T-097 | (see T-097) |
+| T-099 (settings graph) | T-097 | (see T-097) |
+| T-100 (validation) | T-009, T-099 | (see T-097) |
+| T-101 (keep-alive owner) | T-073 | (see T-097) |
 | T-102 … T-108 (splits) | every semantic task above | a split is a move; move after reshape |
 
 ---
@@ -589,8 +592,8 @@ that the release scripts ran. Say so when reporting a gate.
 | [0031](adr/0031-session-liveness-has-one-owner.md) | Session liveness has one owner | - |
 | [0032](adr/0032-one-permission-prompt-path.md) | One permission prompt path | - |
 | [0033](adr/0033-port-type-is-an-enum.md) | Port type is an enum with explicit values | - |
-| [0034](adr/0034-domain-quantities-are-value-objects.md) | Domain quantities are value objects with TryCreate | M1 |
-| [0035](adr/0035-adopt-nwaves-for-dsp.md) | Adopt NWaves for the modem's DSP primitives | M1 |
+| [0034](adr/0034-domain-quantities-are-value-objects.md) | Domain quantities are value objects with TryCreate | — |
+| [0035](adr/0035-adopt-nwaves-for-dsp.md) | Adopt NWaves for the modem's DSP primitives | — |
 
 ## 11. Decisions this roadmap will add
 
@@ -600,12 +603,19 @@ the same commit, following ADR-0001's MADR format, with an index row above and t
 **Do not write an ADR number into any document before its file exists** — a citation of a missing ADR fails
 `AdrCorpusTests`. Take the next free number at the moment you write the file.
 
+### Decisions already recorded (Phase 0, unimplemented)
+
+| ADR | Task | Decision | Status |
+|---|---|---|---|
+| [0031](adr/0031-session-liveness-has-one-owner.md) | T-004 | Session liveness has one owner: the manager writes, the coordinator is told | Accepted |
+| [0032](adr/0032-one-permission-prompt-path.md) | T-006 | One permission prompt path through one queue | Accepted |
+| [0033](adr/0033-port-type-is-an-enum.md) | T-009 | Port type is an enum with explicit persisted values | Accepted |
+| [0034](adr/0034-domain-quantities-are-value-objects.md) | T-012 | Domain quantities are value objects with `TryCreate` | Accepted |
+
+### Decisions pending implementation
+
 | Task | Decision to record | The alternatives that lose |
 |---|---|---|
-| T-004 | Session liveness has one owner: the manager writes, the coordinator is told | keep two registries and reconcile; move liveness into the coordinator and make the manager a dumb handle |
-| T-006 | One permission prompt path through one queue | keep the activity's second mechanism for the location pair; put the queue inside the activity |
-| T-009 | Port type is an enum with explicit persisted values | keep `[JsonDerivedType]` strings as the identity; keep a `typeof` switch; a `PortKind` string with a validating parser |
-| T-012 | Domain quantities are value objects with `TryCreate` | raw primitives plus a `Validate` method every caller must remember; `Geo.Coordinate` everywhere |
 | T-087 | Packet kind is an enum with explicit persisted values | keep the string column as the identity; a `PacketKind` string enum |
 | T-090 | Callsign identity: station vs address, both case-insensitive | one comparer that ignores SSID; one that keeps it; compare `Text` |
 | T-093 | Delivery state transitions have one owner | keep the store's guards and the service's guesses; make the store a dumb writer |
