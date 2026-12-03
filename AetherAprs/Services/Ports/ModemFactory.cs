@@ -64,7 +64,7 @@ public sealed class ModemFactory(
         {
             AprsIsSettings aprsIs => CreateAprsIsModem(aprsIs),
             KissSettings kiss => await CreateKissModemAsync(kiss, context, cancellationToken).ConfigureAwait(false),
-            AfskSettings afsk => await CreateAfskModemAsync(afsk, cancellationToken).ConfigureAwait(false),
+            SoundcardSettings afsk => await CreateAfskModemAsync(afsk, cancellationToken).ConfigureAwait(false),
             null => throw new InvalidOperationException(
                 $"Port '{port.Name}' has no type settings, so no modem can be created."),
             var unsupported => throw new NotSupportedException(
@@ -139,7 +139,7 @@ public sealed class ModemFactory(
         "CA2000:Dispose objects before losing scope",
         Justification = "The modem is handed to the OwnedPortModem wrapper, which disposes it and its two audio sessions when the port closes.")]
     private async Task<IPortModem> CreateAfskModemAsync(
-        AfskSettings settings,
+        SoundcardSettings settings,
         CancellationToken cancellationToken)
     {
         // The port runs on the platform's default audio device at the CD rate until the

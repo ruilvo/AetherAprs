@@ -170,6 +170,6 @@ public sealed class PortStartupPermissionsTests
             Id = Guid.NewGuid(),
             Name = "AFSK",
             IsEnabled = enabled,
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
 }

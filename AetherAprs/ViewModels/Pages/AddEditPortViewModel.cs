@@ -90,19 +90,19 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// actually perform are offered; see <see cref="SupportsPhysicalPtt"/>.
     /// </summary>
     [ObservableProperty]
-    public partial PttMode SelectedPttMode { get; set; } = AfskSettings.DefaultPttMode;
+    public partial PttMode SelectedPttMode { get; set; } = SoundcardSettings.DefaultPttMode;
 
     [ObservableProperty]
-    public partial int AfskTxDelayMs { get; set; } = AfskSettings.DefaultTxDelayMs;
+    public partial int AfskTxDelayMs { get; set; } = SoundcardSettings.DefaultTxDelayMs;
 
     [ObservableProperty]
-    public partial int AfskTxTailMs { get; set; } = AfskSettings.DefaultTxTailMs;
+    public partial int AfskTxTailMs { get; set; } = SoundcardSettings.DefaultTxTailMs;
 
     [ObservableProperty]
-    public partial int AfskSlotTimeMs { get; set; } = AfskSettings.DefaultSlotTimeMs;
+    public partial int AfskSlotTimeMs { get; set; } = SoundcardSettings.DefaultSlotTimeMs;
 
     [ObservableProperty]
-    public partial int AfskPersist { get; set; } = AfskSettings.DefaultPersist;
+    public partial int AfskPersist { get; set; } = SoundcardSettings.DefaultPersist;
 
     [ObservableProperty]
     public partial BluetoothLeAdvertisement? SelectedBleDevice { get; set; }
@@ -688,7 +688,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             }
         }
 
-        if (config.TypeSettings is AfskSettings afsk)
+        if (config.TypeSettings is SoundcardSettings afsk)
         {
             SelectedPttMode = afsk.PttMode;
             if (!AvailablePttModes.Contains(afsk.PttMode))
@@ -915,7 +915,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         {
             settings = settings with
             {
-                TypeSettings = new AfskSettings
+                TypeSettings = new SoundcardSettings
                 {
                     PttMode = SelectedPttMode,
                     TxDelayMs = AfskTxDelayMs,

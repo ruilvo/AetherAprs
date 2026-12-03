@@ -89,11 +89,11 @@ internal static class PortRecordMapper
                 record.Kiss = null;
                 record.Afsk = null;
                 break;
-            case AfskSettings afsk:
+            case SoundcardSettings afsk:
                 record.Type = ToStorageString(afsk.Type);
                 record.AprsIs = null;
                 record.Kiss = null;
-                record.Afsk = new AfskSettingsRecord
+                record.Afsk = new SoundcardSettingsRecord
                 {
                     PttMode = (int)afsk.PttMode,
                     TxDelayMs = afsk.TxDelayMs,
@@ -186,19 +186,19 @@ internal static class PortRecordMapper
                     ReportUnusable(logger, record, "AFSK settings are missing from the row; defaults were applied");
                 }
 
-                int pttMode = record.Afsk?.PttMode ?? (int)AfskSettings.DefaultPttMode;
+                int pttMode = record.Afsk?.PttMode ?? (int)SoundcardSettings.DefaultPttMode;
                 if (!Enum.IsDefined((PttMode)pttMode))
                 {
                     ReportUnusable(logger, record, $"AFSK PTT mode {pttMode} is not supported; the default was applied");
-                    pttMode = (int)AfskSettings.DefaultPttMode;
+                    pttMode = (int)SoundcardSettings.DefaultPttMode;
                 }
 
-                return new AfskSettings
+                return new SoundcardSettings
                 {
                     PttMode = (PttMode)pttMode,
-                    TxDelayMs = ClampNonNegative(record.Afsk?.TxDelayMs, AfskSettings.DefaultTxDelayMs, logger, record, "TX delay"),
-                    TxTailMs = ClampNonNegative(record.Afsk?.TxTailMs, AfskSettings.DefaultTxTailMs, logger, record, "TX tail"),
-                    SlotTimeMs = ClampNonNegative(record.Afsk?.SlotTimeMs, AfskSettings.DefaultSlotTimeMs, logger, record, "slottime"),
+                    TxDelayMs = ClampNonNegative(record.Afsk?.TxDelayMs, SoundcardSettings.DefaultTxDelayMs, logger, record, "TX delay"),
+                    TxTailMs = ClampNonNegative(record.Afsk?.TxTailMs, SoundcardSettings.DefaultTxTailMs, logger, record, "TX tail"),
+                    SlotTimeMs = ClampNonNegative(record.Afsk?.SlotTimeMs, SoundcardSettings.DefaultSlotTimeMs, logger, record, "slottime"),
                     Persist = ClampPersist(record.Afsk?.Persist, logger, record)
                 };
 
@@ -312,7 +312,7 @@ internal static class PortRecordMapper
     {
         if (stored is not { } value)
         {
-            return AfskSettings.DefaultPersist;
+            return SoundcardSettings.DefaultPersist;
         }
 
         if (value is >= 0 and <= 255)
@@ -321,7 +321,7 @@ internal static class PortRecordMapper
         }
 
         ReportUnusable(logger, record, $"AFSK persistence {value} is outside 0-255; the default was applied");
-        return AfskSettings.DefaultPersist;
+        return SoundcardSettings.DefaultPersist;
     }
 
     private static void ReportUnusable(ILogger? logger, PortRecord record, string reason) =>

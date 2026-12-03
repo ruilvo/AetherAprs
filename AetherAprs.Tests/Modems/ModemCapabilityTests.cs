@@ -100,7 +100,7 @@ public sealed class ModemCapabilityTests
             audioStream,
             playback,
             keyer,
-            new AfskSettings { PttMode = pttMode });
+            new SoundcardSettings { PttMode = pttMode });
 
         Assert.Equal(expected, modem.Capabilities.CanKeyTransmitter);
     }
@@ -143,7 +143,7 @@ public sealed class ModemCapabilityTests
         CreateAudioStream(),
         new RecordingAudioPlaybackSession(SampleRate.CdAudioHertz),
         Substitute.For<IPttKeyer>(),
-        new AfskSettings());
+        new SoundcardSettings());
 
     private static AprsRfModem CreateKissModem() => new(
         new KissModem(new MemoryStream()),

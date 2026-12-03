@@ -130,7 +130,7 @@ public sealed class ModemStatisticsSeamTests
         stream,
         new RecordingAudioPlaybackSession(ScriptedAudioCaptureSession.DefaultSampleRateHz),
         new NoOpPttKeyer(),
-        new AfskSettings());
+        new SoundcardSettings());
 
     private static ModemStatistics CreateStatistics(long framesDecoded, long framesRejectedByFcs) => new(
         framesDecoded,

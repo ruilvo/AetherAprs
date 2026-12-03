@@ -40,7 +40,7 @@ public sealed class PortRecord
 
     public KissSettingsRecord? Kiss { get; set; }
 
-    public AfskSettingsRecord? Afsk { get; set; }
+    public SoundcardSettingsRecord? Afsk { get; set; }
 }
 
 public sealed class AprsIsSettingsRecord
@@ -69,23 +69,23 @@ public sealed class KissSettingsRecord
     public BluetoothLeKissTransportRecord? BluetoothLe { get; set; }
 }
 
-public sealed class AfskSettingsRecord
+public sealed class SoundcardSettingsRecord
 {
-    // The defaults mirror AfskSettings so a row written by anything other than the
+    // The defaults mirror SoundcardSettings so a row written by anything other than the
     // mapper (a hand edit, a future migration, a new caller) still yields a usable
     // modem instead of a zeroed slot time.
     /// <summary>
     /// PTT mode discriminator: 0 = VOX (radio keys itself), 1 = speaker-mic.
     /// </summary>
-    public int PttMode { get; set; } = (int)AfskSettings.DefaultPttMode;
+    public int PttMode { get; set; } = (int)SoundcardSettings.DefaultPttMode;
 
-    public int TxDelayMs { get; set; } = AfskSettings.DefaultTxDelayMs;
+    public int TxDelayMs { get; set; } = SoundcardSettings.DefaultTxDelayMs;
 
-    public int TxTailMs { get; set; } = AfskSettings.DefaultTxTailMs;
+    public int TxTailMs { get; set; } = SoundcardSettings.DefaultTxTailMs;
 
-    public int SlotTimeMs { get; set; } = AfskSettings.DefaultSlotTimeMs;
+    public int SlotTimeMs { get; set; } = SoundcardSettings.DefaultSlotTimeMs;
 
-    public int Persist { get; set; } = AfskSettings.DefaultPersist;
+    public int Persist { get; set; } = SoundcardSettings.DefaultPersist;
 }
 
 public sealed class TcpKissTransportRecord

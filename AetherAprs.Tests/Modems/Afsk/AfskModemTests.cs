@@ -88,7 +88,7 @@ public sealed class AfskModemTests
     }
 
     private static AfskModem CreateModem(
-        AfskSettings settings,
+        SoundcardSettings settings,
         ModemProfile? profile = null,
         IAudioCaptureSession? capture = null,
         IAudioPlaybackSession? playback = null,
@@ -111,7 +111,7 @@ public sealed class AfskModemTests
     [Fact]
     public void Capabilities_ReportTheProfileTheSettingsResolveTo()
     {
-        AfskModem modem = CreateModem(new AfskSettings());
+        AfskModem modem = CreateModem(new SoundcardSettings());
 
         Assert.Equal(Bell202.Mode, Assert.Single(modem.Capabilities.SupportedModes));
         Assert.Equal(Bell202.MinimumSampleRate, modem.Capabilities.MinimumSampleRate);
@@ -122,7 +122,7 @@ public sealed class AfskModemTests
     {
         ScriptedAudioCaptureSession capture = CreateAudioStream();
         RecordingAudioPlaybackSession playback = CreatePlayback();
-        AfskModem modem = CreateModem(new AfskSettings(), capture: capture, playback: playback);
+        AfskModem modem = CreateModem(new SoundcardSettings(), capture: capture, playback: playback);
 
         await modem.DisposeAsync();
 
@@ -135,7 +135,7 @@ public sealed class AfskModemTests
     public async Task DisposeAsync_DisposesTheKeyerThePortOwns()
     {
         IPttKeyer keyer = CreateKeyer();
-        AfskModem modem = CreateModem(new AfskSettings(), keyer: keyer);
+        AfskModem modem = CreateModem(new SoundcardSettings(), keyer: keyer);
 
         await modem.DisposeAsync();
 
@@ -148,7 +148,7 @@ public sealed class AfskModemTests
     public async Task SendAsync_PttModeVox_DoesNotKeyPtt()
     {
         IPttKeyer keyer = CreateKeyer();
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.Vox }, keyer: keyer);
+        AfskModem modem = CreateModem(new SoundcardSettings { PttMode = PttMode.Vox }, keyer: keyer);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
@@ -164,7 +164,7 @@ public sealed class AfskModemTests
             onKey: () => order.Add("engage"),
             onUnkey: () => order.Add("release"));
 
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.SpeakerMic }, keyer: keyer);
+        AfskModem modem = CreateModem(new SoundcardSettings { PttMode = PttMode.SpeakerMic }, keyer: keyer);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
 
@@ -181,7 +181,7 @@ public sealed class AfskModemTests
 
         RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
         AfskModem modem = CreateModem(
-            new AfskSettings { PttMode = PttMode.SpeakerMic },
+            new SoundcardSettings { PttMode = PttMode.SpeakerMic },
             playback: playback,
             keyer: keyer);
 
@@ -202,7 +202,7 @@ public sealed class AfskModemTests
         ReadOnlyMemory<float>? played = null;
         RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: samples => played = samples);
         AfskModem modem = CreateModem(
-            new AfskSettings { PttMode = PttMode.Vox },
+            new SoundcardSettings { PttMode = PttMode.Vox },
             playback: playback);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
@@ -227,7 +227,7 @@ public sealed class AfskModemTests
 
         RecordingAudioPlaybackSession playback = CreatePlayback(onPlay: _ => order.Add("play"));
         AfskModem modem = CreateModem(
-            new AfskSettings { PttMode = PttMode.SpeakerMic, TxDelayMs = 1, TxTailMs = 1 },
+            new SoundcardSettings { PttMode = PttMode.SpeakerMic, TxDelayMs = 1, TxTailMs = 1 },
             playback: playback,
             keyer: keyer);
 
@@ -244,7 +244,7 @@ public sealed class AfskModemTests
         playback.WriteException = new InvalidOperationException("boom");
 
         AfskModem modem = CreateModem(
-            new AfskSettings { PttMode = PttMode.SpeakerMic },
+            new SoundcardSettings { PttMode = PttMode.SpeakerMic },
             playback: playback,
             keyer: keyer);
 
@@ -258,7 +258,7 @@ public sealed class AfskModemTests
     [Fact]
     public async Task SendAsync_NullPacket_Throws()
     {
-        AfskModem modem = CreateModem(new AfskSettings());
+        AfskModem modem = CreateModem(new SoundcardSettings());
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => modem.SendAsync(null!, TestContext.Current.CancellationToken));
     }
@@ -266,7 +266,7 @@ public sealed class AfskModemTests
     [Fact]
     public async Task SendAsync_AfterDispose_Throws()
     {
-        AfskModem modem = CreateModem(new AfskSettings());
+        AfskModem modem = CreateModem(new SoundcardSettings());
         await modem.DisposeAsync();
 
         await Assert.ThrowsAsync<ObjectDisposedException>(
@@ -278,7 +278,7 @@ public sealed class AfskModemTests
     {
         RecordingAudioPlaybackSession playback = CreatePlayback();
 
-        AfskModem modem = CreateModem(new AfskSettings { PttMode = PttMode.Vox }, playback: playback);
+        AfskModem modem = CreateModem(new SoundcardSettings { PttMode = PttMode.Vox }, playback: playback);
 
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);
         await modem.SendAsync(CreatePositionPacket(), TestContext.Current.CancellationToken);

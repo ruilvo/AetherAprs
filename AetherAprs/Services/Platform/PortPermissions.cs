@@ -38,7 +38,7 @@ internal static class PortPermissions
             kinds.Add(PermissionKind.Bluetooth);
         }
 
-        if (port.TypeSettings is AfskSettings)
+        if (port.TypeSettings is SoundcardSettings)
         {
             kinds.Add(PermissionKind.Audio);
         }

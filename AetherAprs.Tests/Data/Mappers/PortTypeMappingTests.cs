@@ -86,7 +86,7 @@ public sealed class PortTypeMappingTests
         {
             PortType.AprsIs => new AprsIsSettings(),
             PortType.Kiss => new KissSettings { Transport = new TcpKissTransportSettings() },
-            PortType.Afsk => new AfskSettings(),
+            PortType.Afsk => new SoundcardSettings(),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
         }
     };

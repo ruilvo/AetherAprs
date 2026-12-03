@@ -518,7 +518,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         PortConfig config = new()
         {
             Name = "Radio",
-            TypeSettings = new AfskSettings
+            TypeSettings = new SoundcardSettings
             {
                 PttMode = PttMode.SpeakerMic,
                 TxDelayMs = 250,
@@ -537,7 +537,7 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.Equal(120, viewModel.AfskSlotTimeMs);
         Assert.Equal(200, viewModel.AfskPersist);
 
-        AfskSettings rebuilt = Assert.IsType<AfskSettings>(viewModel.BuildSettings().TypeSettings);
+        SoundcardSettings rebuilt = Assert.IsType<SoundcardSettings>(viewModel.BuildSettings().TypeSettings);
         Assert.Equal(PttMode.SpeakerMic, rebuilt.PttMode);
         Assert.Equal(250, rebuilt.TxDelayMs);
         Assert.Equal(40, rebuilt.TxTailMs);
@@ -584,14 +584,14 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         PortConfig config = new()
         {
             Name = "Radio",
-            TypeSettings = new AfskSettings { PttMode = PttMode.SpeakerMic }
+            TypeSettings = new SoundcardSettings { PttMode = PttMode.SpeakerMic }
         };
 
         viewModel.PopulateFrom(config);
 
         Assert.Equal(PttMode.SpeakerMic, viewModel.SelectedPttMode);
         Assert.Contains(PttMode.SpeakerMic, viewModel.AvailablePttModes);
-        Assert.Equal(PttMode.SpeakerMic, Assert.IsType<AfskSettings>(viewModel.BuildSettings().TypeSettings).PttMode);
+        Assert.Equal(PttMode.SpeakerMic, Assert.IsType<SoundcardSettings>(viewModel.BuildSettings().TypeSettings).PttMode);
     }
 
     [Fact]
@@ -609,12 +609,12 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
 
         Assert.Equal(string.Empty, harness.ViewModel.SaveErrorText);
         await harness.PortService.Received(1).AddPortAsync(Arg.Is<PortConfig>(config =>
-            config.TypeSettings!.GetType() == typeof(AfskSettings) &&
-            ((AfskSettings)config.TypeSettings).PttMode == PttMode.SpeakerMic &&
-            ((AfskSettings)config.TypeSettings).TxDelayMs == 150 &&
-            ((AfskSettings)config.TypeSettings).TxTailMs == 30 &&
-            ((AfskSettings)config.TypeSettings).SlotTimeMs == 90 &&
-            ((AfskSettings)config.TypeSettings).Persist == 128));
+            config.TypeSettings!.GetType() == typeof(SoundcardSettings) &&
+            ((SoundcardSettings)config.TypeSettings).PttMode == PttMode.SpeakerMic &&
+            ((SoundcardSettings)config.TypeSettings).TxDelayMs == 150 &&
+            ((SoundcardSettings)config.TypeSettings).TxTailMs == 30 &&
+            ((SoundcardSettings)config.TypeSettings).SlotTimeMs == 90 &&
+            ((SoundcardSettings)config.TypeSettings).Persist == 128));
         harness.Navigation.Received(1).GoBack();
     }
 

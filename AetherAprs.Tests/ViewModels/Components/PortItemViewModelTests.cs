@@ -43,7 +43,7 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     [Fact]
     public void TypeName_MapsAfsk()
     {
-        PortItemViewModel vm = Create(new PortConfig { Name = "Port", TypeSettings = new AfskSettings() });
+        PortItemViewModel vm = Create(new PortConfig { Name = "Port", TypeSettings = new SoundcardSettings() });
         Assert.Equal("AFSK", vm.TypeName);
     }
 
@@ -337,7 +337,7 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     [Fact]
     public void StatisticsSection_IsHiddenUntilTheModemPublishesASnapshot()
     {
-        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new AfskSettings() });
+        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new SoundcardSettings() });
 
         Assert.False(vm.HasStatistics);
         Assert.Null(vm.StatisticsDecodedText);
@@ -350,7 +350,7 @@ public sealed class PortItemViewModelTests : TestFixtureBase
     [Fact]
     public void StatisticsSection_RendersEveryRowFromTheSnapshot()
     {
-        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new AfskSettings() });
+        PortItemViewModel vm = Create(new PortConfig { Name = "AFSK", TypeSettings = new SoundcardSettings() });
 
         vm.ApplyStatistics(CreateStatistics());
 

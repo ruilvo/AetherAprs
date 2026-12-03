@@ -49,7 +49,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     private readonly IAudioCaptureSession _capture;
     private readonly IAudioPlaybackSession _playback;
     private readonly IPttKeyer _keyer;
-    private readonly AfskSettings _settings;
+    private readonly SoundcardSettings _settings;
     private readonly TxTiming _txTiming;
     private readonly ILogger<AfskModem> _logger;
     private readonly Lock _lifecycleLock = new();
@@ -77,7 +77,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         IAudioCaptureSession capture,
         IAudioPlaybackSession playback,
         IPttKeyer keyer,
-        AfskSettings settings,
+        SoundcardSettings settings,
         ILoggerFactory? loggerFactory = null,
         TxTiming? txTiming = null)
     {
@@ -108,7 +108,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// or an operator who selected VOX, means the modem does not key at all: VOX asked
     /// it not to, and a keyer with no physical mechanism cannot.
     /// </summary>
-    private static bool ResolveCanKeyTransmitter(AfskSettings settings, IPttKeyer keyer) =>
+    private static bool ResolveCanKeyTransmitter(SoundcardSettings settings, IPttKeyer keyer) =>
         settings.PttMode switch
         {
             PttMode.Vox => false,
@@ -118,11 +118,11 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         };
 
     /// <summary>
-    /// Resolves the mode profile this port decodes. <see cref="AfskSettings"/> gains a
+    /// Resolves the mode profile this port decodes. <see cref="SoundcardSettings"/> gains a
     /// mode field with the soundcard settings in M2; until then every AFSK port is the
     /// historical Bell 202 mode.
     /// </summary>
-    private static ModemProfile ResolveProfile(AfskSettings settings)
+    private static ModemProfile ResolveProfile(SoundcardSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return ModemProfiles.For(ModemMode.Bell202_1200);

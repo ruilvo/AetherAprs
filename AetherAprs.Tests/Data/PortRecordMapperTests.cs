@@ -80,13 +80,13 @@ public sealed class PortRecordMapperTests
     }
 
     [Fact]
-    public void RoundTripPersistsAfskSettings()
+    public void RoundTripPersistsSoundcardSettings()
     {
         PortConfig port = new()
         {
             Id = Guid.NewGuid(),
             Name = "AFSK Radio",
-            TypeSettings = new AfskSettings
+            TypeSettings = new SoundcardSettings
             {
                 PttMode = PttMode.SpeakerMic,
                 TxDelayMs = 250,
@@ -99,7 +99,7 @@ public sealed class PortRecordMapperTests
         using TempAppDatabase db = TempAppDatabase.Create(port);
         using AppDbContext context = db.CreateContext();
         PortConfig loaded = PortRecordMapper.ToConfig(Assert.Single(context.Ports.AsNoTracking()));
-        AfskSettings afsk = Assert.IsType<AfskSettings>(loaded.TypeSettings);
+        SoundcardSettings afsk = Assert.IsType<SoundcardSettings>(loaded.TypeSettings);
         Assert.Equal(PttMode.SpeakerMic, afsk.PttMode);
         Assert.Equal(250, afsk.TxDelayMs);
         Assert.Equal(40, afsk.TxTailMs);
@@ -176,18 +176,18 @@ public sealed class PortRecordMapperTests
     }
 
     [Fact]
-    public void ToConfig_WhenAfskSettingsAreMissing_UsesTheDomainDefaults()
+    public void ToConfig_WhenSoundcardSettingsAreMissing_UsesTheDomainDefaults()
     {
         PortRecord record = new() { Id = Guid.NewGuid(), Name = "Radio", Type = PortRecordMapper.ToStorageString(PortType.Afsk), Afsk = null };
 
         PortConfig loaded = PortRecordMapper.ToConfig(record);
 
-        AfskSettings afsk = Assert.IsType<AfskSettings>(loaded.TypeSettings);
-        Assert.Equal(AfskSettings.DefaultPttMode, afsk.PttMode);
-        Assert.Equal(AfskSettings.DefaultTxDelayMs, afsk.TxDelayMs);
-        Assert.Equal(AfskSettings.DefaultTxTailMs, afsk.TxTailMs);
-        Assert.Equal(AfskSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
-        Assert.Equal(AfskSettings.DefaultPersist, afsk.Persist);
+        SoundcardSettings afsk = Assert.IsType<SoundcardSettings>(loaded.TypeSettings);
+        Assert.Equal(SoundcardSettings.DefaultPttMode, afsk.PttMode);
+        Assert.Equal(SoundcardSettings.DefaultTxDelayMs, afsk.TxDelayMs);
+        Assert.Equal(SoundcardSettings.DefaultTxTailMs, afsk.TxTailMs);
+        Assert.Equal(SoundcardSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
+        Assert.Equal(SoundcardSettings.DefaultPersist, afsk.Persist);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class PortRecordMapperTests
             Id = Guid.NewGuid(),
             Name = "Radio",
             Type = PortRecordMapper.ToStorageString(PortType.Afsk),
-            Afsk = new AfskSettingsRecord
+            Afsk = new SoundcardSettingsRecord
             {
                 PttMode = 99,
                 TxDelayMs = -5,
@@ -210,12 +210,12 @@ public sealed class PortRecordMapperTests
 
         PortConfig loaded = PortRecordMapper.ToConfig(record);
 
-        AfskSettings afsk = Assert.IsType<AfskSettings>(loaded.TypeSettings);
-        Assert.Equal(AfskSettings.DefaultPttMode, afsk.PttMode);
-        Assert.Equal(AfskSettings.DefaultTxDelayMs, afsk.TxDelayMs);
+        SoundcardSettings afsk = Assert.IsType<SoundcardSettings>(loaded.TypeSettings);
+        Assert.Equal(SoundcardSettings.DefaultPttMode, afsk.PttMode);
+        Assert.Equal(SoundcardSettings.DefaultTxDelayMs, afsk.TxDelayMs);
         Assert.Equal(10, afsk.TxTailMs);
-        Assert.Equal(AfskSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
-        Assert.Equal(AfskSettings.DefaultPersist, afsk.Persist);
+        Assert.Equal(SoundcardSettings.DefaultSlotTimeMs, afsk.SlotTimeMs);
+        Assert.Equal(SoundcardSettings.DefaultPersist, afsk.Persist);
     }
 
     [Fact]
@@ -236,14 +236,14 @@ public sealed class PortRecordMapperTests
     }
 
     [Fact]
-    public void NewAfskSettingsRecord_DefaultsMatchTheDomain()
+    public void NewSoundcardSettingsRecord_DefaultsMatchTheDomain()
     {
-        AfskSettingsRecord record = new();
+        SoundcardSettingsRecord record = new();
 
-        Assert.Equal((int)AfskSettings.DefaultPttMode, record.PttMode);
-        Assert.Equal(AfskSettings.DefaultTxDelayMs, record.TxDelayMs);
-        Assert.Equal(AfskSettings.DefaultTxTailMs, record.TxTailMs);
-        Assert.Equal(AfskSettings.DefaultSlotTimeMs, record.SlotTimeMs);
-        Assert.Equal(AfskSettings.DefaultPersist, record.Persist);
+        Assert.Equal((int)SoundcardSettings.DefaultPttMode, record.PttMode);
+        Assert.Equal(SoundcardSettings.DefaultTxDelayMs, record.TxDelayMs);
+        Assert.Equal(SoundcardSettings.DefaultTxTailMs, record.TxTailMs);
+        Assert.Equal(SoundcardSettings.DefaultSlotTimeMs, record.SlotTimeMs);
+        Assert.Equal(SoundcardSettings.DefaultPersist, record.Persist);
     }
 }

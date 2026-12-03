@@ -46,7 +46,7 @@ public sealed class PortPermissionPrompterTests
                 Id = Guid.NewGuid(),
                 Name = "AFSK",
                 IsEnabled = true,
-                TypeSettings = new AfskSettings()
+                TypeSettings = new SoundcardSettings()
             },
             TestContext.Current.CancellationToken);
 
@@ -103,7 +103,7 @@ public sealed class PortPermissionPrompterTests
             Id = Guid.NewGuid(),
             Name = "AFSK",
             IsEnabled = true,
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
 
         await prompter.RequestForPortAsync(port, TestContext.Current.CancellationToken);

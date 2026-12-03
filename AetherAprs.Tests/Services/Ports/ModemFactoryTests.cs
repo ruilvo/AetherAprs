@@ -56,7 +56,7 @@ public sealed class ModemFactoryTests
         ModemFactory factory = TestModemFactory.Create();
 
         await using IPortModem modem = await factory.CreateAsync(
-            CreatePort(new AfskSettings()),
+            CreatePort(new SoundcardSettings()),
             TestContext.Current.CancellationToken);
 
         Assert.Equal("AFSK", modem.TransportName);

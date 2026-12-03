@@ -5,23 +5,27 @@
 using System;
 
 using AetherAprs.Configuration;
+using AetherAprs.Models.Quantities;
+using AetherAprs.Modems;
 
 using Xunit;
 
 namespace AetherAprs.Tests.Configuration;
 
-public sealed class AfskSettingsTests
+public sealed class SoundcardSettingsTests
 {
     [Fact]
     public void NewInstance_HasDocumentedDefaults()
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
 
         Assert.Equal(PttMode.Vox, settings.PttMode);
-        Assert.Equal(AfskSettings.DefaultTxDelayMs, settings.TxDelayMs);
-        Assert.Equal(AfskSettings.DefaultTxTailMs, settings.TxTailMs);
-        Assert.Equal(AfskSettings.DefaultSlotTimeMs, settings.SlotTimeMs);
-        Assert.Equal(AfskSettings.DefaultPersist, settings.Persist);
+        Assert.Equal(SoundcardSettings.DefaultTxDelayMs, settings.TxDelayMs);
+        Assert.Equal(SoundcardSettings.DefaultTxTailMs, settings.TxTailMs);
+        Assert.Equal(SoundcardSettings.DefaultSlotTimeMs, settings.SlotTimeMs);
+        Assert.Equal(SoundcardSettings.DefaultPersist, settings.Persist);
+        Assert.Equal(SoundcardSettings.DefaultMode, settings.Mode);
+        Assert.Equal(SoundcardSettings.DefaultTuneOffset, settings.TuneOffset);
     }
 
     [Theory]
@@ -29,14 +33,14 @@ public sealed class AfskSettingsTests
     [InlineData(PttMode.SpeakerMic)]
     public void PttMode_ValidValues_AreAccepted(PttMode mode)
     {
-        AfskSettings settings = new() { PttMode = mode };
+        SoundcardSettings settings = new() { PttMode = mode };
         Assert.Equal(mode, settings.PttMode);
     }
 
     [Fact]
     public void PttMode_InvalidValue_Throws()
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.PttMode = (PttMode)99);
     }
 
@@ -45,7 +49,7 @@ public sealed class AfskSettingsTests
     [InlineData(int.MinValue)]
     public void TxDelayMs_Negative_Throws(int value)
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.TxDelayMs = value);
     }
 
@@ -54,7 +58,7 @@ public sealed class AfskSettingsTests
     [InlineData(300)]
     public void TxDelayMs_NonNegative_IsAccepted(int value)
     {
-        AfskSettings settings = new() { TxDelayMs = value };
+        SoundcardSettings settings = new() { TxDelayMs = value };
         Assert.Equal(value, settings.TxDelayMs);
     }
 
@@ -63,7 +67,7 @@ public sealed class AfskSettingsTests
     [InlineData(int.MinValue)]
     public void TxTailMs_Negative_Throws(int value)
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.TxTailMs = value);
     }
 
@@ -72,7 +76,7 @@ public sealed class AfskSettingsTests
     [InlineData(50)]
     public void TxTailMs_NonNegative_IsAccepted(int value)
     {
-        AfskSettings settings = new() { TxTailMs = value };
+        SoundcardSettings settings = new() { TxTailMs = value };
         Assert.Equal(value, settings.TxTailMs);
     }
 
@@ -81,7 +85,7 @@ public sealed class AfskSettingsTests
     [InlineData(int.MinValue)]
     public void SlotTimeMs_Negative_Throws(int value)
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.SlotTimeMs = value);
     }
 
@@ -90,7 +94,7 @@ public sealed class AfskSettingsTests
     [InlineData(100)]
     public void SlotTimeMs_NonNegative_IsAccepted(int value)
     {
-        AfskSettings settings = new() { SlotTimeMs = value };
+        SoundcardSettings settings = new() { SlotTimeMs = value };
         Assert.Equal(value, settings.SlotTimeMs);
     }
 
@@ -99,7 +103,7 @@ public sealed class AfskSettingsTests
     [InlineData(256)]
     public void Persist_OutsideByteRange_Throws(int value)
     {
-        AfskSettings settings = new();
+        SoundcardSettings settings = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => settings.Persist = value);
     }
 
@@ -109,7 +113,22 @@ public sealed class AfskSettingsTests
     [InlineData(255)]
     public void Persist_WithinByteRange_IsAccepted(int value)
     {
-        AfskSettings settings = new() { Persist = value };
+        SoundcardSettings settings = new() { Persist = value };
         Assert.Equal(value, settings.Persist);
+    }
+
+    [Fact]
+    public void Mode_AnyModemMode_IsAccepted()
+    {
+        SoundcardSettings settings = new() { Mode = ModemMode.Bell202_1200 };
+        Assert.Equal(ModemMode.Bell202_1200, settings.Mode);
+    }
+
+    [Fact]
+    public void TuneOffset_AnyHertz_IsAccepted()
+    {
+        Hertz offset = Hertz.From(100);
+        SoundcardSettings settings = new() { TuneOffset = offset };
+        Assert.Equal(offset, settings.TuneOffset);
     }
 }

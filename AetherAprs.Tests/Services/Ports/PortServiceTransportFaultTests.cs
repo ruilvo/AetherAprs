@@ -71,7 +71,7 @@ public sealed class PortServiceTransportFaultTests
             Id = portId,
             Name = "Scripted",
             IsEnabled = true,
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
 
         using TempAppDatabase db = TempAppDatabase.Create(port);

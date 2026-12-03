@@ -34,7 +34,7 @@ public sealed class PortServiceAfskStartTests
             Name = "AFSK",
             IsEnabled = false,
             IsTx = false, // Slice A is receive-only
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
         IAudioSessionFactory sessionFactory = CreateSessionFactory(out _);
@@ -64,7 +64,7 @@ public sealed class PortServiceAfskStartTests
             Name = "AFSK",
             IsEnabled = false,
             IsTx = false,
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
         IAudioSessionFactory sessionFactory = CreateSessionFactory(out ScriptedAudioCaptureSession capture);
@@ -90,7 +90,7 @@ public sealed class PortServiceAfskStartTests
         {
             Id = portId,
             Name = "AFSK",
-            TypeSettings = new AfskSettings()
+            TypeSettings = new SoundcardSettings()
         };
         using TempAppDatabase db = TempAppDatabase.Create(port);
         IAudioSessionFactory sessionFactory = CreateSessionFactory(out _);
@@ -100,7 +100,7 @@ public sealed class PortServiceAfskStartTests
 
         // Assert - the AFSK type settings survive the DB round-trip.
         PortConfig persisted = Assert.Single(service.Ports);
-        Assert.IsType<AfskSettings>(persisted.TypeSettings);
+        Assert.IsType<SoundcardSettings>(persisted.TypeSettings);
     }
 
     /// <summary>
