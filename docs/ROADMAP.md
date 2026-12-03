@@ -593,7 +593,7 @@ that the release scripts ran. Say so when reporting a gate.
 | [0032](adr/0032-one-permission-prompt-path.md) | One permission prompt path | - |
 | [0033](adr/0033-port-type-is-an-enum.md) | Port type is an enum with explicit values | - |
 | [0034](adr/0034-domain-quantities-are-value-objects.md) | Domain quantities are value objects with TryCreate | — |
-| [0035](adr/0035-adopt-nwaves-for-dsp.md) | Adopt NWaves for the modem's DSP primitives | — |
+| [0035](adr/0035-adopt-nwaves-for-dsp.md) | Adopt NWaves for the modem's DSP primitives | M1 |
 
 ## 11. Decisions this roadmap will add
 
@@ -611,6 +611,7 @@ the same commit, following ADR-0001's MADR format, with an index row above and t
 | [0032](adr/0032-one-permission-prompt-path.md) | T-006 | One permission prompt path through one queue | Accepted |
 | [0033](adr/0033-port-type-is-an-enum.md) | T-009 | Port type is an enum with explicit persisted values | Accepted |
 | [0034](adr/0034-domain-quantities-are-value-objects.md) | T-012 | Domain quantities are value objects with `TryCreate` | Accepted |
+| [0035](adr/0035-adopt-nwaves-for-dsp.md) | T-017, T-018 | Adopt NWaves for the modem's DSP primitives | Accepted — 2026-12-02 |
 
 ### Decisions pending implementation
 

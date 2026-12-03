@@ -419,7 +419,7 @@ tests do not assert.
 | Size | M |
 | Depends on | T-023 |
 | Closes | `M1-001` in `docs/audits/deslop-ledger.md` |
-| ADR | a new ADR if the detector's shape changes |
+| ADR | ADR-0035 (or reference if appropriate) |
 
 Deliberately outside the T-001 … T-121 numbering: the numbering is append-only, and this is an
 improvement to a milestone that already meets its bar. It is a goal, not a defect.
