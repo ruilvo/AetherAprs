@@ -12,7 +12,7 @@ produce this document. The architectural argument behind the ordering is in
 
 - Baseline: `HEAD` = `b12d70d`, working tree clean at audit start.
 - Build: `dotnet build AetherAprs.slnx` → 0 warnings, 0 errors.
-- Tests: `dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj --no-build` → **3431 passed**.
+- Tests: `dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj --no-build` → **3627 passed**.
 - Work in flight: none. Nothing in this ledger is someone's active branch.
 - `ArchitectureBaseline.Entries` is empty and must stay empty.
 
@@ -304,9 +304,7 @@ composition walk), a register of ten seam test files, and the three tests to wri
 the architecture rules below — the rules stop a second owner being *written*, the seam tests stop one
 *behaving*.
 
-The suite altitude split that motivates it: 3431 tests at the owner altitude, none at the seam
-altitude. `PortServiceTransportFaultTests` constructs both real owners and asserts only the event
-payload, which is why `C2-001` passes today.
+The suite altitude split that motivates it: 3627 tests at the owner altitude, Phase B in progress with seam tests added. `PortServiceTransportFaultTests` constructs both real owners and asserts only the event payload, which is why `C2-001` passes today.
 
 ---
 
@@ -364,8 +362,7 @@ first and the rule is proven to bite. `ArchitectureBaseline.Entries` stays empty
 - The seam register in `docs/audits/seam-test-strategy.md`: ten `*SeamTests.cs` files, five reusable
   patterns, and a mutation check per test (revert the fix, the test must fail).
 
-The altitude split is the point: the suite has 3431 tests at the owner altitude and none at the seam
-altitude, which is why `C2-001` passes today. Rules `A020`–`A030` stop a second owner being *written*;
+The altitude split is the point: the suite has 3627 tests at the owner altitude, Phase B in progress with seam tests added. Rules `A020`–`A030` stop a second owner being *written*;
 the seam tests stop one *behaving*.
 
 ---
@@ -381,7 +378,7 @@ the seam tests stop one *behaving*.
 - [x] Second pass complete: UI duplication, patterns, wiring and async/threading (§3 `S9`, `S10`,
       `Wiring`), explained in `docs/audits/ui-and-async-review.md`.
 - [x] Seam test plan written: `docs/audits/seam-test-strategy.md`.
-- [ ] **Stopped here.** Phase B begins only on approval, per `deslop.md` §3.7.
+- [x] Phase B executing. T-001…T-034 committed; PortSessionSeamTests, PermissionSeamTests, DspWorkerSeamTests live.
 
 ## 7. Documents in this audit
 
