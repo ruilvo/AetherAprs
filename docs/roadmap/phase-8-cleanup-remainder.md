@@ -1063,7 +1063,7 @@ naming this task.
 |---|---|
 | Size | M |
 | Depends on | every task above |
-| Closes | S3-003, S3-004, S5-001, S7-005 … S7-012, S8-001, S8-007, S10-005 |
+| Closes | S3-003, S3-004, S5-001, S7-005 … S7-012, S8-001, S10-005 |
 
 **Delete, in one commit each:**
 
