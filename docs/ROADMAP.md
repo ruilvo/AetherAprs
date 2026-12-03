@@ -208,6 +208,8 @@ asserts only the event payload — which is why the "connected but dead" bug pas
 
 Full detail: `docs/audits/deslop-ledger.md`.
 
+Snapshot as of commit b12d70d; see §5 for current execution state.
+
 ### 2.6 Why this changes the order
 
 Phase 0 exists because four later milestones would otherwise be done twice, or done wrong:
