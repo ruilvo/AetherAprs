@@ -602,4 +602,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>non verrouillé</value></data>
   <data name="PortStatisticsTimingError" xml:space="preserve"><value>Erreur de synchronisation : {0} bit</value></data>
   <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Fréquence d'échantillonnage : {0} Hz</value></data>
+  <data name="TuningIndicatorTitle" xml:space="preserve"><value>Syntonie</value></data>
+  <data name="TuningIndicatorOffsetLabel" xml:space="preserve"><value>Décalage de porteuse</value></data>
+  <data name="TuningIndicatorNoSession" xml:space="preserve"><value>Aucun récepteur en marche à syntoniser.</value></data>
+  <data name="TuningIndicatorLocked" xml:space="preserve"><value>Décodage sans erreur.</value></data>
+  <data name="TuningIndicatorCorrected" xml:space="preserve"><value>Décodage avec corrections FX.25.</value></data>
+  <data name="TuningIndicatorUnlocked" xml:space="preserve"><value>Pas encore accroché.</value></data>
+  <data name="ModemMode" xml:space="preserve"><value>Mode du modem</value></data>
+  <data name="TuneOffsetHz" xml:space="preserve"><value>Décalage de syntonie (Hz)</value></data>
 </root>

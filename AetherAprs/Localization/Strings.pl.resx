@@ -602,4 +602,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>niezablokowane</value></data>
   <data name="PortStatisticsTimingError" xml:space="preserve"><value>Błąd synchronizacji: {0} bit</value></data>
   <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Częstotliwość próbkowania: {0} Hz</value></data>
+  <data name="TuningIndicatorTitle" xml:space="preserve"><value>Strojenie</value></data>
+  <data name="TuningIndicatorOffsetLabel" xml:space="preserve"><value>Odchyłka częstotliwości nośnej</value></data>
+  <data name="TuningIndicatorNoSession" xml:space="preserve"><value>Brak działającego odbiornika do strojenia.</value></data>
+  <data name="TuningIndicatorLocked" xml:space="preserve"><value>Dekodowanie bezbłędne.</value></data>
+  <data name="TuningIndicatorCorrected" xml:space="preserve"><value>Dekodowanie z korekcjami FX.25.</value></data>
+  <data name="TuningIndicatorUnlocked" xml:space="preserve"><value>Jeszcze niezablokowane.</value></data>
+  <data name="ModemMode" xml:space="preserve"><value>Tryb modemu</value></data>
+  <data name="TuneOffsetHz" xml:space="preserve"><value>Przesunięcie strojenia (Hz)</value></data>
 </root>

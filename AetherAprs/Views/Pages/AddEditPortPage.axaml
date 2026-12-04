@@ -270,6 +270,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
                      Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
 
           <StackPanel Spacing="12">
+            <ComboBox ItemsSource="{Binding AvailableModes}"
+                      SelectedItem="{Binding SelectedMode}"
+                      wpf:ComboBoxAssist.Label="{loc:Loc ModemMode}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="sys:Enum">
+                  <TextBlock Text="{Binding Converter={StaticResource EnumDisplayConverter}}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <TextBox Text="{Binding AfskTuneOffsetHz}"
+                     wpf:TextFieldAssist.Label="{loc:Loc TuneOffsetHz}"
+                     UseFloatingPlaceholder="True" />
+
             <ComboBox ItemsSource="{Binding AvailablePttModes}"
                       SelectedItem="{Binding SelectedPttMode}"
                       wpf:ComboBoxAssist.Label="{loc:Loc PttMode}">
@@ -300,6 +314,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <TextBox Text="{Binding AfskPersist}"
                      wpf:TextFieldAssist.Label="{loc:Loc Persist}"
                      UseFloatingPlaceholder="True" />
+
+            <!-- The tuning indicator is shown for HF only: the discriminator's soft value
+                 is in hertz, so the crosshair is meaningful there (ADR-0016). -->
+            <ContentControl Content="{Binding TuningIndicator}"
+                            IsVisible="{Binding IsHfModeSelected}" />
           </StackPanel>
         </StackPanel>
       </StackPanel>

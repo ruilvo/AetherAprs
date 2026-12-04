@@ -49,6 +49,7 @@ public class ViewLocator : IDataTemplate
         AprsSymbolPickerViewModel => new AprsSymbolPickerComponent(),
         SymbolSelectorViewModel => new SymbolSelectorComponent(),
         AprsIsFilterBuilderViewModel => new AprsIsFilterBuilderComponent(),
+        TuningIndicatorViewModel => new TuningIndicatorComponent(),
         _ => param is null
             ? null
             : new TextBlock { Text = Strings.Format("ViewLocatorMissingView", param.GetType().Name) }

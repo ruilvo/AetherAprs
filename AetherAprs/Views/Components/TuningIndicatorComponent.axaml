@@ -1,0 +1,75 @@
+<!--
+This file is part of AetherAprs
+SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:AetherAprs.ViewModels.Components"
+             xmlns:loc="using:AetherAprs.Localization"
+             xmlns:controls="clr-namespace:Material.Styles.Controls;assembly=Material.Styles"
+             mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="240"
+             x:Class="AetherAprs.Views.Components.TuningIndicatorComponent"
+             x:DataType="vm:TuningIndicatorViewModel">
+
+  <UserControl.Resources>
+    <!-- The crosshair axes are fixed colours so the mark/space meaning does not change
+         with the selected Material palette. -->
+    <SolidColorBrush x:Key="TuningAxisBrush" Color="#9E9E9E" />
+    <SolidColorBrush x:Key="TuningMarkerBrush" Color="#2E7D32" />
+  </UserControl.Resources>
+
+  <controls:Card Classes="StandardCard" HorizontalAlignment="Stretch">
+    <StackPanel Spacing="10">
+      <TextBlock Classes="Subtitle2"
+                 Text="{loc:Loc TuningIndicatorTitle}"
+                 Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
+
+      <!-- Numeric readout -->
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Classes="Body2"
+                   Text="{loc:Loc TuningIndicatorOffsetLabel}"
+                   Foreground="{DynamicResource MaterialBodyLightBrush}" />
+        <TextBlock Classes="Headline6"
+                   Text="{Binding OffsetText}"
+                   Foreground="{DynamicResource MaterialBodyBrush}" />
+      </StackPanel>
+
+      <!-- Two-axis mark/space indicator, deliberately not a waterfall (ADR-0016). -->
+      <Border Width="200" Height="200"
+              HorizontalAlignment="Center"
+              BorderBrush="{StaticResource TuningAxisBrush}"
+              BorderThickness="1"
+              CornerRadius="4">
+        <Panel Name="CrosshairPanel" IsEnabled="{Binding HasSession}">
+          <!-- Horizontal axis: mark to the left, space to the right. -->
+          <Rectangle Width="1"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Stretch"
+                     Fill="{StaticResource TuningAxisBrush}" />
+          <!-- Vertical axis: timing margin, centred is good. -->
+          <Rectangle Height="1"
+                     HorizontalAlignment="Stretch"
+                     VerticalAlignment="Center"
+                     Fill="{StaticResource TuningAxisBrush}" />
+          <!-- Crosshair marker. Its translation is set in code-behind from the signed
+               offsets, so no converter (and no A030 resource entry) is needed. -->
+          <Ellipse Name="CrosshairMarker"
+                   Width="14" Height="14"
+                   Fill="{StaticResource TuningMarkerBrush}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center" />
+        </Panel>
+      </Border>
+
+      <!-- The text summary doubles as the accessible alternative to the crosshair. -->
+      <TextBlock Classes="Caption"
+                 Text="{Binding StatusText}"
+                 TextWrapping="Wrap"
+                 HorizontalAlignment="Center"
+                 Foreground="{DynamicResource MaterialBodyLightBrush}" />
+    </StackPanel>
+  </controls:Card>
+</UserControl>

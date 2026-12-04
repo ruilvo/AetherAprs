@@ -602,4 +602,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>não sincronizado</value></data>
   <data name="PortStatisticsTimingError" xml:space="preserve"><value>Erro de temporização: {0} bit</value></data>
   <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Taxa de amostragem: {0} Hz</value></data>
+  <data name="TuningIndicatorTitle" xml:space="preserve"><value>Sintonia</value></data>
+  <data name="TuningIndicatorOffsetLabel" xml:space="preserve"><value>Desvio da portadora</value></data>
+  <data name="TuningIndicatorNoSession" xml:space="preserve"><value>Nenhum receptor em execução para sintonizar.</value></data>
+  <data name="TuningIndicatorLocked" xml:space="preserve"><value>Decodificando sem erros.</value></data>
+  <data name="TuningIndicatorCorrected" xml:space="preserve"><value>Decodificando com correçes FX.25.</value></data>
+  <data name="TuningIndicatorUnlocked" xml:space="preserve"><value>Ainda não sincronizado.</value></data>
+  <data name="ModemMode" xml:space="preserve"><value>Modo de modem</value></data>
+  <data name="TuneOffsetHz" xml:space="preserve"><value>Desvio de sintonia (Hz)</value></data>
 </root>
