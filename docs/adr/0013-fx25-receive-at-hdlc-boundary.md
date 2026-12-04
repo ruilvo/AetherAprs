@@ -96,6 +96,16 @@ Rules:
   twice (as FX.25, fail, then as plain AX.25, fail FCS). Negligible CPU, no behavioural harm.
 - Neutral: `HdlcFramer`/`HdlcDeframer` are untouched. Their tests stay green, which is the cheapest
   possible signal that the boundary was chosen correctly.
+- Measured: at 8 dB SNR on a 3 kHz channel with ±40 Hz carrier offset and ±0.5 % sample-rate error
+  (`Fx25AcceptanceTests`, 50 frames per arm, fixed seed 20261204), a 48-byte information field decodes
+  **86 % (43/50) plain** versus **80 % (40/50)** with the best-fit FX.25 block (`Data128Check16`,
+  2.4× airtime). Forward error correction repaired 0–5 frames per run — the outer HDLC envelope, not the
+  Reed–Solomon stage, decides whether a frame is heard — so receive-side FX.25 is, on this channel, a tiny
+  net **loss** (equivalent ≈ −1 dB) rather than a gain. Receive is still not switched off: it costs one
+  tag comparison on clean traffic, is required for interoperability, and does recover the occasional
+  frame whose errors land inside the parity budget. The negative result is the reason T-043 withdrew
+  FX.25 transmit (ADR-0014); it is not a reason to drop receive.
+
 
 ## Revisit if
 

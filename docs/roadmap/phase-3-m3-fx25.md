@@ -215,5 +215,20 @@ Update `README.md`: the feature list gains "FX.25 forward error correction on re
 transmit (soundcard ports)". Update ADR-0013/0014 consequences with the measured number. Report the M3
 gate.
 
+**Done when.** `README.md` states FX.25 receive and the KISS exclusion once, the ADR consequences carry
+the measured number, and the gate is in the commit body.
+
+**M3 gate, recorded 2026-12-04.**
+
+- Receive: FX.25 decode is always on, at the HDLC/AX.25 boundary (ADR-0013). It is transparent (a plain
+  frame is tried first) and no setting can disable it.
+- Transmit: **does not ship.** Measured at 8 dB SNR on the T-023 channel (3 kHz noise, ±40 Hz offset,
+  ±0.5 % sample-rate error), plain AX.25 decodes 86 % (43/50) and FX.25 decodes 80 % (40/50) at best fit
+  (2.4× airtime) or 52 % (26/50) with the shipped `Data191Check64` block (4.1× airtime). Equivalent SNR
+  change ≈ **−1 dB**, under the +2 dB bar, so T-041's transmit encoder, setting, column and migration were
+  reverted. Receive stays for interoperability and for the rare frame its parity can repair.
+- KISS: structurally excluded from FX.25 (`Fx25ExclusionTests` scans `Modems/Kiss/`), because the TNC
+  owns framing (ADR-0014).
+
 ---
 

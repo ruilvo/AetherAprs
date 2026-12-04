@@ -28,6 +28,12 @@ public class Fx25AcceptanceTests
     private const double SnrDb = 20.0;
     private const int ChannelSeed = 20261204;
 
+    /// <summary>The widest carrier offset the M1 acceptance channel applies, in Hertz.</summary>
+    private const double MaximumCarrierOffsetHz = 40.0;
+
+    /// <summary>The largest sample-rate error the M1 acceptance channel applies, as a fraction.</summary>
+    private const double MaximumSampleRateError = 0.005;
+
     private static readonly SampleRate AudioRate = SampleRate.FromDevice(AudioSampleRateHz);
     private static readonly ModemProfile Bell202 = ModemProfiles.For(ModemMode.Bell202_1200);
 
@@ -91,6 +97,54 @@ public class Fx25AcceptanceTests
             "The frame decoded only because forward error correction repaired it.");
     }
 
+    /// <summary>
+    /// The M3 measurement gate (T-043): does FX.25 decode materially more frames than plain
+    /// AX.25 on the same channel at the marginal SNR where forward error correction is
+    /// supposed to earn its extra airtime?
+    /// </summary>
+    /// <remarks>
+    /// Measured on the T-023 channel (3 kHz noise bandwidth, ±40 Hz carrier offset, ±0.5 %
+    /// sample-rate error, seed <see cref="ChannelSeed"/>), 50 frames per arm, 8 dB SNR, a
+    /// 48-byte information field (a 68-byte framed AX.25 frame):
+    ///
+    /// <code>
+    /// block             on air   decode rate
+    /// plain AX.25        68 B    86 % (43/50)
+    /// FX.25 D128C16     162 B    80 % (40/50)   best-fit block for this frame
+    /// FX.25 D191C64     281 B    52 % (26/50)   the block T-041 shipped
+    /// </code>
+    ///
+    /// FX.25 is <em>worse</em>, and worse again with the shipped block: the extra airtime
+    /// (2.4× to 4.1×) costs more signal-to-noise than the Reed–Solomon parity buys back on
+    /// this channel. The equivalent-SNR change is negative — roughly −1 dB, far under the
+    /// +2 dB bar the roadmap falsification rule sets. This test asserts the gate failed, and
+    /// T-043 removed FX.25 transmit because of it. Receive stays: it costs a tag comparison
+    /// on clean traffic and still helps a frame that FX.25's own parity can repair.
+    /// </remarks>
+    [Fact]
+    public void Fx25DoesNotBeatPlainAx25AtEightDb_SoTransmitDoesNotShip()
+    {
+        const double MarginalSnrDb = 8.0;
+        const int FramesPerArm = 50;
+
+        byte[] payload = CreateFrame(informationLength: 48);
+        byte[] plainBits = HdlcFramer.Encode(payload);
+        byte[] fx25Bits = HdlcFramer.Frame(WrapForTransmission(payload, Fx25BlockSize.Data128Check16));
+
+        int plainDecoded = DecodedFrames(plainBits, payload, MarginalSnrDb, FramesPerArm);
+        int fx25Decoded = DecodedFrames(fx25Bits, payload, MarginalSnrDb, FramesPerArm);
+
+        // The gate the roadmap names: FX.25 transmit ships only if it decodes at least 15 %
+        // more frames than plain AX.25 at this SNR. It does not, so the assertion is that the
+        // gate is not met. A future receiver that flips this result would fail here, which is
+        // exactly the signal to revisit ADR-0014.
+        double improvement = (fx25Decoded - plainDecoded) * 100.0 / FramesPerArm;
+        Assert.True(
+            improvement < 15.0,
+            $"FX.25 must not meet the 15 % gate: plain {plainDecoded}/{FramesPerArm}, "
+            + $"FX.25 {fx25Decoded}/{FramesPerArm} ({improvement:0.0} %).");
+    }
+
     [Fact]
     public void NoiseWithNoTag_IsStillCountedAsARejection()
     {
@@ -109,6 +163,51 @@ public class Fx25AcceptanceTests
 
     private static float[] Modulate(ReadOnlySpan<byte> bits) =>
         new AfskModulator(Bell202).Modulate(bits, AudioRate);
+
+    /// <summary>
+    /// Transmits <paramref name="bits"/> through the T-023 channel model <paramref name="count"/>
+    /// times at <paramref name="snrDb"/> and returns how many bursts decoded the payload.
+    /// </summary>
+    /// <remarks>
+    /// Every burst draws its own carrier offset and clock error from the same ranges the M1
+    /// acceptance uses, so the measurement covers the corner of the impairment box rather
+    /// than its centre. The seed is fixed, so the two arms of the comparison — plain and
+    /// FX.25 — meet the identical channel, which is what makes the difference attributable to
+    /// the coding and the airtime rather than to a different noise draw.
+    /// </remarks>
+    private static int DecodedFrames(ReadOnlySpan<byte> bits, byte[] payload, double snrDb, int count)
+    {
+        float[] clean = Modulate(bits);
+        Random random = new(ChannelSeed);
+        int decoded = 0;
+        for (int index = 0; index < count; index++)
+        {
+            double offset = ((random.NextDouble() * 2.0) - 1.0) * MaximumCarrierOffsetHz;
+            double rateError = ((random.NextDouble() * 2.0) - 1.0) * MaximumSampleRateError;
+            ChannelModel channel = new(
+                AudioRate,
+                random.Next(),
+                snrDb,
+                FrequencyOffset.From(offset),
+                rateError,
+                Hertz.From(NoiseBandwidthHz));
+
+            AfskDemodulator demodulator = new(AudioRate, Bell202);
+            IReadOnlyList<byte[]> frames =
+                [.. demodulator.Process(channel.Apply(clean)), .. demodulator.Flush()];
+
+            foreach (byte[] frame in frames)
+            {
+                if (frame.AsSpan().SequenceEqual(payload))
+                {
+                    decoded++;
+                    break;
+                }
+            }
+        }
+
+        return decoded;
+    }
 
     /// <summary>
     /// Silence long enough to end one transmission before the next begins: two bursts run

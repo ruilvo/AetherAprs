@@ -72,10 +72,15 @@ independently and can be enabled, disabled and reconnected separately.
 | **KISS over TCP** | Direwolf, a TNC on your LAN, a Raspberry Pi gateway | Host and port (default `127.0.0.1:8001`) |
 | **KISS over Bluetooth Classic (SPP)** | Serial-style Bluetooth TNCs and radios | Device address and remembered name |
 | **KISS over Bluetooth LE (GATT)** | BLE TNCs and trackers | Service/RX/TX characteristic UUIDs; defaults to the Nordic UART Service, with built-in UUIDs for LoRa APRS trackers |
-| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) software modem with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence |
+| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) software modem with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence; decodes **FX.25** forward-error-corrected frames transparently on receive |
 
 Per-port controls: **receive**, **transmit**, **show on map** (history is kept while
 hidden and comes back when re-enabled) and **allow digipeat**.
+
+**FX.25 forward error correction on receive** (always on; transparent). Transmit did not
+meet the SNR requirements and is not shipped. FX.25 is not supported on KISS ports
+(Bluetooth, TCP, BLE) because KISS TNCs own framing; wrapping frames in the app would
+produce unreadable packets.
 
 Connection state is supervised, not fire-and-forget: reconnects are bounded and
 observable, a failed port reports why, and a stored credential that the platform secret

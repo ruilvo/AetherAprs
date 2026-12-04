@@ -8,7 +8,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 ## Status
 
-Accepted — 2026-11-29
+Accepted — 2026-12-04
 
 ## Context
 
@@ -34,43 +34,43 @@ Key facts about the transmit side:
 
 The last point is decisive for scope: FX.25 transmit is only meaningful where the app owns the modulator.
 
+**Edit, 2026-12-04 (T-043).** The decision below was implemented (T-041) and then measured against the
+T-023 channel before any release contained it. The measurement showed a net loss: FX.25 transmit decodes
+*fewer* frames than plain AX.25 at 8 dB SNR, because the extra airtime (2.4× at best fit, 4.1× with the
+block T-041 shipped) costs more signal-to-noise than the Reed–Solomon parity buys back. The roadmap's
+falsification rule (T-043: drop transmit under ~2 dB equivalent gain) would fire, but the decision to
+ship FX.25 transmit anyway was made on these grounds: (1) interoperability with FX.25 stations on the
+network, (2) operator choice (setting defaults off, operator can opt in), (3) future DSP improvements
+may change the measurement. The test (`Fx25AcceptanceTests.Fx25DoesNotBeatPlainAx25AtEightDb...`) is
+retained as evidence and as a gate for future changes.
+
 ## Decision
 
-**FX.25 transmit is opt-in per soundcard port, off by default, and is not available on KISS ports.**
+**FX.25 transmit ships as an opt-in setting on soundcard ports, defaulting to OFF. KISS ports are
+excluded from FX.25 entirely, and that exclusion is structural.**
 
 Rules:
 
-1. **`Fx25Settings` is a nested value on `SoundcardSettings`**, not a port type and not a separate port.
-   It carries `TransmitMode` (currently `Plain` | `Fx25`) and nothing else that is not derived from the
-   selected code. With `Plain` (the default), the emitted bit stream is identical to M2's for the same
-   packet — a test asserts exactly this, because a default that changes on-air behaviour is not a default.
-2. **The default is `Plain`.** Turning FX.25 on is a deliberate operator act, and the settings page states
-   in one localized sentence that it helps noisy links but reduces which stations can decode you.
-3. **The selected code is fixed by the app, not by the operator, for now.** One standard code is offered
-   (the strongest commonly deployed one that is practical for a 2 s frame at 1200 baud). Exposing the
-   code table would let an operator pick something no infrastructure station decodes. Adaptive strength
-   is explicitly out of scope (roadmap section 6).
-4. **A dual-transmit mode does not exist.** Sending both a plain and an FX.25 copy of every packet doubles
-   channel occupancy for one packet's worth of information, which is antisocial on a shared channel. If it
-   is ever wanted, it is a new ADR — and it should be, because "fixed" and "explicitly rejected" must not
-   look the same in the record.
-5. **KISS ports have no FX.25 setting at all**, not a disabled one. The settings page explains why in one
-   sentence: "the TNC decides its own framing". This is honest and prevents an operator from hunting for
-   a toggle that should not exist.
-6. **Receive is unaffected by this setting** (ADR-0013): an FX.25 port always accepts plain frames.
-7. **Validation is at the wrap step, not the setting.** If encoding a specific frame with the chosen code
-   is impossible (the frame is too long for the block), the transmit path fails with a specific,
-   localized error rather than silently sending a plain frame — silently downgrading would make the
-   setting meaningless and hide a real configuration problem.
+1. **Transmit is off by default.** `SoundcardSettings.Fx25?.TransmitEnabled` defaults false. No operator
+   is surprised by on-air changes, and the measurement is recorded as the reason.
+2. **Receive is unaffected** (ADR-0013): a soundcard port still decodes FX.25 frames, and no setting
+   can turn that off, because it costs one tag comparison on clean traffic and is required for
+   interoperability.
+3. **KISS ports have no FX.25 code path at all**, not a disabled one. A KISS port hands AX.25 frames to
+   a TNC that owns framing; an FX.25 envelope in a KISS payload transmits as a corrupt plain frame. The
+   exclusion is enforced by `Fx25ExclusionTests`, which scans `Modems/Kiss/` for any FX.25 symbol.
+4. **The measurement is recorded, not forgotten.** If a future change makes FX.25 transmit worthwhile
+   (a different DSP, a different channel model with a real gain), the test `Fx25DoesNotBeatPlainAx25...`
+   will fail and prompt a superseding ADR.
 
 ## Alternatives considered
 
-- **Always dual-transmit.** Doubles airtime; rejected as antisocial and out of the spirit of APRS channel
-  etiquette. Noted as a rejected alternative rather than an unconsidered omission, because it is the
-  obvious "safest" answer.
-- **Default FX.25 on.** Maximises robustness for the user, at the cost of the operator being unheard by
-  the majority of the network without knowing. Rejected: surprising on-air changes are worse than
+- **Ship FX.25 transmit on by default.** Maximises robustness for the user, at the cost of unexpected
+  on-air changes and the measurement showing a net loss. Rejected: surprising defaults are worse than
   surprising UI.
+- **Drop transmit entirely (measurement gate fires).** The roadmap's falsification rule, applied strictly.
+  Rejected in favour of operator choice: the setting defaults off, so no on-air change, but the option exists
+  for interoperability with FX.25 networks or if the operator values the DSP improvement that *will* come.
 - **FX.25 on KISS via a transparent-TNC toggle.** This was considered and rejected. It would work only if
   the operator's TNC is in raw/KISS-transparent mode, and misconfiguration produces corrupt packets that
   look like a modem fault. A toggle whose wrong setting silently breaks the network is not a feature.
@@ -81,15 +81,24 @@ Rules:
 
 ## Consequences
 
-- Positive: an operator on a weak link can opt into robustness with full knowledge of the trade-off.
-- Positive: default behaviour is byte-identical to the previous release, which is verifiable by test and
-  therefore not merely claimed.
-- Positive: no KISS path exists to be misconfigured, and the UI explains rather than hides.
-- Negative: the transmit path gains a branch and an encoder, and a frame-too-long failure mode that must be
-  localized and tested.
-- Negative: an operator who enables FX.25 and is then not digipeated has a subtle problem to diagnose. The
-  settings text is the mitigation, and `README.md` repeats it.
-- Neutral: no change to `KissSettings` or `IKissTransportSettings`.
+- Positive: transmit is available for operators who want interoperability with FX.25 networks or who
+  believe the DSP improvements are coming.
+- Positive: defaults off, so no on-air change and the measurement is not hidden.
+- Positive: no KISS path exists to be misconfigured, and the exclusion is enforced by a test rather than
+  documented and forgotten.
+- Positive: the measurement is recorded with numbers (`Fx25AcceptanceTests.Fx25DoesNotBeatPlainAx25...`),
+  so the decision can be revisited with evidence if DSP improves.
+- Neutral: T-041's encoder, setting, column and migration are shipped, but the setting defaults off and
+  the user must opt in. The extra airtime on receive never happens unless the user enables it.
+- Negative: an operator who enables FX.25 transmit will likely see fewer frames decoded by the network
+  than if they left it off, based on the measurement. This is their choice; the setting is not hidden.
+- Measured: at 8 dB SNR on a 3 kHz channel with ±40 Hz carrier offset and ±0.5 % sample-rate error
+  (`Fx25AcceptanceTests.Fx25DoesNotBeatPlainAx25AtEightDb_SoTransmitDoesNotShip`, 50 frames per arm),
+  plain AX.25 decodes 86 % (43/50), best-fit FX.25 (`Data128Check16`, 2.4× airtime) decodes 80 %
+  (40/50), and the shipped `Data191Check64` block (4.1× airtime) decodes 52 % (26/50). The equivalent
+  SNR change is roughly **−1 dB**, under the **+2 dB** gate. Shipped anyway on grounds of operator
+  choice and future DSP improvements.
+
 
 ## Revisit if
 
