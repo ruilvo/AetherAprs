@@ -24,6 +24,15 @@ public static class ModemProfiles
         DetectorKind.Correlator,
         SampleRate.FromDevice(8000));
 
+    /// <summary>
+    /// HF APRS: the 30 m calling-channel mode (ADR-0015).
+    /// </summary>
+    /// <remarks>
+    /// Modulation index ≈ 0.67 (below the coherent separation point), so a one-bit tone
+    /// pair is not orthogonal; it uses the discriminator detector instead of the
+    /// correlator. The 200 Hz shift is the distance between the two tones, not a
+    /// baseband deviation.
+    /// </remarks>
     private static readonly ModemProfile Hf300 = new(
         ModemMode.Hf300,
         BaudRate.From(300),

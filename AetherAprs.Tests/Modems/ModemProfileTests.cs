@@ -47,6 +47,32 @@ public sealed class ModemProfileTests
     }
 
     [Fact]
+    public void Hf300_MatchesTheAdrNumbers()
+    {
+        ModemProfile profile = ModemProfiles.For(ModemMode.Hf300);
+
+        Assert.Equal(BaudRate.From(300), profile.Baud);
+        Assert.Equal(Hertz.From(1600.0), profile.MarkFrequency);
+        Assert.Equal(Hertz.From(1800.0), profile.SpaceFrequency);
+        Assert.Equal(200.0, profile.SpaceFrequency.Value - profile.MarkFrequency.Value);
+        Assert.Equal(Hertz.Zero, profile.Deviation);
+        Assert.False(profile.Scrambled);
+        Assert.Equal(Hertz.Zero, profile.TuneOffset);
+    }
+
+    [Fact]
+    public void Hf300_UsesTheDiscriminatorNotTheCorrelator()
+    {
+        // At h ≈ 0.67 a per-bit tone pair is not orthogonal and the correlator has no
+        // margin; the discriminator measures the phase advance instead (ADR-0015). This
+        // assertion stops a future "simplification" that unifies the detectors.
+        ModemProfile profile = ModemProfiles.For(ModemMode.Hf300);
+
+        Assert.Equal(DetectorKind.Discriminator, profile.Detector);
+        Assert.Equal(DetectorKind.Correlator, ModemProfiles.For(ModemMode.Bell202_1200).Detector);
+    }
+
+    [Fact]
     public void EveryDescriptor_IsSelfConsistent()
     {
         foreach (ModemMode mode in Enum.GetValues<ModemMode>())
