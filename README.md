@@ -52,6 +52,13 @@ full station:
   and ±0.5 % of sample-clock error it decodes at least 95 % of frames at 10 dB SNR and
   at least 80 % at 8 dB, and reports the carrier offset to within 5 Hz RMS. Ten thousand
   bursts of noise alone produced no frame with a valid checksum.
+- **300 baud HF mode with a numeric tuning indicator.** The 30 m HF APRS mode runs at 300
+  baud on 1600/1800 Hz. Because HF operators sit off frequency, the port carries a manual
+  tuning offset that moves both tones on receive and transmit, and a tuning indicator shows
+  the measured carrier offset as a signed number plus a two-axis mark/space crosshair.
+  Measured on the same synthetic channel at 10 dB SNR within a ±40 Hz window it decodes
+  98 % of frames plain and 93 % through a two-tap fading model, reporting the offset to
+  within 1.2 Hz. This is a defined channel model, not off-air performance.
 
 AetherAprs is built on Avalonia 12 and .NET 11: the UI is XAML/MVVM, the data layer is EF
 Core over SQLite, and the packet stack (AX.25, KISS, APRS parsing/serialization, AFSK
@@ -72,7 +79,7 @@ independently and can be enabled, disabled and reconnected separately.
 | **KISS over TCP** | Direwolf, a TNC on your LAN, a Raspberry Pi gateway | Host and port (default `127.0.0.1:8001`) |
 | **KISS over Bluetooth Classic (SPP)** | Serial-style Bluetooth TNCs and radios | Device address and remembered name |
 | **KISS over Bluetooth LE (GATT)** | BLE TNCs and trackers | Service/RX/TX characteristic UUIDs; defaults to the Nordic UART Service, with built-in UUIDs for LoRa APRS trackers |
-| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) software modem with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence; decodes **FX.25** forward-error-corrected frames transparently on receive |
+| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) and 300 baud HF (1600/1800 Hz) software modems with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence; a manual tuning offset that moves both tones on receive and transmit, and a numeric + two-axis tuning indicator on HF; decodes **FX.25** forward-error-corrected frames transparently on receive |
 
 Per-port controls: **receive**, **transmit**, **show on map** (history is kept while
 hidden and comes back when re-enabled) and **allow digipeat**.
@@ -239,6 +246,14 @@ needs nothing else.
 built-in microphone and speaker by default and works on any phone. For wideband modes (HF,
 9600 baud) or higher fidelity, connect a USB audio interface; the app selects audio devices
 through the Android audio API and supports any device the platform recognizes.
+
+**HF 300 baud requirements:** HF APRS needs an **SSB transceiver** (the 30 m band is the
+common calling channel) and a way to get the phone's audio in and out of it — a USB audio
+interface or a shielded audio cable to the radio's data/accessory port. Because the
+operator's station can sit tens of hertz off frequency, tune within the ±40 Hz window the
+mode is measured to, using the port's tuning indicator: it shows the measured carrier offset
+and a crosshair that says which way to turn the dial. HF is a long-range, low-power mode with
+no infrastructure; it is slower and less forgiving than a 1200 baud VHF link.
 
 ### First run
 
