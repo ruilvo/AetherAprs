@@ -36,6 +36,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     private readonly IKissStreamFactory _kissStreamFactory;
     private readonly IBluetoothLeScanner _bleScanner;
     private readonly IBluetoothClassicDeviceProvider _classicDeviceProvider;
+    private readonly IAudioDeviceCatalog? _audioDeviceCatalog;
     private readonly ILogger<AddEditPortViewModel>? _logger;
     private readonly ITransientFeedbackService? _transientFeedbackService;
     private readonly IUiDispatcher? _uiDispatcher;
@@ -121,6 +122,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHfModeSelected))]
+    [NotifyPropertyChangedFor(nameof(ModeWidebandNote))]
     public partial ModemMode SelectedMode { get; set; } = SoundcardSettings.DefaultMode;
 
     /// <summary>
@@ -226,10 +228,22 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         && SelectedMode is ModemMode.Hf300;
 
     /// <summary>
-    /// Modem modes the editor offers. Today the two AFSK modes the soundcard modem decodes;
-    /// G3RUH baseband is a different front end and is not offered here yet.
+    /// The wideband caveat shown beside the mode selector when a baseband mode is chosen. The app
+    /// cannot check the analogue path (ADR-0019), so it states the requirement plainly and leaves
+    /// the verdict to the operator and the statistics. Empty for the narrow modes.
     /// </summary>
-    public ModemMode[] AvailableModes { get; } = [ModemMode.Bell202_1200, ModemMode.Hf300];
+    public string ModeWidebandNote => SelectedPortSettingsType is PortType.Afsk
+        && ModemProfiles.For(SelectedMode).Deviation.Value > 0.0
+            ? Strings.Get("ModeNeedsWidebandAudio")
+            : string.Empty;
+
+    /// <summary>
+    /// Modem modes the editor offers. All three software modes: the two AFSK modes and the G3RUH
+    /// baseband mode the demodulator now decodes. A G3RUH port is refused on a device whose sample
+    /// rate is below the mode's floor (ADR-0017), and the note beside it states the wideband
+    /// requirement the app cannot check (ADR-0019).
+    /// </summary>
+    public ModemMode[] AvailableModes { get; } = [ModemMode.Bell202_1200, ModemMode.Hf300, ModemMode.G3Ruh_9600];
 
     /// <summary>
     /// The live tuning indicator for this port, or <see langword="null"/> when the port has
@@ -295,7 +309,8 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         ILogger<AddEditPortViewModel>? logger = null,
         ITransientFeedbackService? transientFeedbackService = null,
         IUiDispatcher? uiDispatcher = null,
-        IPttKeyerFactory? pttKeyerFactory = null)
+        IPttKeyerFactory? pttKeyerFactory = null,
+        IAudioDeviceCatalog? audioDeviceCatalog = null)
     {
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _portService = portService ?? throw new ArgumentNullException(nameof(portService));
@@ -304,6 +319,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         _bleScanner = bleScanner ?? throw new ArgumentNullException(nameof(bleScanner));
         _classicDeviceProvider = classicDeviceProvider ?? throw new ArgumentNullException(nameof(classicDeviceProvider));
         FilterBuilder = filterBuilder ?? throw new ArgumentNullException(nameof(filterBuilder));
+        _audioDeviceCatalog = audioDeviceCatalog;
         _logger = logger;
         _transientFeedbackService = transientFeedbackService;
         _uiDispatcher = uiDispatcher;
@@ -654,6 +670,8 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             StopBleScan();
         }
 
+        OnPropertyChanged(nameof(ModeWidebandNote));
+
         // Auto-update port name when type changes, but only if user hasn't manually edited it
         if (!_isNameManuallyEdited && _portNumber > 0)
         {
@@ -813,6 +831,22 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             return false;
         }
 
+        // The one hard gate the app applies (ADR-0017, ADR-0019): a mode whose sample-rate floor
+        // the device cannot meet is refused, and the message names both rates instead of silently
+        // reverting the operator's mode choice.
+        MinimumSampleRateGate.Result rate = MinimumSampleRateGate.Evaluate(
+            ModemProfiles.For(SelectedMode),
+            ResolveDeviceSampleRate());
+
+        if (rate is MinimumSampleRateGate.Result.TooLow tooLow)
+        {
+            error = Strings.Format(
+                "ValidationModeSampleRateTooLow",
+                tooLow.Required.Value,
+                tooLow.Reported.Value);
+            return false;
+        }
+
         if (AfskTxDelayMs < 0)
         {
             error = Strings.Get("ValidationTxDelayRange");
@@ -838,6 +872,36 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The sample rate the selected capture device reports, or the CD-audio rate when the catalog
+    /// exposes no device (the design-time host or a platform that lists none). The minimum-rate
+    /// gate is evaluated against this reported rate (ADR-0017).
+    /// </summary>
+    private SampleRate ResolveDeviceSampleRate()
+    {
+        if (_audioDeviceCatalog is null)
+        {
+            return SampleRate.CdAudio;
+        }
+
+        IReadOnlyList<AudioDeviceDescriptor> captures =
+            _audioDeviceCatalog.GetDevices(AudioDeviceDirection.Input);
+
+        AudioDeviceDescriptor? device = null;
+        foreach (AudioDeviceDescriptor candidate in captures)
+        {
+            if (candidate.IsDefault)
+            {
+                device = candidate;
+                break;
+            }
+        }
+
+        device ??= captures.Count > 0 ? captures[0] : null;
+
+        return device?.NativeSampleRate ?? SampleRate.CdAudio;
     }
 
     private bool TryValidateAprsIs(out string error)

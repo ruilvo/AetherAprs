@@ -594,6 +594,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>La cola de TX debe ser 0 o más milisegundos</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>El tiempo de ranura debe ser 0 o más milisegundos</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>La persistencia debe estar entre 0 y 255</value></data>
+  <data name="ValidationModeSampleRateTooLow" xml:space="preserve"><value>Cada modo requiere al menos {0} Hz, pero el dispositivo seleccionado informa {1} Hz. Elige un dispositivo de audio de banda ancha.</value></data>
+  <data name="ModeNeedsWidebandAudio" xml:space="preserve"><value>Este modo necesita una ruta de audio de banda ancha (interfaz USB o de linea). Un altavoz y microfono de telefono no pueden transportarlo.</value></data>
   <data name="PortStatisticsSection" xml:space="preserve"><value>Estadísticas del receptor</value></data>
   <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Decodificadas: {0}</value></data>
   <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>Rechazos de FCS: {0}</value></data>

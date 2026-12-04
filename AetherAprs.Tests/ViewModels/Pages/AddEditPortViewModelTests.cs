@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Localization;
+using AetherAprs.Modems;
+using AetherAprs.Models.Quantities;
 using AetherAprs.Services.Audio;
 using AetherAprs.Services.Bluetooth;
 using AetherAprs.Services.Ports;
@@ -207,6 +209,51 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
         Assert.DoesNotContain("storage unavailable", viewModel.SaveErrorText);
         Assert.Equal(string.Empty, viewModel.BleStatusText);
         nav.DidNotReceive().GoBack();
+    }
+
+    [Fact]
+    public async Task SavingG3ruh_OnADeviceBelowTheFloor_IsRefusedWithBothRates()
+    {
+        INavigationService nav = Substitute.For<INavigationService>();
+        IPortService portService = Substitute.For<IPortService>();
+        IAudioDeviceCatalog catalog = new FixedAudioDeviceCatalog(SampleRate.FromDevice(32000));
+        AddEditPortViewModel viewModel = new(
+            nav,
+            portService,
+            Substitute.For<IRuntimePortTelemetry>(),
+            new KissStreamFactory([]),
+            Substitute.For<IBluetoothLeScanner>(),
+            Substitute.For<IBluetoothClassicDeviceProvider>(),
+            new AprsIsFilterBuilderViewModel(),
+            audioDeviceCatalog: catalog);
+        viewModel.Initialize("N0CALL", 1);
+        viewModel.SelectedPortSettingsType = PortType.Afsk;
+        viewModel.SelectedMode = ModemMode.G3Ruh_9600;
+
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        // The refusal names both rates rather than silently reverting the mode (ADR-0017).
+        MinimumSampleRateGate.Result expected = MinimumSampleRateGate.Evaluate(
+            ModemProfiles.For(ModemMode.G3Ruh_9600),
+            SampleRate.FromDevice(32000));
+        MinimumSampleRateGate.Result.TooLow tooLow = Assert.IsType<MinimumSampleRateGate.Result.TooLow>(expected);
+        Assert.Equal(
+            Strings.Format("ValidationModeSampleRateTooLow", tooLow.Required.Value, tooLow.Reported.Value),
+            viewModel.SaveErrorText);
+        nav.DidNotReceive().GoBack();
+    }
+
+    [Fact]
+    public void G3ruhMode_ShowsTheWidebandCaveat()
+    {
+        AddEditPortViewModel viewModel = CreateViewModel();
+        viewModel.SelectedPortSettingsType = PortType.Afsk;
+        viewModel.SelectedMode = ModemMode.G3Ruh_9600;
+
+        Assert.Equal(Strings.Get("ModeNeedsWidebandAudio"), viewModel.ModeWidebandNote);
+
+        viewModel.SelectedMode = ModemMode.Bell202_1200;
+        Assert.Equal(string.Empty, viewModel.ModeWidebandNote);
     }
 
     [Fact]
@@ -839,5 +886,24 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
             vm.Initialize("N0CALL", 1);
         }
         return vm;
+    }
+
+    /// <summary>
+    /// A catalog that reports one capture device at a fixed rate, so a test can put the editor on
+    /// a device below a mode's floor without a platform audio stack.
+    /// </summary>
+    private sealed class FixedAudioDeviceCatalog(SampleRate rate) : IAudioDeviceCatalog
+    {
+        private static readonly AudioDeviceId Device = AudioDeviceId.FromPlatform("test-capture");
+
+        public IReadOnlyList<AudioDeviceDescriptor> GetDevices(AudioDeviceDirection direction) =>
+            direction is AudioDeviceDirection.Input
+                ? [new AudioDeviceDescriptor(Device, "Test capture", direction, rate, 1, isDefault: true)]
+                : [];
+
+        public AudioDeviceDescriptor? Find(AudioDeviceId id) =>
+            id == Device
+                ? new AudioDeviceDescriptor(Device, "Test capture", AudioDeviceDirection.Input, rate, 1, isDefault: true)
+                : null;
     }
 }

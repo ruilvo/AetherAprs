@@ -594,6 +594,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>La coda TX deve essere 0 o più millisecondi</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>Il tempo di slot deve essere 0 o più millisecondi</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>La persistenza deve essere compresa tra 0 e 255</value></data>
+  <data name="ValidationModeSampleRateTooLow" xml:space="preserve"><value>Ogni modalita richiede almeno {0} Hz, ma il dispositivo selezionato riporta {1} Hz. Scegli un dispositivo audio a banda larga.</value></data>
+  <data name="ModeNeedsWidebandAudio" xml:space="preserve"><value>Questa modalita richiede un percorso audio a banda larga (un'interfaccia USB o di linea). Un altoparlante e microfono del telefono non possono trasportarla.</value></data>
   <data name="PortStatisticsSection" xml:space="preserve"><value>Statistiche del ricevitore</value></data>
   <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Decodificati: {0}</value></data>
   <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>Rifiuti FCS: {0}</value></data>

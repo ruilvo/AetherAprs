@@ -594,6 +594,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>Ogon TX musi wynosić 0 lub więcej milisekund</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>Czas szczeliny musi wynosić 0 lub więcej milisekund</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>Persystencja musi mieścić się w zakresie od 0 do 255</value></data>
+  <data name="ValidationModeSampleRateTooLow" xml:space="preserve"><value>Kazdy tryb wymaga co najmniej {0} Hz, ale wybrane urzadzenie zglasza {1} Hz. Wybierz szerokopasmowe urzadzenie audio.</value></data>
+  <data name="ModeNeedsWidebandAudio" xml:space="preserve"><value>Ten tryb wymaga szerokopasmowej sciezki audio (interfejs USB lub liniowy). Glosnik i mikrofon telefonu nie moga jej przeniesc.</value></data>
   <data name="PortStatisticsSection" xml:space="preserve"><value>Statystyki odbiornika</value></data>
   <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Zdekodowane: {0}</value></data>
   <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>Odrzucenia FCS: {0}</value></data>

@@ -280,6 +280,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
               </ComboBox.ItemTemplate>
             </ComboBox>
 
+            <TextBlock Text="{Binding ModeWidebandNote}"
+                       TextWrapping="Wrap"
+                       IsVisible="{Binding ModeWidebandNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource MaterialBodyLightBrush}" />
+
             <TextBox Text="{Binding AfskTuneOffsetHz}"
                      wpf:TextFieldAssist.Label="{loc:Loc TuneOffsetHz}"
                      UseFloatingPlaceholder="True" />

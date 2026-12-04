@@ -594,6 +594,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="ValidationTxTailRange" xml:space="preserve"><value>Der TX-Nachlauf muss 0 Millisekunden oder mehr betragen</value></data>
   <data name="ValidationSlotTimeRange" xml:space="preserve"><value>Die Slotzeit muss 0 Millisekunden oder mehr betragen</value></data>
   <data name="ValidationPersistRange" xml:space="preserve"><value>Die Persistenz muss zwischen 0 und 255 liegen</value></data>
+  <data name="ValidationModeSampleRateTooLow" xml:space="preserve"><value>Jeder Modus benotigt mindestens {0} Hz, aber das gewahlte Gerat meldet {1} Hz. Wahle ein Breitband-Audiogerat.</value></data>
+  <data name="ModeNeedsWidebandAudio" xml:space="preserve"><value>Dieser Modus benotigt einen breitbandigen Audiopfad (USB- oder Leitungsschnittstelle). Ein Telefonlautsprecher und -mikrofon konnen ihn nicht ubertragen.</value></data>
   <data name="PortStatisticsSection" xml:space="preserve"><value>Empfängerdaten</value></data>
   <data name="PortStatisticsFramesDecoded" xml:space="preserve"><value>Decodiert: {0}</value></data>
   <data name="PortStatisticsFramesRejected" xml:space="preserve"><value>FCS-Fehler: {0}</value></data>
