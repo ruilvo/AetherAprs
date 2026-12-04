@@ -68,6 +68,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsAprsIsSectionVisible))]
     [NotifyPropertyChangedFor(nameof(IsKissSectionVisible))]
     [NotifyPropertyChangedFor(nameof(IsAfskSectionVisible))]
+    [NotifyPropertyChangedFor(nameof(IsIcomSectionVisible))]
     public partial PortType SelectedPortSettingsType { get; set; } = PortType.AprsIs;
 
     [ObservableProperty]
@@ -208,7 +209,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         ? (string.IsNullOrEmpty(Name) ? Strings.Get("EditPort") : Strings.Format("EditPortNamed", Name))
         : Strings.Get("AddPort");
 
-    public PortType[] PortTypes { get; } = [PortType.AprsIs, PortType.Kiss, PortType.Afsk];
+    public PortType[] PortTypes { get; } = [PortType.AprsIs, PortType.Kiss, PortType.Afsk, PortType.Icom];
 
     /// <summary>Whether the APRS-IS form section applies to the selected type.</summary>
     public bool IsAprsIsSectionVisible => SelectedPortSettingsType is PortType.AprsIs;
@@ -218,6 +219,9 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
 
     /// <summary>Whether the AFSK form section applies to the selected type.</summary>
     public bool IsAfskSectionVisible => SelectedPortSettingsType is PortType.Afsk;
+
+    /// <summary>Whether the Icom form section applies to the selected type.</summary>
+    public bool IsIcomSectionVisible => SelectedPortSettingsType is PortType.Icom;
 
     /// <summary>
     /// Whether the tunable HF mode is selected, which is when the tuning indicator is shown:
@@ -1047,6 +1051,13 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                     // through untouched instead of dropping an operator's opt-in on save.
                     Fx25 = _storedFx25
                 }
+            };
+        }
+        else if (SelectedPortSettingsType is PortType.Icom)
+        {
+            settings = settings with
+            {
+                TypeSettings = new IcomSettings()
             };
         }
 

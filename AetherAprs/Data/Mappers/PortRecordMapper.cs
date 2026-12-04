@@ -79,6 +79,7 @@ internal static class PortRecordMapper
                 record.AprsIs = null;
                 record.Kiss = null;
                 record.Afsk = null;
+                record.Icom = null;
                 break;
             case AprsIsSettings aprsIs:
                 record.Type = ToStorageString(aprsIs.Type);
@@ -91,11 +92,13 @@ internal static class PortRecordMapper
                 };
                 record.Kiss = null;
                 record.Afsk = null;
+                record.Icom = null;
                 break;
             case SoundcardSettings afsk:
                 record.Type = ToStorageString(afsk.Type);
                 record.AprsIs = null;
                 record.Kiss = null;
+                record.Icom = null;
                 record.Afsk = new SoundcardSettingsRecord
                 {
                     PttMode = (int)afsk.PttMode,
@@ -120,6 +123,7 @@ internal static class PortRecordMapper
                 record.Type = ToStorageString(kiss.Type);
                 record.AprsIs = null;
                 record.Afsk = null;
+                record.Icom = null;
                 record.Kiss = new KissSettingsRecord
                 {
                     Transport = kiss.Transport switch
@@ -149,6 +153,18 @@ internal static class PortRecordMapper
                             TxCharacteristicUuid = ble.TxCharacteristicUuid
                         }
                         : null
+                };
+                break;
+            case IcomSettings icom:
+                record.Type = ToStorageString(icom.Type);
+                record.AprsIs = null;
+                record.Kiss = null;
+                record.Afsk = null;
+                record.Icom = new IcomSettingsRecord
+                {
+                    // The mode is stored as its explicit numeric value (ADR-0007), the same
+                    // way a soundcard port stores it.
+                    Mode = (int)icom.Mode
                 };
                 break;
             default:
@@ -241,6 +257,21 @@ internal static class PortRecordMapper
                     Fx25 = new Fx25Settings { TransmitEnabled = record.Afsk?.Fx25TxEnabled ?? false }
                 };
 
+            case PortType.Icom:
+                int icomMode = record.Icom?.Mode ?? (int)IcomSettings.DefaultMode;
+                if (!Enum.IsDefined((ModemMode)icomMode))
+                {
+                    ReportUnusable(logger, record, $"Icom modem mode {icomMode} is not supported; the default was applied");
+                    icomMode = (int)IcomSettings.DefaultMode;
+                }
+
+                // The Icom shape is kept even when the link cannot be read, so the operator
+                // still edits an Icom port instead of an untyped one — the KISS behaviour.
+                return new IcomSettings
+                {
+                    Mode = (ModemMode)icomMode
+                };
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(record), type, "Unknown port type.");
         }
@@ -266,6 +297,9 @@ internal static class PortRecordMapper
             case "afsk":
                 type = PortType.Afsk;
                 return true;
+            case "icom":
+                type = PortType.Icom;
+                return true;
             default:
                 // An unknown stored value is expected input, not a programming
                 // error; the caller reports it and leaves the port untyped.
@@ -284,6 +318,7 @@ internal static class PortRecordMapper
         PortType.AprsIs => "aprs-is",
         PortType.Kiss => "kiss",
         PortType.Afsk => "afsk",
+        PortType.Icom => "icom",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
     };
 

@@ -23,5 +23,8 @@ public enum PortType
     Kiss = 2,
 
     /// <summary>An AFSK soundcard modem.</summary>
-    Afsk = 3
+    Afsk = 3,
+
+    /// <summary>An Icom radio reached over its own network (or, later, USB) link.</summary>
+    Icom = 4
 }

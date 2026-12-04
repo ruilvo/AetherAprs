@@ -22,6 +22,7 @@ public sealed class PortTypeMappingTests
     [InlineData(PortType.AprsIs, 1)]
     [InlineData(PortType.Kiss, 2)]
     [InlineData(PortType.Afsk, 3)]
+    [InlineData(PortType.Icom, 4)]
     public void EveryPortType_HasAnExplicitNumericValue(PortType type, int expected) =>
         Assert.Equal(expected, (int)type);
 
@@ -65,9 +66,20 @@ public sealed class PortTypeMappingTests
     }
 
     [Fact]
+    public void Icom_HasADisplayNameAndANameTemplate()
+    {
+        string name = PortTypeDisplayName.ForType(PortType.Icom);
+        string template = PortTypeDisplayName.DefaultNameTemplate(PortType.Icom);
+
+        Assert.False(string.IsNullOrWhiteSpace(name));
+        Assert.NotEqual(Strings.Get("PortTypeUnknown"), name);
+        Assert.Equal("DefaultIcomPortName", template);
+    }
+
+    [Fact]
     public void AnUnknownStoredType_IsReportedNotIgnored()
     {
-        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Future", Type = "icom" };
+        PortRecord record = new() { Id = Guid.NewGuid(), Name = "Future", Type = "future-port" };
         RecordingLogger<PortTypeMappingTests> logger = new();
 
         PortConfig loaded = PortRecordMapper.ToConfig(record, logger);
@@ -75,7 +87,7 @@ public sealed class PortTypeMappingTests
         Assert.Null(loaded.TypeSettings);
         Assert.Contains(logger.Entries, entry =>
             entry.Level == LogLevel.Warning &&
-            entry.Message.Contains("icom", StringComparison.Ordinal));
+            entry.Message.Contains("future-port", StringComparison.Ordinal));
     }
 
     private static PortConfig CreatePort(PortType type) => new()
@@ -87,6 +99,7 @@ public sealed class PortTypeMappingTests
             PortType.AprsIs => new AprsIsSettings(),
             PortType.Kiss => new KissSettings { Transport = new TcpKissTransportSettings() },
             PortType.Afsk => new SoundcardSettings(),
+            PortType.Icom => new IcomSettings(),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
         }
     };

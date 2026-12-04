@@ -33,6 +33,7 @@ public static class PortTypeDisplayName
         PortType.AprsIs => Strings.Get("PortTypeAprsIs"),
         PortType.Kiss => Strings.Get("PortTypeKiss"),
         PortType.Afsk => Strings.Get("PortTypeAfsk"),
+        PortType.Icom => Strings.Get("PortTypeIcom"),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
     };
 
@@ -63,6 +64,7 @@ public static class PortTypeDisplayName
         PortType.AprsIs => "DefaultAprsIsPortName",
         PortType.Afsk => "DefaultAfskPortName",
         PortType.Kiss => "DefaultKissPortName",
+        PortType.Icom => "DefaultIcomPortName",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown port type.")
     };
 }

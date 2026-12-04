@@ -613,4 +613,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="TuningIndicatorUnlocked" xml:space="preserve"><value>Jeszcze niezablokowane.</value></data>
   <data name="ModemMode" xml:space="preserve"><value>Tryb modemu</value></data>
   <data name="TuneOffsetHz" xml:space="preserve"><value>Przesunięcie strojenia (Hz)</value></data>
+  <data name="PortTypeIcom" xml:space="preserve"><value>Icom</value></data>
+  <data name="DefaultIcomPortName" xml:space="preserve"><value>Port Icom {0}</value></data>
+  <data name="IcomSettings" xml:space="preserve"><value>Ustawienia Icom</value></data>
 </root>

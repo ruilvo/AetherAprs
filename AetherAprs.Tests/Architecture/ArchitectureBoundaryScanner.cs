@@ -398,7 +398,7 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
 
     /// <summary>The port and transport discriminators, quoted as stored (A020).</summary>
     private static readonly string[] PortDiscriminatorLiterals =
-        ["\"aprs-is\"", "\"kiss\"", "\"afsk\"", "\"tcp\"", "\"bt-spp\"", "\"ble\""];
+        ["\"aprs-is\"", "\"kiss\"", "\"afsk\"", "\"icom\"", "\"tcp\"", "\"bt-spp\"", "\"ble\""];
 
     /// <summary>The only file allowed to contain a port or transport discriminator (A020).</summary>
     private const string PortDiscriminatorOwner = "AetherAprs/Data/Mappers/PortRecordMapper.cs";

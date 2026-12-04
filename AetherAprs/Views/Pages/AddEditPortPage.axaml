@@ -326,6 +326,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
                             IsVisible="{Binding IsHfModeSelected}" />
           </StackPanel>
         </StackPanel>
+
+        <!-- Icom Settings Section -->
+        <StackPanel Spacing="12"
+                    IsVisible="{Binding IsIcomSectionVisible}">
+          <TextBlock Classes="Subtitle2"
+                     Text="{loc:Loc IcomSettings}"
+                     Foreground="{DynamicResource MaterialPrimaryMidBrush}" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
 

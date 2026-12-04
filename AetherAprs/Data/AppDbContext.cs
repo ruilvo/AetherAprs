@@ -137,6 +137,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 afsk.Property(settings => settings.SlotTimeMs).IsRequired();
                 afsk.Property(settings => settings.Persist).IsRequired();
             });
+            entity.OwnsOne(port => port.Icom, icom =>
+            {
+                // The mode is nullable so a row written before the Icom port existed keeps
+                // loading as the default mode rather than as an error (ADR-0007).
+                icom.Property(settings => settings.Mode);
+            });
         });
 
         modelBuilder.Entity<PacketRecord>(entity =>
