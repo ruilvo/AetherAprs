@@ -15,12 +15,13 @@ namespace AetherAprs.Modems.Afsk;
 /// AFSK demodulator: converts a PCM float sample stream back into decoded AX.25
 /// frames.
 ///
-/// The front end is a band-pass pre-filter followed by a tone correlator
-/// (ADR-0003). The filter removes everything outside the two tones' pass band —
-/// adjacent stations, squelch tails, the receiver's noise floor — and the
-/// correlator turns what is left into a soft value whose sign is the current tone.
-/// Consecutive tones are NRZI-decoded (a tone change is a 0, a held tone is a 1)
-/// and fed to an <see cref="HdlcDeframer"/> that reassembles HDLC frames and
+/// The front end is a band-pass pre-filter followed by the tone detector the profile
+/// selects: a per-bit tone correlator for Bell 202 (ADR-0003) or a phase-difference
+/// frequency discriminator for HF 300 (ADR-0015). The filter removes everything outside
+/// the two tones' pass band — adjacent stations, squelch tails, the receiver's noise
+/// floor — and the detector turns what is left into a soft value whose sign is the
+/// current tone. Consecutive tones are NRZI-decoded (a tone change is a 0, a held tone
+/// is a 1) and fed to an <see cref="HdlcDeframer"/> that reassembles HDLC frames and
 /// verifies their CRC-16/X.25 FCS.
 /// </summary>
 /// <remarks>
@@ -29,11 +30,11 @@ namespace AetherAprs.Modems.Afsk;
 /// drifts against the capture clock is followed across the frame (ADR-0002). The
 /// loop reports a bit boundary; the samples around it are scored as one bit.
 ///
-/// The front end delays the signal it describes: the correlator reports the window
+/// The front end delays the signal it describes: the detector reports the window
 /// ending now, which is centred half a window ago, and the pre-filter adds its own
-/// group delay on top. A bit boundary is therefore held for that delay plus half a
-/// symbol before its bit is read, so the decision is taken where the eye is widest
-/// rather than at the transition.
+/// group delay on top. A bit boundary is therefore held for that delay plus the
+/// detector's eye-centre offset before its bit is read, so the decision is taken
+/// where the eye is widest rather than at the transition.
 ///
 /// The NRZI reference tone before the first bit is mark, matching the
 /// modulator's initial state, so the leading flag bit decodes correctly.
@@ -41,7 +42,7 @@ namespace AetherAprs.Modems.Afsk;
 public sealed class AfskDemodulator
 {
     private readonly BandPassFilter _filter;
-    private readonly ToneCorrelator _correlator;
+    private readonly IToneDetector _detector;
     private readonly CarrierOffsetEstimator _offset;
     private readonly SymbolTimingLoop _timing;
     private readonly bool[] _boundaryHistory;
@@ -105,23 +106,42 @@ public sealed class AfskDemodulator
         ArgumentNullException.ThrowIfNull(profile);
 
         _filter = new BandPassFilter(profile, sampleRate);
-        _correlator = new ToneCorrelator(profile, sampleRate);
+        _detector = SelectDetector(profile, sampleRate);
         _offset = new CarrierOffsetEstimator(profile, sampleRate);
 
         double samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
         _timing = new SymbolTimingLoop(
             samplesPerBit,
-            _filter.GroupDelaySamples + _correlator.GroupDelaySamples);
+            _filter.GroupDelaySamples + _detector.GroupDelaySamples);
 
-        // The correlator value that belongs to a symbol's eye centre arrives half a
-        // symbol after that symbol's boundary, plus however long the pre-filter held
-        // the signal. Boundary events are delayed by exactly that much.
+        // The detector value that belongs to a symbol's eye centre arrives after that
+        // symbol's boundary by the detector's own eye-centre offset, plus however long the
+        // pre-filter held the signal. Boundary events are delayed by exactly that much.
         _decisionOffsetSamples = Math.Max(
             0,
-            (int)Math.Round((0.5 * samplesPerBit) + _filter.GroupDelaySamples - 0.5));
+            (int)Math.Round(_detector.EyeCentreSamples + _filter.GroupDelaySamples - 0.5));
 
         _boundaryHistory = new bool[_decisionOffsetSamples + 1];
     }
+
+    /// <summary>
+    /// Builds the detector the profile names. The choice is a closed set, so a new
+    /// <see cref="DetectorKind"/> fails here rather than being silently routed to a
+    /// detector nobody chose.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The profile names a detector this demodulator does not implement.
+    /// </exception>
+    private static IToneDetector SelectDetector(ModemProfile profile, SampleRate sampleRate) =>
+        profile.Detector switch
+        {
+            DetectorKind.Correlator => new ToneCorrelator(profile, sampleRate),
+            DetectorKind.Discriminator => new DiscriminatorDetector(profile, sampleRate),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(profile),
+                profile.Detector,
+                "No tone detector is implemented for this detector kind."),
+        };
 
     /// <summary>Whether the symbol timing loop has locked onto the incoming signal.</summary>
     public bool Locked => _timing.Locked;
@@ -227,7 +247,7 @@ public sealed class AfskDemodulator
     public void Reset()
     {
         _filter.Reset();
-        _correlator.Reset();
+        _detector.Reset();
         _offset.Reset();
         _timing.Reset();
         _deframer.Reset();
@@ -244,7 +264,7 @@ public sealed class AfskDemodulator
     {
         _sampleIndex++;
 
-        (float softValue, float confidence) = _correlator.Correlate(_filter.Process(sample));
+        (float softValue, float confidence) = _detector.Detect(_filter.Process(sample));
         _softValue = softValue;
         Confidence = confidence;
 
@@ -332,8 +352,8 @@ public sealed class AfskDemodulator
             && Math.Abs(_timing.TimingError) <= OffsetTimingTolerance;
 
         _offset.Observe(
-            _correlator.MarkPhase,
-            _correlator.SpacePhase,
+            _detector.MarkPhase,
+            _detector.SpacePhase,
             toneIsMark,
             _sampleIndex,
             _appliedOffset,
@@ -342,14 +362,8 @@ public sealed class AfskDemodulator
         FrequencyOffset estimate = _offset.Estimate;
         if (Math.Abs(estimate.Value - _appliedOffset.Value) >= ShiftThresholdHertz)
         {
-            _correlator.ShiftBy(estimate);
+            _detector.ShiftBy(estimate);
             _appliedOffset = estimate;
         }
     }
 }
-
-
-
-
-
-

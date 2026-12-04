@@ -25,7 +25,7 @@ namespace AetherAprs.Modems.Afsk;
 /// and the neighbouring band leaks in less. That costs about a bit of latency, which the
 /// demodulator pays by delaying its bit boundaries instead of reading the eye early.
 /// </summary>
-public sealed class ToneCorrelator
+public sealed class ToneCorrelator : IToneDetector
 {
     /// <summary>How many symbol periods the integration window spans (ADR-0003).</summary>
     private const int CorrelationBits = 2;
@@ -99,6 +99,10 @@ public sealed class ToneCorrelator
 
         WindowSamples = window;
         GroupDelaySamples = (window - 1) / 2.0;
+
+        // The window spans two symbols and reads half a symbol late, which the demodulator
+        // already compensated for; the eye centre it names is that same half symbol.
+        EyeCentreSamples = 0.5 * samplesPerBit;
     }
 
     /// <summary>The integration window, in samples.</summary>
@@ -110,6 +114,9 @@ public sealed class ToneCorrelator
     /// a timing error.
     /// </summary>
     public double GroupDelaySamples { get; }
+
+    /// <inheritdoc />
+    public double EyeCentreSamples { get; }
 
     /// <summary>
     /// The phase of the mark arm's last correlation, in radians. Its advance from one
@@ -190,6 +197,9 @@ public sealed class ToneCorrelator
 
         return (softValue, (float)Math.Clamp(coherence, 0.0, 1.0));
     }
+
+    /// <inheritdoc />
+    (float SoftValue, float Confidence) IToneDetector.Detect(float sample) => Correlate(sample);
 
     /// <summary>
     /// Clears the delay state of every kernel and returns the references to the profile's
