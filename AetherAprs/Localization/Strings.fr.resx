@@ -520,6 +520,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="FailureUnavailable" xml:space="preserve"><value>Cette action n'est pas disponible pour le moment. Vérifiez la configuration du port et réessayez.</value></data>
   <data name="FailureCancelled" xml:space="preserve"><value>L'opération a été annulée.</value></data>
   <data name="FailureUnexpected" xml:space="preserve"><value>Une erreur est survenue. Les détails ont été écrits dans le rapport de diagnostic.</value></data>
+  <data name="DeviceInUseByPort" xml:space="preserve"><value>Cet appareil audio est utilisé par {0}.</value></data>
   <data name="PacketDetailDirection" xml:space="preserve"><value>Sens</value></data>
   <data name="PacketDetailSent" xml:space="preserve"><value>Envoyé</value></data>
   <data name="PacketDetailReceived" xml:space="preserve"><value>Reçu</value></data>

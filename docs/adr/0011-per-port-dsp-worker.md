@@ -103,6 +103,13 @@ Rules:
 - Neutral: `A007` compliance is a design input here, not an afterthought — the ring and its drop policy
   live in the same file so the architecture test's intent is satisfied, not merely its pattern.
 
+Implementation note (T-037, 2026-12-04): `SampleRing` owns the `Channel.CreateBounded` instance and
+counts `DroppedBlocks`; `ModemDspWorker` runs the decode loop on one `Task` and `StopAsync` closes
+the ring, drains the queued blocks and awaits the loop. `AfskModem.CaptureLoopAsync` only reads the
+device and calls `SampleRing.TryWrite`; `ProcessBlock` (demodulate → parse → `PacketReceived`) runs on
+the worker. `DspWorkerSeamTests` asserts every queued block is processed on stop and that a write after
+stop is counted as a drop.
+
 ## Revisit if
 
 Measurements show the ring depth is wrong for real traffic (too deep: tuning UI lags annoyingly; too

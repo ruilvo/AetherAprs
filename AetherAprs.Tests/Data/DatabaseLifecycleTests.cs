@@ -6,12 +6,20 @@ using System;
 using System.IO;
 using System.Linq;
 
+using AetherAprs.Configuration;
 using AetherAprs.Data;
 using AetherAprs.Data.Entities;
+using AetherAprs.Data.Mappers;
 using AetherAprs.Models;
+using AetherAprs.Modems;
+using AetherAprs.Models.Quantities;
+using AetherAprs.Services.Audio;
 using AetherAprs.Tests.Helpers;
 
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Xunit;
@@ -124,6 +132,90 @@ public sealed class DatabaseLifecycleTests
         Assert.NotNull(second.BackupPath);
         string[] backups = Directory.GetFiles(db.Directory, "*.pre-migration.bak");
         Assert.Single(backups);
+    }
+
+    [Fact]
+    public void UpgradingFromThePreviousMigration_KeepsSoundcardPortsAndAppliesTheModeDefaults()
+    {
+        // An existing soundcard row predates Mode/TuneOffsetHz/DeviceId. The upgrade
+        // adds three nullable columns, so the row must survive and every new value must
+        // fall back to the domain defaults rather than to a zeroed slot (T-035).
+        const string previousMigration = "20261130152707_AddOutboxRoutePortIds";
+
+        using TempAppDatabase db = TempAppDatabase.CreateEmpty();
+
+        Guid portId = Guid.NewGuid();
+        PortConfig original = new()
+        {
+            Id = portId,
+            Name = "Legacy Radio",
+            IsRx = true,
+            IsTx = true,
+            TypeSettings = new SoundcardSettings
+            {
+                PttMode = PttMode.SpeakerMic,
+                TxDelayMs = 250,
+                TxTailMs = 40,
+                SlotTimeMs = 120,
+                Persist = 200
+            }
+        };
+
+        using (AppDbContext context = db.CreateContext())
+        {
+            // Move the file back to the schema that shipped before this migration, then
+            // write the row through raw SQL: the current model already knows the new
+            // columns, so only the old schema can prove the upgrade path.
+            context.GetService<IMigrator>().Migrate(previousMigration);
+
+            context.Database.ExecuteSql($"""
+                INSERT INTO "Ports"
+                    ("Id", "Name", "IsEnabled", "IsRx", "IsTx", "ShowOnMap", "AllowDigipeat", "Type",
+                     "Afsk_PttMode", "Afsk_TxDelayMs", "Afsk_TxTailMs", "Afsk_SlotTimeMs", "Afsk_Persist")
+                VALUES
+                    ({portId}, {"Legacy Radio"}, {false}, {true}, {true}, {true}, {true}, {"afsk"},
+                     {(int)PttMode.SpeakerMic}, {250}, {40}, {120}, {200});
+                """);
+        }
+
+        // Release every pooled handle so the upgrade runs against the file, not a cache.
+        SqliteConnection.ClearAllPools();
+
+        using (AppDbContext upgrade = db.CreateContext())
+        {
+            upgrade.Database.Migrate();
+        }
+
+        SqliteConnection.ClearAllPools();
+
+        using AppDbContext reopened = db.CreateContext();
+        PortRecord stored = Assert.Single(reopened.Ports.AsNoTracking());
+
+        // The row kept its identity and timings, and the three new columns are null:
+        // the migration added no non-nullable column with a fabricated value.
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Equal(original.Name, stored.Name);
+        Assert.NotNull(stored.Afsk);
+        Assert.Equal((int)PttMode.SpeakerMic, stored.Afsk!.PttMode);
+        Assert.Equal(250, stored.Afsk.TxDelayMs);
+        Assert.Equal(40, stored.Afsk.TxTailMs);
+        Assert.Equal(120, stored.Afsk.SlotTimeMs);
+        Assert.Equal(200, stored.Afsk.Persist);
+        Assert.Null(stored.Afsk.Mode);
+        Assert.Null(stored.Afsk.TuneOffsetHz);
+        Assert.Null(stored.Afsk.DeviceId);
+
+        // The mapper supplies the defaults the operator sees: Bell 202 1200 baud, no
+        // tuning offset, and the platform's default device.
+        PortConfig loaded = PortRecordMapper.ToConfig(stored);
+        SoundcardSettings afsk = Assert.IsType<SoundcardSettings>(loaded.TypeSettings);
+        Assert.Equal(ModemMode.Bell202_1200, afsk.Mode);
+        Assert.Equal(SoundcardSettings.DefaultMode, afsk.Mode);
+        Assert.Equal(Hertz.Zero, afsk.TuneOffset);
+        Assert.Equal(SoundcardSettings.DefaultTuneOffset, afsk.TuneOffset);
+        Assert.Equal(AudioDeviceId.PlatformDefault, afsk.DeviceId);
+        Assert.Equal(PttMode.SpeakerMic, afsk.PttMode);
+        Assert.Equal(250, afsk.TxDelayMs);
     }
 
     private static AppSavedDataInitializer CreateInitializer(TempAppDatabase db) =>

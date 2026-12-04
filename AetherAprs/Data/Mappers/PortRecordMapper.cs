@@ -6,6 +6,7 @@ using System;
 
 using AetherAprs.Configuration;
 using AetherAprs.Data.Entities;
+using AetherAprs.Services.Audio;
 
 using Microsoft.Extensions.Logging;
 
@@ -99,7 +100,8 @@ internal static class PortRecordMapper
                     TxDelayMs = afsk.TxDelayMs,
                     TxTailMs = afsk.TxTailMs,
                     SlotTimeMs = afsk.SlotTimeMs,
-                    Persist = afsk.Persist
+                    Persist = afsk.Persist,
+                    DeviceId = afsk.DeviceId.Value != AudioDeviceId.PlatformDefault.Value ? afsk.DeviceId.Value : null
                 };
                 break;
             case KissSettings kiss:
@@ -193,13 +195,18 @@ internal static class PortRecordMapper
                     pttMode = (int)SoundcardSettings.DefaultPttMode;
                 }
 
+                AudioDeviceId deviceId = AudioDeviceId.TryCreate(record.Afsk?.DeviceId, out AudioDeviceId id)
+                    ? id
+                    : AudioDeviceId.PlatformDefault;
+
                 return new SoundcardSettings
                 {
                     PttMode = (PttMode)pttMode,
                     TxDelayMs = ClampNonNegative(record.Afsk?.TxDelayMs, SoundcardSettings.DefaultTxDelayMs, logger, record, "TX delay"),
                     TxTailMs = ClampNonNegative(record.Afsk?.TxTailMs, SoundcardSettings.DefaultTxTailMs, logger, record, "TX tail"),
                     SlotTimeMs = ClampNonNegative(record.Afsk?.SlotTimeMs, SoundcardSettings.DefaultSlotTimeMs, logger, record, "slottime"),
-                    Persist = ClampPersist(record.Afsk?.Persist, logger, record)
+                    Persist = ClampPersist(record.Afsk?.Persist, logger, record),
+                    DeviceId = deviceId
                 };
 
             default:

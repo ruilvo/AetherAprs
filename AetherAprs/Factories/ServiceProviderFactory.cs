@@ -100,6 +100,8 @@ public static class ServiceProviderFactory
         // still resolves both, and the factory refuses a device it cannot bind.
         services.AddSingleton<IAudioDeviceCatalog, NoOpAudioDeviceCatalog>();
         services.AddSingleton<IAudioSessionFactory, NoOpAudioSessionFactory>();
+        // Audio device leases prevent two ports from using the same device concurrently (ADR-0009).
+        services.AddSingleton<IAudioDeviceLeaseRegistry, AudioDeviceLeaseRegistry>();
         // One route monitor and one transmit gate per process: the platform
         // observation feeds the monitor and every transmit path authorizes the same
         // generation, so a route change is seen by the keying and playback paths alike.

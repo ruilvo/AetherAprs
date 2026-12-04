@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Ports;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,5 +16,5 @@ namespace AetherAprs.Tests.Helpers;
 internal static class TestSessionManager
 {
     public static PortSessionManager Create(IModemFactory modemFactory) =>
-        new(modemFactory, NullLogger<PortSessionManager>.Instance);
+        new(modemFactory, new AudioDeviceLeaseRegistry(), NullLogger<PortSessionManager>.Instance);
 }

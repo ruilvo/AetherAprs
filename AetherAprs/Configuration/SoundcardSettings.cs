@@ -6,6 +6,7 @@ using System;
 
 using AetherAprs.Modems;
 using AetherAprs.Models.Quantities;
+using AetherAprs.Services.Audio;
 
 namespace AetherAprs.Configuration;
 
@@ -137,6 +138,12 @@ public sealed class SoundcardSettings : IPortTypeSettings
     /// </summary>
     public Hertz TuneOffset { get; set; } = Hertz.Zero;
 
+    /// <summary>
+    /// Gets the audio device this port uses. When not explicitly set, the port uses
+    /// the platform's default audio device.
+    /// </summary>
+    public AudioDeviceId DeviceId { get; set; } = AudioDeviceId.PlatformDefault;
+
     /// <inheritdoc />
     public PortType Type => PortType.Afsk;
 
@@ -149,6 +156,7 @@ public sealed class SoundcardSettings : IPortTypeSettings
         SlotTimeMs = SlotTimeMs,
         Persist = Persist,
         Mode = Mode,
-        TuneOffset = TuneOffset
+        TuneOffset = TuneOffset,
+        DeviceId = DeviceId
     };
 }

@@ -520,6 +520,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="FailureUnavailable" xml:space="preserve"><value>Ta czynność jest teraz niedostępna. Sprawdź konfigurację portu i spróbuj ponownie.</value></data>
   <data name="FailureCancelled" xml:space="preserve"><value>Operacja została anulowana.</value></data>
   <data name="FailureUnexpected" xml:space="preserve"><value>Coś poszło nie tak. Szczegóły zapisano w raporcie diagnostycznym.</value></data>
+  <data name="DeviceInUseByPort" xml:space="preserve"><value>To urządzenie audio jest używane przez {0}.</value></data>
   <data name="PacketDetailDirection" xml:space="preserve"><value>Kierunek</value></data>
   <data name="PacketDetailSent" xml:space="preserve"><value>Wysłano</value></data>
   <data name="PacketDetailReceived" xml:space="preserve"><value>Odebrano</value></data>

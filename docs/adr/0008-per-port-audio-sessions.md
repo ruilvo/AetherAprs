@@ -161,6 +161,14 @@ the intended safety net.
   `SamplesAvailable` returns, and the DSP worker copies into its ring before returning (ADR-0011).
 - Neutral: no persisted change.
 
+Implementation note (T-037, 2026-12-04): `AndroidAudioSessionFactory` opens one
+`AndroidAudioCaptureSession`/`AndroidAudioPlaybackSession` pair per port and `AfskModem` owns and
+disposes both; the composition root registers `IAudioSessionFactory` instead of the three process
+singletons, and `SoundcardSettings.DeviceId` is persisted and passed to the factory by `ModemFactory`.
+`IAudioCaptureSession.BoundDevice` reports the `AudioRecord.RoutedDevice` the platform actually
+routed to, and the acceptance test in `PortAudioSeamTests` asserts the session reports the requested
+device. The Android catalog enumerates through `AudioManager.GetDevices`/`AudioDeviceInfo`.
+
 ## Revisit if
 
 Android's `AudioDeviceInfo` proves unable to express a device that the operator actually needs — for

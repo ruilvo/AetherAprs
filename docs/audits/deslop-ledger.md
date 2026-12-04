@@ -427,3 +427,22 @@ One row per finding closed by a Phase 0 task, with the commit that closed it.
 | T3-001 (remainder) | `75058b3` | `ModemMode` and `DetectorKind` are explicit-valued enums, and `ModemProfile` carries `BaudRate`, `Hertz` and `DetectorKind` instead of primitives; `ModemProfiles.For` is the only place the mode numbers live and throws for an unknown mode. Latitude, longitude, speed, course and port id stay deferred to their own task and ADR (ADR-0034). |
 | M1-001 | `ece3e4d` | Closed. Measured 113 of 200 frames (56.5%) decoded at 6 dB SNR (baseline 38%, target 45–47%, ideal 51%, bound 62%). Result achieved with BandPassFilter.GuardFraction 0.3→0.17 change, landing within 0.5 dB of noncoherent bound. The earlier measurement identified two bottlenecks: the band-pass filter's equivalent noise bandwidth of 1906 Hz against a 1600 Hz pass band (~0.8 dB loss), and the two-bit correlator window costing ~1.3 dB versus a single-bit matched filter. The GuardFraction reduction addressed the first; the second remains a candidate for future work. Trigger complete: M2's per-port audio work may now proceed. |
 | T-027 | `b4d9d5d` | M1 closed. The suite is 3606 green with 0 warnings, and the four T-023 criteria are measured: 99 % of frames at 10 dB SNR, 89 % at 8 dB, zero frames with a valid FCS from 10 000 noise bursts, and the carrier offset within 5.05 Hz RMS at 20 dB. The numbers are recorded in ADR-0002, ADR-0003, ADR-0004 and ADR-0005. No Phase 0 finding named M1 as a dependency, so no status changed; the seam tests those tasks installed (`PortSessionSeamTests`, `PermissionSeamTests`, `ModemStatisticsSeamTests`) stayed green through the milestone. `M1-001` stays open and its trigger has now been reached: it is the gate before M2's per-port audio work. |
+
+### Phase 2 (M2) — audio, device and modem findings
+
+Phase 2 renamed the AFSK settings type and added the per-port audio graph, so the ledger rows below are
+the ones that name audio, an audio device or a modem. Rows are marked `Closed` with the commit that
+landed the change, or `Deferred` with the reason it is still open.
+
+| ID | Status | Commit | Note |
+|---|---|---|---|
+| S8-007 | Closed | `fd42195` | The four audio services already read `SampleRate.CdAudio`; `AndroidAudioCaptureSession`/`AndroidAudioPlaybackSession` now report the negotiated rate and `44100` still has one home in `Models/Quantities/SampleRate.cs`. |
+| S10-004 | Closed | `046d70e` | `AudioStreamService` (whose stop path was `Task.Run` + `GetAwaiter().GetResult()`) is deleted. `AndroidAudioCaptureSession.ReadAsync` awaits the blocking read and `DisposeAsync` calls `AudioRecord.Stop()` synchronously; the capture loop is a task `AfskModem.StopAsync` awaits, so no caller blocks the thread pool. |
+| C2-019 | Closed | `cba1bce` | Remainder closed before Phase 2; recorded here because the soundcard rename (T-034) is the last reader of the `"afsk"` discriminator and the mapper's exhaustive `PortType` switch. |
+| T2-007 | Partial | `166a13c` | `ModemMode` (T-034/T-035), `PttMethod` and `AudioDeviceDirection` now declare explicit numeric values. `AudioRouteKind`, `AudioTransmitBlockReason` and `AudioTransmitState` still rely on declaration order; the cross-cutting enum audit remains deferred to Phase 8's typing slice (T-121). |
+| S2-006 | Deferred | — | `PortSessionManager` grew with the device-lease acquisition, release and error paths, so it is further from the line budget, not closer. Its only scheduled shrink is T-102's lifecycle split; splitting it inside M2 would scatter the lease logic that the acceptance test just pinned. |
+| S8-005 | Deferred | — | Still open. Phase 2 did not move `BluetoothDeviceAddress` into core or replace the raw `DeviceAddress` strings; that remains a separate validation change (unchanged from the T-009 note above). |
+
+No `C2` finding names the per-port audio sessions, the lease registry, the DSP worker or the PTT keyer,
+because those were written after the Phase A audit; their invariants are held by `PortAudioSeamTests`,
+`AudioDeviceLeaseRegistryTests` and `DspWorkerSeamTests` rather than by a ledger row.

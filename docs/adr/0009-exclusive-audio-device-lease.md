@@ -100,6 +100,16 @@ Rules:
   object; the registry is therefore a separate injected collaborator, not a dictionary inside it.
 - Neutral: no persisted change. Leases are runtime state.
 
+Implementation note (T-037, 2026-12-04): `AudioDeviceLeaseRegistry` is a singleton in the composition
+root and `PortSessionManager` takes a lease per AFSK port before it builds the modem, keyed by the
+port's `SoundcardSettings.DeviceId`. A refused acquisition returns `PortSessionStartResult.Failed`
+with an `AudioDeviceUnavailableException` whose message is `Strings.Format("DeviceInUseByPort", …)`,
+naming the holding port and the device; the lease is released on stop, on a failed start (including a
+cancelled connect) and on manager disposal, and `AudioDeviceLease.Dispose` is idempotent so a late
+dispose cannot free another port's claim. `TestSessionManager` wires the real registry into the test
+manager, and `PortAudioSeamTests` and `AudioDeviceLeaseRegistryTests` cover the refusal, release and
+double-dispose paths.
+
 ## Revisit if
 
 Operators ask for two modes on one receiver often enough that a shared-session owner is worth building.

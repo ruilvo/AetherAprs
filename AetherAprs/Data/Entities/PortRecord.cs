@@ -98,6 +98,12 @@ public sealed class SoundcardSettingsRecord
     /// Nullable: existing rows have no value and default to zero.
     /// </summary>
     public int? TuneOffsetHz { get; set; }
+
+    /// <summary>
+    /// Audio device identity: the platform's invariant form of the device this port uses.
+    /// Nullable: existing rows have no value and default to the platform default.
+    /// </summary>
+    public string? DeviceId { get; set; }
 }
 
 public sealed class TcpKissTransportRecord

@@ -13,6 +13,7 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Models;
 using AetherAprs.Models.Aprs;
 using AetherAprs.Models.Aprs.Packets;
+using AetherAprs.Models.Quantities;
 using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
@@ -142,10 +143,11 @@ public sealed class ModemFactory(
         SoundcardSettings settings,
         CancellationToken cancellationToken)
     {
-        // The port runs on the platform's default audio device at the CD rate until the
-        // operator-chosen device is persisted with the soundcard settings. Both sessions
-        // belong to this modem alone, so two AFSK ports never share one device.
-        AudioDeviceSelection selection = AudioDeviceSelection.Default;
+        // Use the port's configured device instead of always using the platform default.
+        // The lease acquired by PortSessionManager ensures exclusive access.
+        AudioDeviceSelection selection = settings.DeviceId.Value == AudioDeviceId.PlatformDefault.Value
+            ? AudioDeviceSelection.Default
+            : new AudioDeviceSelection(settings.DeviceId, SampleRate.CdAudio);
 
         IAudioCaptureSession capture = await audioSessionFactory
             .OpenCaptureAsync(selection, cancellationToken)

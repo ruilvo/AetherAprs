@@ -4,13 +4,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
+using AetherAprs.Localization;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Modems;
+using AetherAprs.Services.Audio;
 using AetherAprs.Services.Contracts;
 using AetherAprs.Transports.Kiss;
 
@@ -30,11 +33,13 @@ internal sealed class PortSessionManager : IPortSessionManager
     private static readonly TimeSpan DefaultSendDrainTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IModemFactory _modemFactory;
+    private readonly IAudioDeviceLeaseRegistry _leaseRegistry;
     private readonly ILogger<PortSessionManager> _logger;
 
     // Guards every slot field below and the slot dictionary itself.
     private readonly Lock _stateLock = new();
     private readonly Dictionary<Guid, SessionSlot> _slots = [];
+    private readonly Dictionary<Guid, IAudioDeviceLease> _deviceLeases = [];
 
     // Aborts transports that are still opening when the application shuts down.
     // It is deliberately not linked into stops: teardown must always run.
@@ -45,12 +50,17 @@ internal sealed class PortSessionManager : IPortSessionManager
     private int _disposeState;
     private bool _disposed;
 
-    public PortSessionManager(IModemFactory modemFactory, ILogger<PortSessionManager> logger)
+    public PortSessionManager(
+        IModemFactory modemFactory,
+        IAudioDeviceLeaseRegistry leaseRegistry,
+        ILogger<PortSessionManager> logger)
     {
         ArgumentNullException.ThrowIfNull(modemFactory);
+        ArgumentNullException.ThrowIfNull(leaseRegistry);
         ArgumentNullException.ThrowIfNull(logger);
 
         _modemFactory = modemFactory;
+        _leaseRegistry = leaseRegistry;
         _logger = logger;
     }
 
@@ -267,15 +277,56 @@ internal sealed class PortSessionManager : IPortSessionManager
         _logger.LogInformation("Disposed port session manager.");
     }
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The lease is transferred to _deviceLeases for lifecycle management, or disposed in exception handlers and the finally block.")]
     private async Task<PortSessionStartResult> StartCoreAsync(
         SessionSlot slot,
         PortConfig port,
         int attempt,
         CancellationToken cancellationToken)
     {
+#pragma warning disable CA2000
+        IAudioDeviceLease? deviceLease = null;
+#pragma warning restore CA2000
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // For AFSK ports, acquire an exclusive device lease before building the modem.
+            // If the device is in use by another port, the lease is rejected and we report why.
+            if (port.TypeSettings is SoundcardSettings afsk)
+            {
+                if (!_leaseRegistry.TryAcquire(afsk.DeviceId, port.Id, out deviceLease))
+                {
+                    // The device is held by another port. Name both the holder and the
+                    // device in the localized sentence, so the operator learns which port
+                    // is using the device instead of "audio failed" (ADR-0009).
+                    IAudioDeviceLease? holder = _leaseRegistry.FindHolder(afsk.DeviceId);
+                    string holderName = holder?.PortId.ToString() ?? "unknown";
+                    string message = Strings.Format(
+                        "DeviceInUseByPort",
+                        $"{holderName} on {afsk.DeviceId.Value}");
+                    var ex = new AudioDeviceUnavailableException(message, afsk.DeviceId);
+                    _logger.LogWarning(
+                        ex,
+                        "Port {PortName} ({PortId}) cannot start: device {DeviceId} is held by another port.",
+                        port.Name,
+                        port.Id,
+                        afsk.DeviceId);
+                    return PortSessionStartResult.Failed(port.Id, ex);
+                }
+
+                lock (_stateLock)
+                {
+                    if (deviceLease is not null)
+                    {
+                        _deviceLeases[port.Id] = deviceLease;
+                        deviceLease = null;  // Transfer ownership to the manager
+                    }
+                }
+            }
 
             IPortModem modem = await CreateModemAsync(port, attempt, cancellationToken).ConfigureAwait(false);
 
@@ -296,6 +347,20 @@ internal sealed class PortSessionManager : IPortSessionManager
                 modem.PacketReceived -= packetHandler;
                 modem.ReceiveError -= errorHandler;
                 await modem.DisposeAsync().ConfigureAwait(false);
+
+                // Release the device lease if it was acquired.
+                if (deviceLease is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_deviceLeases.Remove(port.Id))
+                        {
+                            deviceLease.Dispose();
+                            deviceLease = null;
+                        }
+                    }
+                }
+
                 throw;
             }
 
@@ -339,6 +404,19 @@ internal sealed class PortSessionManager : IPortSessionManager
                     ReceiveErrorHandler = errorHandler
                 }, CancellationToken.None).ConfigureAwait(false);
 
+                // Release the device lease if it was acquired.
+                if (deviceLease is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_deviceLeases.Remove(port.Id))
+                        {
+                            deviceLease.Dispose();
+                            deviceLease = null;
+                        }
+                    }
+                }
+
                 return PortSessionStartResult.Cancelled(
                     port.Id,
                     new OperationCanceledException("The session manager is disposing."));
@@ -354,6 +432,18 @@ internal sealed class PortSessionManager : IPortSessionManager
         }
         catch (OperationCanceledException ex) when (_disposalCts.IsCancellationRequested)
         {
+            // Release the device lease if cancellation happened during disposal.
+            if (deviceLease is not null)
+            {
+                lock (_stateLock)
+                {
+                    if (_deviceLeases.Remove(port.Id))
+                    {
+                        deviceLease.Dispose();
+                    }
+                }
+            }
+
             _logger.LogDebug(
                 "Start cancelled while the session manager is disposing for port {PortName} ({PortId}).",
                 port.Name,
@@ -362,6 +452,18 @@ internal sealed class PortSessionManager : IPortSessionManager
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
+            // Release the device lease if cancellation happened.
+            if (deviceLease is not null)
+            {
+                lock (_stateLock)
+                {
+                    if (_deviceLeases.Remove(port.Id))
+                    {
+                        deviceLease.Dispose();
+                    }
+                }
+            }
+
             // Supervision cancelled the connect (for example while stopping the
             // session); report cancellation with the token that caused it.
             _logger.LogDebug("Start cancelled for port {PortName} ({PortId}).", port.Name, port.Id);
@@ -369,8 +471,26 @@ internal sealed class PortSessionManager : IPortSessionManager
         }
         catch (Exception ex)
         {
+            // Release the device lease if an unexpected error occurred.
+            if (deviceLease is not null)
+            {
+                lock (_stateLock)
+                {
+                    if (_deviceLeases.Remove(port.Id))
+                    {
+                        deviceLease.Dispose();
+                    }
+                }
+            }
+
             _logger.LogError(ex, "Failed to start modem for port {PortName} ({PortId}).", port.Name, port.Id);
             return PortSessionStartResult.Failed(port.Id, ex);
+        }
+        finally
+        {
+            // If the lease was not transferred to the manager's lease storage, dispose it here.
+            // This handles paths where acquisition failed or other early returns happened.
+            deviceLease?.Dispose();
         }
     }
 
@@ -495,6 +615,12 @@ internal sealed class PortSessionManager : IPortSessionManager
 
                     slot.Closing = false;
                     slot.Drained = null;
+
+                    // Release the device lease for this port if one is held.
+                    if (_deviceLeases.Remove(portId, out IAudioDeviceLease? lease))
+                    {
+                        lease.Dispose();
+                    }
                 }
             }
 

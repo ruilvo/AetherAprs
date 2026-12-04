@@ -118,6 +118,13 @@ Design rules:
 - Neutral: `AudioTransmitBlockReason` and `AudioRouteBlockedException` survive unchanged; they are still
   the vocabulary of "why keying was refused".
 
+Implementation note (T-037, 2026-12-04): `IPttKeyerFactory`/`IPttKeyer` replace `IPttService`.
+`NoOpPttKeyer` is the `Vox` keyer (`CanKey` false), `AndroidPttKeyer` wraps the speaker-routing and
+audio-focus logic and holds its own keyed/focus state and route gate, and `AfskModem` keeps the
+`TxDelayMs`/`TxTailMs` contract and unkeys in a `finally`. Disposal unkeys a still-keyed transmitter,
+and `PttCapabilities` is what the modem reports as `CanKeyTransmitter`. `PttMethod` and
+`AudioDeviceDirection` carry explicit numeric values.
+
 ## Revisit if
 
 A future head (desktop, or a second Android head) needs keying mechanisms this shape cannot express —
