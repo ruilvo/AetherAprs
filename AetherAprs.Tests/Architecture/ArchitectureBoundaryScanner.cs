@@ -822,7 +822,7 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
     /// Removes comments but keeps string literal contents, so a rule about a stored
     /// discriminator can see the literal while prose that mentions it is ignored.
     /// </summary>
-    private static string StripComments(string source)
+    internal static string StripComments(string source)
     {
         StringBuilder result = new(source.Length);
         int index = 0;
