@@ -30,7 +30,8 @@ public sealed record ModemStatistics
         SampleRate negotiatedSampleRate,
         int channelCount,
         long fx25CorrectedBytes,
-        bool tuningLocked)
+        bool tuningLocked,
+        double symbolConfidence = 0.0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(framesDecoded);
         ArgumentOutOfRangeException.ThrowIfNegative(framesRejectedByFcs);
@@ -46,6 +47,14 @@ public sealed record ModemStatistics
                 "The symbol timing error must be a finite number of bit periods.");
         }
 
+        if (!double.IsFinite(symbolConfidence) || symbolConfidence is < 0.0 or > 1.0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(symbolConfidence),
+                symbolConfidence,
+                "The symbol confidence is a normalised value in [0, 1].");
+        }
+
         FramesDecoded = framesDecoded;
         FramesRejectedByFcs = framesRejectedByFcs;
         EstimatedCarrierOffset = estimatedCarrierOffset;
@@ -55,6 +64,7 @@ public sealed record ModemStatistics
         ChannelCount = channelCount;
         Fx25CorrectedBytes = fx25CorrectedBytes;
         TuningLocked = tuningLocked;
+        SymbolConfidence = symbolConfidence;
     }
 
     /// <summary>Frames whose FCS verified and which were handed to the packet parser.</summary>
@@ -101,4 +111,12 @@ public sealed record ModemStatistics
     /// which is what the tuning indicator renders (ADR-0016).
     /// </summary>
     public bool TuningLocked { get; }
+
+    /// <summary>
+    /// The mean of the slicer's confidence over the recent symbols, in [0, 1]: near one for a
+    /// clean signal, near zero for noise or an audio path too narrow to carry the mode. It is
+    /// the number that tells an operator "the path is not wide enough" rather than leaving a
+    /// failed attempt indistinguishable from silence (ADR-0019).
+    /// </summary>
+    public double SymbolConfidence { get; }
 }

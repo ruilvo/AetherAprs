@@ -14,6 +14,7 @@ using AetherAprs.Models.Quantities;
 using AetherAprs.Modems;
 using AetherAprs.Modems.Afsk;
 using AetherAprs.Modems.Aprs;
+using AetherAprs.Modems.G3ruh;
 using AetherAprs.Services.Audio;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
@@ -101,6 +102,45 @@ public sealed class ModemStatisticsSeamTests
     }
 
     /// <summary>
+    /// A receiver that hears noise publishes a low symbol confidence, not a silence: the
+    /// statistics exist and say the signal is poor, which is the number that tells an operator
+    /// "the audio path is not wide enough" (ADR-0019, T-058).
+    /// </summary>
+    [Fact]
+    public void ALowConfidenceSignal_IsVisibleAsLowConfidenceNotAsSilence()
+    {
+        SampleRate rate = SampleRate.FromDevice(48000);
+        ModemProfile profile = ModemProfiles.For(ModemMode.G3Ruh_9600);
+
+        BasebandFskDemodulator noiseReceiver = new(rate, profile);
+        Random random = new(20261213);
+        float[] noise = new float[rate.Value / 5];
+        for (int index = 0; index < noise.Length; index++)
+        {
+            noise[index] = (float)((random.NextDouble() * 2.0) - 1.0);
+        }
+
+        noiseReceiver.Process(noise);
+        noiseReceiver.Flush();
+
+        ModemStatistics statistics = new(
+            noiseReceiver.FramesDecoded,
+            noiseReceiver.FramesRejectedByFcs,
+            FrequencyOffset.Zero,
+            noiseReceiver.TimingError,
+            0,
+            rate,
+            1,
+            0,
+            false,
+            noiseReceiver.SymbolConfidence);
+
+        // The statistics exist (not silence) and carry a low confidence.
+        Assert.InRange(statistics.SymbolConfidence, 0.0, 0.75);
+        Assert.Equal(0, statistics.FramesDecoded);
+    }
+
+    /// <summary>
     /// Waits until the modem's receive loop has published what the test fed it. The
     /// bound is <see cref="TestTimeouts.TestTimeout"/>, so a loop that never decodes
     /// fails the test instead of hanging it.
@@ -141,7 +181,8 @@ public sealed class ModemStatisticsSeamTests
         SampleRate.FromDevice(ScriptedAudioCaptureSession.DefaultSampleRateHz),
         1,
         0,
-        true);
+        true,
+        0.8);
 
     private static PositionPacket CreatePositionPacket() => new()
     {

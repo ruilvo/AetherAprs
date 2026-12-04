@@ -187,6 +187,15 @@ public partial class PortItemViewModel : ViewModelBase
         "PortStatisticsTimingError",
         statistics => statistics.TimingError.ToString("0.00", CultureInfo.CurrentCulture));
 
+    /// <summary>
+    /// The slicer's mean symbol confidence, in [0, 1]. A low value is the number that tells an
+    /// operator the audio path is too narrow, rather than leaving a failed attempt silent
+    /// (ADR-0019, T-058).
+    /// </summary>
+    public string? StatisticsConfidenceText => FormatStatistics(
+        "PortStatisticsSymbolConfidence",
+        statistics => statistics.SymbolConfidence.ToString("0.00", CultureInfo.CurrentCulture));
+
     /// <summary>The sample rate the capture device actually reported.</summary>
     public string? StatisticsRateText => FormatStatistics(
         "PortStatisticsSampleRate",
@@ -228,6 +237,7 @@ public partial class PortItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(StatisticsRejectedText));
         OnPropertyChanged(nameof(StatisticsOffsetText));
         OnPropertyChanged(nameof(StatisticsTimingText));
+        OnPropertyChanged(nameof(StatisticsConfidenceText));
         OnPropertyChanged(nameof(StatisticsRateText));
     }
 

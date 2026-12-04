@@ -604,6 +604,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <data name="PortStatisticsTuningUnlocked" xml:space="preserve"><value>non agganciato</value></data>
   <data name="PortStatisticsTimingError" xml:space="preserve"><value>Errore di temporizzazione: {0} bit</value></data>
   <data name="PortStatisticsSampleRate" xml:space="preserve"><value>Frequenza di campionamento: {0} Hz</value></data>
+  <data name="PortStatisticsSymbolConfidence" xml:space="preserve"><value>Affidabilita del simbolo: {0}</value></data>
   <data name="TuningIndicatorTitle" xml:space="preserve"><value>Sintonia</value></data>
   <data name="TuningIndicatorOffsetLabel" xml:space="preserve"><value>Scostamento di portante</value></data>
   <data name="TuningIndicatorNoSession" xml:space="preserve"><value>Nessun ricevitore in funzione da sintonizzare.</value></data>

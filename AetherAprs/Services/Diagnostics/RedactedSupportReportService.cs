@@ -129,6 +129,7 @@ public sealed class RedactedSupportReportService(
         ["carrierOffsetHz"] = statistics.EstimatedCarrierOffset.Value,
         ["tuningLocked"] = statistics.TuningLocked,
         ["timingErrorBits"] = statistics.TimingError,
+        ["symbolConfidence"] = statistics.SymbolConfidence,
         ["droppedSampleBlocks"] = statistics.DroppedSampleBlocks,
         ["negotiatedSampleRate"] = statistics.NegotiatedSampleRate.Value,
         ["channelCount"] = statistics.ChannelCount,

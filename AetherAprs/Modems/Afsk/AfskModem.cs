@@ -153,7 +153,8 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _capture.SampleRate,
         _capture.ChannelCount,
         _demodulator.Fx25CorrectedBytes,
-        _demodulator.OffsetLocked);
+        _demodulator.OffsetLocked,
+        _demodulator.Confidence);
 
     /// <summary>
     /// Starts the decode loop and then the receive loop over the port's own capture

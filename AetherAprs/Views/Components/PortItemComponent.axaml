@@ -108,6 +108,9 @@ xmlns:loc="clr-namespace:AetherAprs.Localization;assembly=AetherAprs"
           <TextBlock Text="{Binding StatisticsOffsetText}"
                      Classes="Caption"
                      Foreground="{DynamicResource MaterialBodyLightBrush}" />
+          <TextBlock Text="{Binding StatisticsConfidenceText}"
+                     Classes="Caption"
+                     Foreground="{DynamicResource MaterialBodyLightBrush}" />
           <TextBlock Text="{Binding StatisticsTimingText}"
                      Classes="Caption"
                      Foreground="{DynamicResource MaterialBodyLightBrush}" />
