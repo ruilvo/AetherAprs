@@ -86,6 +86,18 @@ public sealed class SoundcardSettingsRecord
     public int SlotTimeMs { get; set; } = SoundcardSettings.DefaultSlotTimeMs;
 
     public int Persist { get; set; } = SoundcardSettings.DefaultPersist;
+
+    /// <summary>
+    /// Modem mode encoded as an int: 0 = Bell 202 1200 baud, etc.
+    /// Nullable: existing rows have no value and default to Bell202_1200.
+    /// </summary>
+    public int? Mode { get; set; }
+
+    /// <summary>
+    /// Receiver tune offset in Hertz.
+    /// Nullable: existing rows have no value and default to zero.
+    /// </summary>
+    public int? TuneOffsetHz { get; set; }
 }
 
 public sealed class TcpKissTransportRecord
