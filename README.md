@@ -72,7 +72,7 @@ independently and can be enabled, disabled and reconnected separately.
 | **KISS over TCP** | Direwolf, a TNC on your LAN, a Raspberry Pi gateway | Host and port (default `127.0.0.1:8001`) |
 | **KISS over Bluetooth Classic (SPP)** | Serial-style Bluetooth TNCs and radios | Device address and remembered name |
 | **KISS over Bluetooth LE (GATT)** | BLE TNCs and trackers | Service/RX/TX characteristic UUIDs; defaults to the Nordic UART Service, with built-in UUIDs for LoRa APRS trackers |
-| **AFSK modem (audio)** | No TNC at all — just a phone, a cable and a radio | 1200 baud Bell 202 (1200/2200 Hz) software modem with adaptive timing and carrier recovery, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence |
+| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) software modem with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence |
 
 Per-port controls: **receive**, **transmit**, **show on map** (history is kept while
 hidden and comes back when re-enabled) and **allow digipeat**.
@@ -230,6 +230,11 @@ Requirements: **Android 13 (API 33) or newer**. Bluetooth and Bluetooth LE are d
 optional, so the app installs and runs on devices without them — APRS-IS over the internet
 needs nothing else.
 
+**Soundcard mode audio requirements:** Soundcard mode (1200 baud Bell 202) uses the device's
+built-in microphone and speaker by default and works on any phone. For wideband modes (HF,
+9600 baud) or higher fidelity, connect a USB audio interface; the app selects audio devices
+through the Android audio API and supports any device the platform recognizes.
+
 ### First run
 
 1. **Settings** → enter your callsign and SSID, choose your symbol.
@@ -279,7 +284,7 @@ Warnings are errors (`TreatWarningsAsErrors`), the analyzer set is pinned rather
 floating, and every new file needs REUSE-accepted SPDX headers — `reuse lint` is part of
 CI. See [`AGENTS.md`](AGENTS.md) for the architecture rules and contribution workflows.
 
-**Test suite**: 3,600+ tests, including an architecture suite that scans the production
+**Test suite**: 3,632 tests, including an architecture suite that scans the production
 source for boundary violations (no EF access from feature code, no UI dispatch outside the
 UI adapters, no modem construction outside the factory, Android export/`PendingIntent`/
 wake-lock/permission rules, workflow pinning, SBOM and release-script behaviour), and the
