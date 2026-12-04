@@ -213,3 +213,19 @@ recorded decision, not a silent fallback.
 
 `README.md`: the ports table gains an HF row; the feature list names 300 baud; the requirements section
 notes HF needs an SSB transceiver and a means to get its audio in and out. Report the M4 gate.
+
+**M4 gate, recorded 2026-12-05.**
+
+- HF mode: 300 baud on 1600/1800 Hz, operator-adjustable tuning offset applied to both tones on receive
+  and transmit, and a numeric + two-axis tuning indicator on the port editor for HF.
+- Detector: **the correlator, not the discriminator.** T-046's frequency discriminator decodes nothing at
+  300 baud on the shared timing loop (0/100 at 10 dB); its eye is correct but the loop slips a whole bit
+  under noise. The correlator on the same tone pair meets the bar. Recorded in ADR-0015's Consequences
+  (T-051); the discriminator stays in the tree, tested and selectable.
+- Measured at 10 dB SNR, 3 kHz noise, ±40 Hz offset, ±0.3 % clock error, 100-frame bursts:
+  **98/100 decoded plain, 93/100 through two-tap fading.** Offset estimate within **1.13 Hz worst,
+  0.39 Hz RMS.** The documented HF tuning window is **±40 Hz**: at ±60 Hz the correlator drops to 65 %,
+  because a 200 Hz shift inside a two-bit window overlaps the tones. The indicator exists to get inside it.
+- 1200 baud unchanged: T-023's four acceptance tests and its 5 Hz RMS offset bound pass with Bell 202 still
+  on the correlator.
+- These are defined-channel-model numbers, not off-air performance (ADR-0029).
