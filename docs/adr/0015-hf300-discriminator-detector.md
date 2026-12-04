@@ -102,6 +102,43 @@ The operator's setting remains authoritative; the profile supplies the default o
   inline implementation would be felt.
 - Neutral: no persisted change beyond `TuneOffsetHz` (M2) and the `Hf300` mode name.
 
+### Measured outcome (T-051, 2026-12-05)
+
+**The falsification condition fired: the discriminator did not meet the HF criteria, and
+the mode ships on the correlator with a narrower documented tolerance.**
+
+The measurement is the defined channel of §9.4, not the air: 3 kHz of additive noise, a
+±40 Hz carrier offset, a ±0.3 % clock error, 100-frame bursts, 10 dB SNR, and a two-tap
+fading variant. The bar was 90 % decoded at 10 dB and 80 % under fading.
+
+| Detector | 10 dB, no fading | 10 dB, two-tap fading | ±40 Hz | ±60 Hz |
+|---|---|---|---|---|
+| Correlator on 1600/1800 Hz | 98 / 100 | 93 / 100 | 98 / 100 | 65 / 100 |
+| Discriminator on 1600/1800 Hz | 0 / 100 | 0 / 100 | 0 / 100 | 0 / 100 |
+
+The offset estimate on the correlator path is within 1.13 Hz worst case (0.39 Hz RMS) over
+50 raised-cosine bursts at 20 dB, so the tuning indicator is exact.
+
+The discriminator's eye is correct — sampled at the true eye centre it decodes 1350 of 1350
+bits down to 10 dB. What fails is the *shared* symbol-timing loop (ADR-0002) at 300 baud: the
+discriminator's half-symbol-averaged frequency is a slow ramp through zero rather than the
+correlator's sharp energy ratio, and the DPLL slips a whole bit under noise and loses frame
+alignment. A detector that is correct at the eye but that the clock cannot follow is not a
+working receiver.
+
+**Decision.** `Hf300` selects `DetectorKind.Correlator`. The HF tuning tolerance is
+documented as **±40 Hz**, not the ±60 Hz the decision hoped for: at ±60 Hz the correlator
+drops to 65 %, because a 200 Hz shift inside a two-bit window puts too much of each tone into
+the other's pass band. The operator's tuning indicator (ADR-0016) exists to get inside the
+window. The `DiscriminatorDetector` built in T-046 stays in the tree, tested, and selectable
+by a profile; it is not the catalog's HF choice.
+
+The 1200-baud path is unchanged: T-023's four acceptance tests and its 5 Hz RMS offset bound
+pass with the correlator still selected for Bell 202. Two timing-loop changes were needed to
+make 300 baud trackable and neither touches a 40-sample Bell 202 bit: the integral gain is
+scaled by bit period so the time constant is constant in bits, and the offset-estimator timing
+gate is widened to a quarter bit to admit HF's longer coast between transitions.
+
 ## Revisit if
 
 Measured performance on real HF captures is materially worse than the synthetic model predicts — which is
