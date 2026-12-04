@@ -79,7 +79,7 @@ independently and can be enabled, disabled and reconnected separately.
 | **KISS over TCP** | Direwolf, a TNC on your LAN, a Raspberry Pi gateway | Host and port (default `127.0.0.1:8001`) |
 | **KISS over Bluetooth Classic (SPP)** | Serial-style Bluetooth TNCs and radios | Device address and remembered name |
 | **KISS over Bluetooth LE (GATT)** | BLE TNCs and trackers | Service/RX/TX characteristic UUIDs; defaults to the Nordic UART Service, with built-in UUIDs for LoRa APRS trackers |
-| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz) and 300 baud HF (1600/1800 Hz) software modems with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence; a manual tuning offset that moves both tones on receive and transmit, and a numeric + two-axis tuning indicator on HF; decodes **FX.25** forward-error-corrected frames transparently on receive |
+| **Soundcard** | No TNC at all — just a phone, a cable and a radio | Bell 202 1200 baud (1200/2200 Hz), 300 baud HF (1600/1800 Hz) and G3RUH 9600 baud baseband software modems with adaptive symbol timing, carrier recovery and offset estimation, per-port audio device selection, PTT via VOX or speaker-mic routing, TX delay, TX tail, slottime and p-persistence; a manual tuning offset that moves both tones on receive and transmit, and a numeric + two-axis tuning indicator on HF; decodes **FX.25** forward-error-corrected frames transparently on receive. **9600 needs a wideband audio path** — see below |
 
 Per-port controls: **receive**, **transmit**, **show on map** (history is kept while
 hidden and comes back when re-enabled) and **allow digipeat**.
@@ -254,6 +254,18 @@ operator's station can sit tens of hertz off frequency, tune within the ±40 Hz 
 mode is measured to, using the port's tuning indicator: it shows the measured carrier offset
 and a crosshair that says which way to turn the dial. HF is a long-range, low-power mode with
 no infrastructure; it is slower and less forgiving than a 1200 baud VHF link.
+
+**9600 baud G3RUH needs a wideband audio path.** The 9600-baud mode is scrambled baseband
+FSK, not AFSK: the audio is a full-bandwidth signal the radio's own FM stage turns into the
+±4.8 kHz deviation the standard defines. It therefore needs an audio path that carries the
+whole baseband — a USB audio interface or a line-level connection to the radio's data port.
+A phone's built-in speaker and microphone, and most network-audio codecs, band-limit to
+roughly 300–3000 Hz and **cannot carry it**: on such a path the mode fails, loudly. The
+receiver's symbol-confidence statistic drops and almost every frame is lost — the app does
+not pretend the mode works on a voice path, and does not silently fall back to 1200 baud.
+The app refuses to save a 9600 port only when the device's sample rate is below the mode's
+floor (44.1 kHz); whether the analogue path is wide enough is something only you and the
+statistics can judge.
 
 ### First run
 
