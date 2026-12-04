@@ -108,7 +108,11 @@ public sealed class BasebandFskDemodulator
         _filter = new MatchedFilter(profile, sampleRate);
 
         double samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
-        _timing = new SymbolTimingLoop(samplesPerBit, _filter.GroupDelaySamples);
+        // Phase-only tracking: a shaped baseband pulse has spurious zero crossings at its edges,
+        // and the loop's period (integral) term chases them until the grid wanders off the
+        // symbols. The AFSK modes keep the integral term, which follows a drifting clock;
+        // baseband tracks the phase alone.
+        _timing = new SymbolTimingLoop(samplesPerBit, _filter.GroupDelaySamples, integralGain: 0.0);
 
         _eyeDelaySamples = Math.Max(1, (int)Math.Round(samplesPerBit / 2.0));
         _delayLine = new float[_eyeDelaySamples + 1];

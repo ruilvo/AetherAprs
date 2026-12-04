@@ -83,6 +83,30 @@ public sealed class SymbolTimingLoop
     /// The period is not finite or is shorter than two samples.
     /// </exception>
     public SymbolTimingLoop(double nominalBitPeriodSamples, double softValueDelaySamples = 0.0)
+        : this(nominalBitPeriodSamples, softValueDelaySamples, integralGain: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="SymbolTimingLoop"/> with an explicit integral
+    /// gain, so a mode with a shaped baseband pulse whose edges produce spurious zero crossings
+    /// can suppress the period term and track the phase alone. A null integral gain keeps the
+    /// default, proportional-to-bit-period behaviour the AFSK modes rely on.
+    /// </summary>
+    /// <param name="nominalBitPeriodSamples">
+    /// The expected number of samples per bit, from the sample rate and symbol rate.
+    /// </param>
+    /// <param name="softValueDelaySamples">
+    /// The group delay of the tone detector that produces the soft value, in samples.
+    /// </param>
+    /// <param name="integralGain">
+    /// The fraction of the bit period corrected per bit of error, or null for the default. Zero
+    /// disables the period term, leaving a phase-only loop.
+    /// </param>
+    public SymbolTimingLoop(
+        double nominalBitPeriodSamples,
+        double softValueDelaySamples,
+        double? integralGain)
     {
         if (!double.IsFinite(nominalBitPeriodSamples) || nominalBitPeriodSamples < 2.0)
         {
@@ -100,10 +124,19 @@ public sealed class SymbolTimingLoop
                 "A detector delay must be finite.");
         }
 
+        if (integralGain is { } gain && !double.IsFinite(gain))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(integralGain),
+                gain,
+                "An integral gain must be finite.");
+        }
+
         _nominalBitPeriod = nominalBitPeriodSamples;
         _bitPeriod = nominalBitPeriodSamples;
         _softValueDelayBits = softValueDelaySamples / nominalBitPeriodSamples;
-        _periodGain = PeriodGain * Math.Min(1.0, ReferenceBitPeriodSamples / nominalBitPeriodSamples);
+        _periodGain = integralGain
+            ?? (PeriodGain * Math.Min(1.0, ReferenceBitPeriodSamples / nominalBitPeriodSamples));
     }
 
     /// <summary>

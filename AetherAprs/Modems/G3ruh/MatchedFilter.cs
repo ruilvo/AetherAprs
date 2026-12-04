@@ -44,7 +44,11 @@ public sealed class MatchedFilter
         ArgumentNullException.ThrowIfNull(profile);
 
         double samplesPerBit = (double)sampleRate.Value / profile.Baud.Value;
-        int length = Math.Max(2, (int)Math.Round(samplesPerBit));
+
+        // A whole-symbol boxcar, rounded down: one sample too long smears the centre symbol
+        // with both of its neighbours, which is what costs frames at a non-integer
+        // samples-per-symbol such as the 44.1 kHz rate over the 9600 baud symbol.
+        int length = Math.Max(2, (int)Math.Floor(samplesPerBit));
         _window = new float[length];
         _inverseLength = 1.0 / length;
 
