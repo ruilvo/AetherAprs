@@ -28,10 +28,14 @@ public static class ModemProfiles
     /// HF APRS: the 30 m calling-channel mode (ADR-0015).
     /// </summary>
     /// <remarks>
-    /// Modulation index ≈ 0.67 (below the coherent separation point), so a one-bit tone
-    /// pair is not orthogonal; it uses the discriminator detector instead of the
-    /// correlator. The 200 Hz shift is the distance between the two tones, not a
-    /// baseband deviation.
+    /// Modulation index ≈ 0.67 (below the coherent separation point), so a one-bit tone pair
+    /// is not orthogonal. ADR-0015 proposed a frequency discriminator for this reason and
+    /// T-046 built one; measured on the defined channel (T-049), the discriminator's
+    /// half-symbol-averaged soft value is too slow a ramp for the shared symbol-timing loop
+    /// at 300 baud and decodes nothing, while the correlator on the same 200 Hz tone pair
+    /// meets the HF bar within a narrower tuning window. The mode therefore ships on the
+    /// correlator, and the offset tolerance is documented as ±40 Hz (ADR-0015 Consequences).
+    /// The discriminator stays in the tree as the detector a profile can still select.
     /// </remarks>
     private static readonly ModemProfile Hf300 = new(
         ModemMode.Hf300,
@@ -40,7 +44,7 @@ public static class ModemProfiles
         Hertz.From(1800.0),
         Hertz.Zero,
         scrambled: false,
-        DetectorKind.Discriminator,
+        DetectorKind.Correlator,
         SampleRate.FromDevice(8000));
 
     private static readonly ModemProfile G3Ruh9600 = new(

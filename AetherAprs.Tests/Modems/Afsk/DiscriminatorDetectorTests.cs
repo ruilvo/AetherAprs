@@ -29,12 +29,24 @@ public class DiscriminatorDetectorTests
     [Fact]
     public void TheTwoHfTones_AreSeparatedAtThreeHundredBaud()
     {
-        // A frame over the HF tone pair must round-trip through the discriminator, which is
-        // exactly the case a per-bit correlator cannot do at h ≈ 0.67.
-        byte[] payload = [.. SyntheticFrames.Alphanumeric];
-        float[] samples = new AfskModulator(Hf).Modulate(HdlcFramer.Encode(payload), AudioRate);
+        // A frame over the HF tone pair must round-trip through the discriminator on a clean
+        // signal, which is the case a per-bit correlator cannot do at h ≈ 0.67. The
+        // discriminator is not the catalog's HF detector (T-051), but its eye is correct on a
+        // clean channel; the noise-limited limitation is recorded in ADR-0015.
+        ModemProfile discriminator = new(
+            ModemMode.Hf300,
+            BaudRate.From(300),
+            Hertz.From(1600.0),
+            Hertz.From(1800.0),
+            Hertz.Zero,
+            scrambled: false,
+            DetectorKind.Discriminator,
+            SampleRate.FromDevice(8000));
 
-        AfskDemodulator demodulator = new(AudioRate, Hf);
+        byte[] payload = [.. SyntheticFrames.Alphanumeric];
+        float[] samples = new AfskModulator(discriminator).Modulate(HdlcFramer.Encode(payload), AudioRate);
+
+        AfskDemodulator demodulator = new(AudioRate, discriminator);
         List<byte[]> frames = [.. demodulator.Process(samples), .. demodulator.Flush()];
 
         Assert.Contains(frames, frame => frame.AsSpan().SequenceEqual(payload));

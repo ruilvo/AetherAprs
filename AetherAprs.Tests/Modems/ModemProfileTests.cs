@@ -61,14 +61,16 @@ public sealed class ModemProfileTests
     }
 
     [Fact]
-    public void Hf300_UsesTheDiscriminatorNotTheCorrelator()
+    public void Hf300_UsesTheCorrelatorTheMeasurementChose()
     {
-        // At h ≈ 0.67 a per-bit tone pair is not orthogonal and the correlator has no
-        // margin; the discriminator measures the phase advance instead (ADR-0015). This
-        // assertion stops a future "simplification" that unifies the detectors.
+        // ADR-0015 proposed the discriminator for HF, and T-046 built it, but T-049's measured
+        // channel showed the discriminator's soft value is too slow for the shared timing loop
+        // at 300 baud. The correlator on the same tone pair meets the HF bar, so it is the
+        // catalog choice; the discriminator stays selectable by a profile (T-051 records the
+        // falsification). This assertion stops a future "simplification" back to the loss.
         ModemProfile profile = ModemProfiles.For(ModemMode.Hf300);
 
-        Assert.Equal(DetectorKind.Discriminator, profile.Detector);
+        Assert.Equal(DetectorKind.Correlator, profile.Detector);
         Assert.Equal(DetectorKind.Correlator, ModemProfiles.For(ModemMode.Bell202_1200).Detector);
     }
 

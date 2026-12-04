@@ -40,6 +40,16 @@ public sealed class SymbolTimingLoop
     /// <summary>Integral gain: the fraction of the bit period corrected per bit of error.</summary>
     private const double PeriodGain = 0.02;
 
+    /// <summary>
+    /// The bit period, in samples, at which <see cref="PeriodGain"/> is the intended time
+    /// constant — the 1200-baud Bell 202 grid. The integral term nudges the period by
+    /// <c>gain · error · period</c> per transition, so a mode whose bit is many samples long
+    /// (HF's 160-sample bit against Bell's 40) covers four times the period in the same
+    /// fraction and random-walks off the bit. Scaling the gain by the period keeps the
+    /// loop's time constant the same in bits, whatever the sample rate and baud rate.
+    /// </summary>
+    private const double ReferenceBitPeriodSamples = 40.0;
+
     /// <summary>How many consecutive tight transitions prove the loop is locked.</summary>
     private const int LockTransitions = 8;
 
@@ -51,6 +61,7 @@ public sealed class SymbolTimingLoop
 
     private readonly double _nominalBitPeriod;
     private readonly double _softValueDelayBits;
+    private readonly double _periodGain;
 
     private double _bitPeriod;
     private double _phase;
@@ -92,6 +103,7 @@ public sealed class SymbolTimingLoop
         _nominalBitPeriod = nominalBitPeriodSamples;
         _bitPeriod = nominalBitPeriodSamples;
         _softValueDelayBits = softValueDelaySamples / nominalBitPeriodSamples;
+        _periodGain = PeriodGain * Math.Min(1.0, ReferenceBitPeriodSamples / nominalBitPeriodSamples);
     }
 
     /// <summary>
@@ -115,6 +127,8 @@ public sealed class SymbolTimingLoop
 
         _nominalBitPeriod = nominalBitPeriodSamples;
         _bitPeriod = nominalBitPeriodSamples;
+        _softValueDelayBits = 0.0;
+        _periodGain = PeriodGain * Math.Min(1.0, ReferenceBitPeriodSamples / nominalBitPeriodSamples);
     }
 
     /// <summary>Whether the loop has tracked eight consecutive tight transitions.</summary>
@@ -197,7 +211,7 @@ public sealed class SymbolTimingLoop
         TimingError = error;
         _phase = Wrap(_phase - (PhaseGain * error));
         _bitPeriod = Math.Clamp(
-            _bitPeriod + (PeriodGain * error * _bitPeriod),
+            _bitPeriod + (_periodGain * error * _bitPeriod),
             _nominalBitPeriod * (1.0 - PullInRange),
             _nominalBitPeriod * (1.0 + PullInRange));
         TransitionsSeen++;

@@ -59,9 +59,12 @@ public sealed class AfskDemodulator
 
     /// <summary>
     /// How far the symbol clock may be from the eye centre, in bits, for the sample a
-    /// decision is taken at to be the sample its window is centred on.
+    /// decision is taken at to be the sample its window is centred on. Half a bit is the
+    /// widest a decision that still names a tone can be; a quarter admits the longer coast an
+    /// HF signal spends between transitions without letting a decision on the far side of the
+    /// eye into the estimate.
     /// </summary>
-    private const double OffsetTimingTolerance = 0.1;
+    private const double OffsetTimingTolerance = 0.25;
 
     /// <summary>
     /// How far the estimate must move before the correlator's references are shifted again.

@@ -151,12 +151,13 @@ public sealed class DiscriminatorDetector : IToneDetector
 
         SetReference(_centreHertz);
 
-        // The half symbol is the eye centre the demodulator already compensates for; the
-        // mixer's low-pass and the integration's own read-late are what the timing loop
-        // needs to know about, so they go in the group delay rather than here.
+        // The eye centre the demodulator reads at is half a symbol past the bit boundary;
+        // the demodulator adds the pre-filter's delay. The detector's own lag is reported to
+        // the timing loop through the group delay, which is where a sample's soft value sits
+        // relative to the signal it describes.
         double mixerDelay = MixerPoles * ((_mixerAlpha > 0.0 ? 1.0 / _mixerAlpha : 0.0) - 1.0);
-        EyeCentreSamples = 0.5 * samplesPerBit;
         GroupDelaySamples = ((_window - 1) / 2.0) + mixerDelay;
+        EyeCentreSamples = 0.5 * samplesPerBit;
         WindowSamples = _window;
     }
 
