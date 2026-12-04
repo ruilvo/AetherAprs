@@ -164,7 +164,15 @@ internal static class PortRecordMapper
                 {
                     // The mode is stored as its explicit numeric value (ADR-0007), the same
                     // way a soundcard port stores it.
-                    Mode = (int)icom.Mode
+                    Mode = (int)icom.Mode,
+                    Link = icom.Link switch
+                    {
+                        IcomNetworkLinkSettings => "net",
+                        _ => string.Empty
+                    },
+                    Network = icom.Link as IcomNetworkLinkSettings is { } net
+                        ? new IcomNetworkLinkRecord { Host = net.Host, Port = net.Port }
+                        : null
                 };
                 break;
             default:
@@ -269,7 +277,8 @@ internal static class PortRecordMapper
                 // still edits an Icom port instead of an untyped one — the KISS behaviour.
                 return new IcomSettings
                 {
-                    Mode = (ModemMode)icomMode
+                    Mode = (ModemMode)icomMode,
+                    Link = ToIcomLink(record, logger)
                 };
 
             default:
@@ -363,6 +372,43 @@ internal static class PortRecordMapper
         }
 
         ReportUnusable(logger, record, $"KISS transport '{kiss.Transport}' is not supported");
+        return null;
+    }
+
+    /// <summary>
+    /// Reads the stored Icom link. A row without a usable link still yields an Icom
+    /// settings object, exactly as a KISS port with no usable transport does, so the
+    /// editor can show the port's type and let the operator repair it.
+    /// </summary>
+    private static IIcomLinkSettings? ToIcomLink(PortRecord record, ILogger? logger)
+    {
+        if (record.Icom is not { } icom)
+        {
+            ReportUnusable(logger, record, "Icom settings are missing from the row");
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(icom.Link))
+        {
+            // A port that never had a link chosen is still an Icom port.
+            return null;
+        }
+
+        if (icom.Link == "net" && icom.Network is { } network && !string.IsNullOrWhiteSpace(network.Host))
+        {
+            if (network.Port is < 1 or > 65535)
+            {
+                ReportUnusable(
+                    logger,
+                    record,
+                    $"Icom network port {network.Port} is outside 1-65535; the default was applied");
+                return new IcomNetworkLinkSettings { Host = network.Host, Port = IcomNetworkLinkSettings.DefaultPort };
+            }
+
+            return new IcomNetworkLinkSettings { Host = network.Host, Port = network.Port };
+        }
+
+        ReportUnusable(logger, record, $"Icom link '{icom.Link}' is not supported");
         return null;
     }
 

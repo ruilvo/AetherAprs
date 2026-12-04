@@ -41,12 +41,18 @@ public sealed class IcomSettings : IPortTypeSettings
         }
     } = DefaultMode;
 
+    /// <summary>
+    /// Gets or sets how the radio is reached. Network now; USB in M7 (ADR-0020, ADR-0027).
+    /// </summary>
+    public IIcomLinkSettings? Link { get; set; }
+
     /// <inheritdoc />
     public PortType Type => PortType.Icom;
 
     /// <inheritdoc />
     public IPortTypeSettings Clone() => new IcomSettings
     {
-        Mode = Mode
+        Mode = Mode,
+        Link = Link?.Clone()
     };
 }

@@ -5,6 +5,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 
+using AetherAprs.Configuration;
 using AetherAprs.Data.Converters;
 using AetherAprs.Data.Entities;
 
@@ -139,9 +140,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             });
             entity.OwnsOne(port => port.Icom, icom =>
             {
+                icom.Property(settings => settings.Link).IsRequired().HasMaxLength(16);
                 // The mode is nullable so a row written before the Icom port existed keeps
                 // loading as the default mode rather than as an error (ADR-0007).
                 icom.Property(settings => settings.Mode);
+                icom.OwnsOne(settings => settings.Network, network =>
+                    network.Property(link => link.Host).HasMaxLength(IcomNetworkLinkSettings.MaxHostLength));
             });
         });
 
