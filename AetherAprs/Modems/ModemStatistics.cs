@@ -90,8 +90,9 @@ public sealed record ModemStatistics
     public int ChannelCount { get; }
 
     /// <summary>
-    /// Bytes FX.25 forward error correction repaired. Zero until M3 installs the
-    /// decoder.
+    /// Bytes FX.25 forward error correction repaired. Zero when every decoded frame was
+    /// heard cleanly; a growing value means the link is marginal but still decodable
+    /// (ADR-0013).
     /// </summary>
     public long Fx25CorrectedBytes { get; }
 

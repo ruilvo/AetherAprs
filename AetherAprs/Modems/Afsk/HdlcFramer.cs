@@ -56,6 +56,29 @@ public static class HdlcFramer
     }
 
     /// <summary>
+    /// Encodes data into an HDLC bit stream exactly as <see cref="Encode"/> does, but
+    /// without appending a frame check sequence: a leading flag, the bit-stuffed data, and
+    /// a trailing flag.
+    /// </summary>
+    /// <remarks>
+    /// This is the outer framing of an FX.25 block. An FX.25 transmission carries its own
+    /// Reed–Solomon parity and its AX.25 frame keeps its own FCS inside the data part, so
+    /// there is no second checksum to append — and appending one would make the block look
+    /// like a valid plain AX.25 frame, which is precisely the ambiguity the receiver's
+    /// plain-first ordering must not create (ADR-0013).
+    /// </remarks>
+    /// <param name="data">The bytes to frame, FCS already included where it belongs.</param>
+    /// <returns>The serialized bit stream.</returns>
+    public static byte[] Frame(ReadOnlySpan<byte> data)
+    {
+        List<byte> bits = [with((data.Length * 9) + 16)];
+        AppendFlag(bits);
+        AppendStuffed(bits, data);
+        AppendFlag(bits);
+        return [.. bits];
+    }
+
+    /// <summary>
     /// Validates a received frame (data plus trailing two FCS bytes) by
     /// recomputing the raw CRC and comparing it to the fixed residue.
     /// </summary>
@@ -125,6 +148,13 @@ public static class HdlcFramer
 public sealed class HdlcDeframer
 {
     /// <summary>
+    /// The fewest whole bytes worth emitting: one byte of content plus the two FCS bytes.
+    /// The structural AX.25 minimum belongs to the parser and to the FX.25 unwrapper, not
+    /// here, so a stack that feeds this class arbitrary bytes keeps working.
+    /// </summary>
+    private const int MinimumFrameBytes = 3;
+
+    /// <summary>
     /// Maximum accumulated frame size in bits before the input is treated as
     /// malformed. A maximum AX.25 UI frame is ~330 bytes; anything far above
     /// this means no valid flag will ever arrive.
@@ -136,19 +166,38 @@ public sealed class HdlcDeframer
     private int _ones;
 
     /// <summary>
-    /// Number of frames that completed between two flags but failed their FCS. It is
-    /// cumulative for the lifetime of the instance: a receiver that only hears noise
-    /// must be distinguishable from one that is not running.
-    /// </summary>
-    public long FcsRejections { get; private set; }
-
-    /// <summary>
     /// Feeds a single received bit (0 or 1). Returns the data payload (FCS
     /// stripped) when a valid frame completes, otherwise null.
     /// </summary>
     /// <param name="bit">The received bit (0 or 1).</param>
-    /// <returns>The frame payload, or null if no frame completed.</returns>
+    /// <returns>The frame payload, or null if no valid frame completed.</returns>
     public byte[]? Feed(byte bit)
+    {
+        if (!TryReadFrame(bit, out byte[]? frame) || frame is null
+            || !HdlcFramer.IsFcsValid(frame))
+        {
+            return null;
+        }
+
+        return frame[..^2];
+    }
+
+    /// <summary>
+    /// Feeds a single received bit and reports the frame content <em>including</em> its
+    /// FCS, whether or not that FCS verifies.
+    /// </summary>
+    /// <remarks>
+    /// A consumer that only wants plain AX.25 uses <see cref="Feed"/>. The fuller answer
+    /// exists for the FX.25 stage, which must see a frame the FCS rejected in order to try
+    /// forward error correction on it: a frame refused here would otherwise be lost before
+    /// the correction it needs could be attempted (ADR-0013). Whether a completed frame is
+    /// counted as decoded or rejected is therefore the consumer's decision, not this
+    /// class's.
+    /// </remarks>
+    /// <param name="bit">The received bit (0 or 1).</param>
+    /// <param name="frame">The frame content with FCS; null when no frame completed.</param>
+    /// <returns>True when a frame completed between two flags.</returns>
+    public bool TryReadFrame(byte bit, out byte[]? frame)
     {
         // A one advances the consecutive-ones counter but is only committed to
         // the frame once its context is known (stuffed data vs. flag).
@@ -160,7 +209,8 @@ public sealed class HdlcDeframer
             {
                 // Six consecutive ones is the "111111" of a flag; the trailing
                 // zero completes it. Do not commit these six ones.
-                return null;
+                frame = null;
+                return false;
             }
 
             if (_ones == 7)
@@ -168,11 +218,13 @@ public sealed class HdlcDeframer
                 // Seven ones is an abort/idle condition: discard the current
                 // frame and resynchronize on the next flag.
                 ResetFrame();
-                return null;
+                frame = null;
+                return false;
             }
 
             // Not yet in a frame: ignore (still searching for a flag).
-            return null;
+            frame = null;
+            return false;
         }
 
         // bit == 0
@@ -185,7 +237,8 @@ public sealed class HdlcDeframer
             }
 
             _ones = 0;
-            return null;
+            frame = null;
+            return false;
         }
 
         if (_ones == 6)
@@ -195,12 +248,14 @@ public sealed class HdlcDeframer
 
             if (_inFrame)
             {
-                return CompleteFrame();
+                frame = CompleteFrame();
+                return true;
             }
 
             // Enter a new frame.
             _inFrame = true;
-            return null;
+            frame = null;
+            return false;
         }
 
         // A zero preceded by fewer than five ones is a plain data bit.
@@ -211,7 +266,8 @@ public sealed class HdlcDeframer
         }
 
         _ones = 0;
-        return null;
+        frame = null;
+        return false;
     }
 
     /// <summary>
@@ -228,18 +284,17 @@ public sealed class HdlcDeframer
             _frame.RemoveAt(_frame.Count - 1);
         }
 
-        byte[]? payload = TryExtractPayload();
+        byte[]? frame = TryExtractFrame();
         _inFrame = false;
         _frame.Clear();
         _ones = 0;
-        return payload;
+        return frame;
     }
 
-    private byte[]? TryExtractPayload()
+    private byte[]? TryExtractFrame()
     {
-        // A frame shorter than one data byte plus the two FCS bytes is not a
-        // meaningful frame.
-        if (_frame.Count < 24)
+        // Not enough whole bytes to hold a minimal frame.
+        if (_frame.Count < MinimumFrameBytes * 8)
         {
             return null;
         }
@@ -265,14 +320,9 @@ public sealed class HdlcDeframer
             bytes[i] = value;
         }
 
-        if (!HdlcFramer.IsFcsValid(bytes))
-        {
-            FcsRejections++;
-            return null;
-        }
-
-        // Strip the two trailing FCS bytes.
-        return bytes[..^2];
+        // The FCS is deliberately not checked here: the value is returned either way so
+        // the caller can decide between plain AX.25 and FX.25 correction.
+        return bytes;
     }
 
     private void AppendOnes(int count)

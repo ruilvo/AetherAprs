@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Threading;
 
 using AetherAprs.Models.Quantities;
+using AetherAprs.Modems.Fx25;
 
 namespace AetherAprs.Modems.Afsk;
 
@@ -87,6 +88,8 @@ public sealed class AfskDemodulator
 
     private readonly HdlcDeframer _deframer = new();
     private long _framesDecoded;
+    private long _framesRejectedByFcs;
+    private long _fx25CorrectedBytes;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AfskDemodulator"/>.
@@ -159,11 +162,18 @@ public sealed class AfskDemodulator
     public long FramesDecoded => Interlocked.Read(ref _framesDecoded);
 
     /// <summary>
-    /// Frames that completed between two flags but failed their FCS, since this
-    /// receiver was constructed. The count only grows: <see cref="Reset"/> restarts the
-    /// decoder, it does not erase what the receiver has already heard.
+    /// Frames that completed between two flags but were rejected, since this receiver was
+    /// constructed: neither their own FCS verified nor an FX.25 correction recovered them.
+    /// The count only grows: <see cref="Reset"/> restarts the decoder, it does not erase
+    /// what the receiver has already heard.
     /// </summary>
-    public long FramesRejectedByFcs => _deframer.FcsRejections;
+    public long FramesRejectedByFcs => Interlocked.Read(ref _framesRejectedByFcs);
+
+    /// <summary>
+    /// Bytes FX.25 forward error correction repaired, since this receiver was constructed.
+    /// Zero means every decoded frame was heard cleanly.
+    /// </summary>
+    public long Fx25CorrectedBytes => Interlocked.Read(ref _fx25CorrectedBytes);
 
     /// <summary>
     /// Processes a block of PCM samples, returning any AX.25 frames decoded
@@ -265,14 +275,48 @@ public sealed class AfskDemodulator
 
         // NRZI: a tone change is a 0 bit, a held tone is a 1 bit.
         byte dataBit = toneIsMark == _previousToneMark ? (byte)1 : (byte)0;
-        byte[]? frame = _deframer.Feed(dataBit);
-        if (frame is not null)
+        if (_deframer.TryReadFrame(dataBit, out byte[]? received))
         {
-            Interlocked.Increment(ref _framesDecoded);
-            frames.Add(frame);
+            AcceptFrame(received, frames);
         }
 
         _previousToneMark = toneIsMark;
+    }
+
+    /// <summary>
+    /// Decides what a completed HDLC frame is: a plain AX.25 frame whose own FCS verified,
+    /// or an FX.25 block whose payload the forward error correction recovered and whose FCS
+    /// then verified. Anything else is a rejection (ADR-0013).
+    /// </summary>
+    /// <remarks>
+    /// The plain path is tried first and pays one FCS computation. Only a frame whose FCS
+    /// failed is offered to the FX.25 decoder, so a valid plain frame never pays for
+    /// Reed–Solomon arithmetic and a plain frame that happens to start with tag-like bytes
+    /// is never reinterpreted: its FCS already succeeded.
+    /// </remarks>
+    private void AcceptFrame(byte[]? received, List<byte[]> frames)
+    {
+        if (received is null)
+        {
+            return;
+        }
+
+        if (HdlcFramer.IsFcsValid(received))
+        {
+            Interlocked.Increment(ref _framesDecoded);
+            frames.Add(received[..^2]);
+            return;
+        }
+
+        if (Fx25Decoder.TryUnwrap(received, out ReadOnlySpan<byte> payload, out int correctedBytes))
+        {
+            Interlocked.Increment(ref _framesDecoded);
+            Interlocked.Add(ref _fx25CorrectedBytes, correctedBytes);
+            frames.Add(payload.ToArray());
+            return;
+        }
+
+        Interlocked.Increment(ref _framesRejectedByFcs);
     }
 
     /// <summary>

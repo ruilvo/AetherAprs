@@ -140,8 +140,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// <inheritdoc/>
     /// <remarks>
     /// The counters come from the demodulator, which is the only owner of them, and the
-    /// drop count from the DSP worker's ring (ADR-0011). FX.25 repaired bytes stay zero
-    /// until M3 installs the decoder.
+    /// drop count from the DSP worker's ring (ADR-0011).
     /// </remarks>
     public ModemStatistics? Statistics => new(
         _demodulator.FramesDecoded,
@@ -151,7 +150,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _dspWorker?.DroppedBlocks ?? 0,
         _capture.SampleRate,
         _capture.ChannelCount,
-        0,
+        _demodulator.Fx25CorrectedBytes,
         _demodulator.OffsetLocked);
 
     /// <summary>
