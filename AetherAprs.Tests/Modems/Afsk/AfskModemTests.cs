@@ -109,6 +109,39 @@ public sealed class AfskModemTests
     }
 
     [Fact]
+    public async Task G3ruhProfile_SelectsTheBasebandFrontEndAndReportsConfidence()
+    {
+        // A saved 9600 port must run, not throw at start: the baseband mode is a different front
+        // end, selected from the profile rather than routed through the AFSK tone modulator
+        // (ADR-0018). Feeding the modem silence and starting it must publish statistics whose
+        // SymbolConfidence is defined, not crash.
+        ScriptedAudioCaptureSession capture = CreateAudioStream();
+        AfskModem modem = CreateModem(
+            new SoundcardSettings { Mode = ModemMode.G3Ruh_9600 },
+            ModemProfiles.For(ModemMode.G3Ruh_9600),
+            capture: capture,
+            playback: CreatePlayback());
+
+        Assert.Equal(ModemMode.G3Ruh_9600, Assert.Single(modem.Capabilities.SupportedModes));
+
+        // Silence through the baseband front end: no frame, but statistics exist with a
+        // confidence value rather than a null modem that threw on construction.
+        capture.Enqueue(new float[capture.SampleRate.Value / 2]);
+        modem.Start();
+        for (int index = 0; index < 200 && modem.Statistics is null; index++)
+        {
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        ModemStatistics? statistics = modem.Statistics;
+        Assert.NotNull(statistics);
+        Assert.Equal(0, statistics.FramesDecoded);
+        Assert.InRange(statistics.SymbolConfidence, 0.0, 1.0);
+
+        await modem.DisposeAsync();
+    }
+
+    [Fact]
     public void Capabilities_ReportTheProfileTheSettingsResolveTo()
     {
         AfskModem modem = CreateModem(new SoundcardSettings());

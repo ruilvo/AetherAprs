@@ -93,6 +93,21 @@ demodulator's plumbing.
   on file names. Mechanical, but it means the new files must be named for exactly their types.
 - Neutral: no persisted change beyond the `G3Ruh_9600` mode name.
 
+### M5 gate, as measured
+
+Measured on the defined synthetic channel (ADR-0029), not off the air. Loopback at
+44100 Hz and 48000 Hz, 200-frame bursts, 15 dB additive noise and ±0.2 % sample-clock
+error, decodes **200/200 frames (100 %, bar 95 %)** at both rates. Ten mebibytes of
+scrambled data round-trip bit-exact. A 300–3000 Hz voice-band path fails loudly: frame
+error above 90 %, no false frame passing its FCS, and a low symbol-confidence statistic.
+
+Falsification resolved in M5: the shared `SymbolTimingLoop`'s integral (period) term chased
+the spurious zero crossings of the shaped baseband edges and walked the bit grid off the
+symbols, capping loopback well below the bar. The loop now takes an optional integral gain,
+and the baseband demodulator runs phase-only; the AFSK modes keep the default integral term.
+The loopback acceptance test is the measurement that forced this, as this ADR's Revisit-if
+anticipated.
+
 ## Revisit if
 
 Loopback cannot meet the 15 dB acceptance criterion, which would point at the matched filter or the slicer

@@ -45,8 +45,10 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// </summary>
     private const int RingCapacityBlocks = 8;
 
-    private readonly AfskDemodulator _demodulator;
-    private readonly AfskModulator _modulator;
+    private readonly AfskDemodulator? _demodulator;
+    private readonly AfskModulator? _modulator;
+    private readonly G3ruh.BasebandFskDemodulator? _basebandDemodulator;
+    private readonly G3ruh.BasebandFskModulator? _basebandModulator;
     private readonly IAudioCaptureSession _capture;
     private readonly IAudioPlaybackSession _playback;
     private readonly IPttKeyer _keyer;
@@ -93,8 +95,23 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
         _settings = settings;
         _txTiming = txTiming ?? new TxTiming();
         ModemProfile profile = ResolveProfile(settings);
-        _demodulator = new AfskDemodulator(capture.SampleRate, profile);
-        _modulator = new AfskModulator(profile);
+        if (profile.Deviation.Value > 0.0)
+        {
+            // G3RUH baseband is a different front end, selected from the profile (ADR-0018):
+            // it is not AFSK and must not be routed through the tone modulator.
+            _basebandDemodulator = new G3ruh.BasebandFskDemodulator(capture.SampleRate, profile);
+            _basebandModulator = new G3ruh.BasebandFskModulator(profile);
+            _demodulator = null;
+            _modulator = null;
+        }
+        else
+        {
+            _demodulator = new AfskDemodulator(capture.SampleRate, profile);
+            _modulator = new AfskModulator(profile);
+            _basebandDemodulator = null;
+            _basebandModulator = null;
+        }
+
         _logger = loggerFactory?.CreateLogger<AfskModem>() ?? NullLogger<AfskModem>.Instance;
         Capabilities = new ModemCapabilities(
             [profile.Mode],
@@ -144,17 +161,29 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     /// The counters come from the demodulator, which is the only owner of them, and the
     /// drop count from the DSP worker's ring (ADR-0011).
     /// </remarks>
-    public ModemStatistics? Statistics => new(
-        _demodulator.FramesDecoded,
-        _demodulator.FramesRejectedByFcs,
-        _demodulator.EstimatedOffset,
-        _demodulator.TimingError,
-        _dspWorker?.DroppedBlocks ?? 0,
-        _capture.SampleRate,
-        _capture.ChannelCount,
-        _demodulator.Fx25CorrectedBytes,
-        _demodulator.OffsetLocked,
-        _demodulator.Confidence);
+    public ModemStatistics? Statistics => _basebandDemodulator is { } baseband
+        ? new(
+            baseband.FramesDecoded,
+            baseband.FramesRejectedByFcs,
+            FrequencyOffset.Zero,
+            baseband.TimingError,
+            _dspWorker?.DroppedBlocks ?? 0,
+            _capture.SampleRate,
+            _capture.ChannelCount,
+            baseband.Fx25CorrectedBytes,
+            tuningLocked: false,
+            baseband.SymbolConfidence)
+        : new(
+            _demodulator!.FramesDecoded,
+            _demodulator.FramesRejectedByFcs,
+            _demodulator.EstimatedOffset,
+            _demodulator.TimingError,
+            _dspWorker?.DroppedBlocks ?? 0,
+            _capture.SampleRate,
+            _capture.ChannelCount,
+            _demodulator.Fx25CorrectedBytes,
+            _demodulator.OffsetLocked,
+            _demodulator.Confidence);
 
     /// <summary>
     /// Starts the decode loop and then the receive loop over the port's own capture
@@ -273,10 +302,12 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             await Task.Delay(channelAccessDelay, cancellationToken).ConfigureAwait(false);
         }
 
-        // APRS ÔåÆ AX.25 ÔåÆ HDLC ÔåÆ AFSK PCM.
+        // APRS → AX.25 → HDLC → PCM (AFSK tones, or G3RUH baseband when the profile is baseband).
         byte[] ax25Data = Ax25Serializer.Serialize(packet);
         byte[] bits = BuildTransmitBits(ax25Data, _settings.Fx25);
-        float[] samples = _modulator.Modulate(bits, _playback.SampleRate);
+        float[] samples = _basebandModulator is { } baseband
+            ? baseband.Modulate(bits, _playback.SampleRate)
+            : _modulator!.Modulate(bits, _playback.SampleRate);
 
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
         if (pttKeyed)
@@ -370,7 +401,9 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
     {
         try
         {
-            foreach (byte[] frame in _demodulator.Process(block))
+            foreach (byte[] frame in _basebandDemodulator is { } baseband
+                ? baseband.Process(block)
+                : _demodulator!.Process(block))
             {
                 AprsPacket packet = Ax25Parser.ParseFrame(frame);
                 PacketReceived?.Invoke(this, packet);

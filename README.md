@@ -59,6 +59,12 @@ full station:
   Measured on the same synthetic channel at 10 dB SNR within a ±40 Hz window it decodes
   98 % of frames plain and 93 % through a two-tap fading model, reporting the offset to
   within 1.2 Hz. This is a defined channel model, not off-air performance.
+- **9600 baud G3RUH with an honest failure mode.** The 9600 mode is real scrambled baseband
+  FSK, not AFSK: the G3RUH scrambler, a matched filter, a phase-only timing loop and an
+  adaptive slicer, all independently tested. Loopback at 44.1 kHz and 48 kHz decodes 100 % of
+  200-frame bursts at 15 dB on the defined channel. It needs a wideband audio path — a USB or
+  line interface — and a 300–3000 Hz voice path fails visibly (over 90 % frame errors, a low
+  symbol-confidence statistic), never silently.
 
 AetherAprs is built on Avalonia 12 and .NET 11: the UI is XAML/MVVM, the data layer is EF
 Core over SQLite, and the packet stack (AX.25, KISS, APRS parsing/serialization, AFSK
@@ -316,7 +322,7 @@ Warnings are errors (`TreatWarningsAsErrors`), the analyzer set is pinned rather
 floating, and every new file needs REUSE-accepted SPDX headers — `reuse lint` is part of
 CI. See [`AGENTS.md`](AGENTS.md) for the architecture rules and contribution workflows.
 
-**Test suite**: 3,632 tests, including an architecture suite that scans the production
+**Test suite**: 3,713 tests, including an architecture suite that scans the production
 source for boundary violations (no EF access from feature code, no UI dispatch outside the
 UI adapters, no modem construction outside the factory, Android export/`PendingIntent`/
 wake-lock/permission rules, workflow pinning, SBOM and release-script behaviour), and the
