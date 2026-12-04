@@ -39,10 +39,11 @@ public sealed class BasebandFskModulator
 {
     /// <summary>
     /// The fraction of a symbol each raised-cosine edge spends transitioning between the
-    /// previous and next level. Half a symbol keeps the shaped edge inside the symbol it
-    /// belongs to, so the eye stays open a full symbol at the slicer.
+    /// previous and next level. A quarter symbol keeps the transition inside the early part
+    /// of the symbol so the eye is fully open at the symbol centre, where the slicer samples
+    /// it, rather than the edge smearing the centre.
     /// </summary>
-    private const double EdgeFraction = 0.5;
+    private const double EdgeFraction = 0.25;
 
     private readonly ModemProfile _profile;
 
@@ -91,13 +92,20 @@ public sealed class BasebandFskModulator
             return [];
         }
 
+        // Scramble first, then NRZI (ADR-0018): the scrambler whitens the payload so a run of
+        // identical bits becomes transition-rich, and the descrambler on receive expects the
+        // stream that was emitted here. Reversing the order is the classic mistake and the
+        // loopback acceptance test catches it.
+        G3RuhScrambler scrambler = new();
+
         // NRZI: a 0 flips the level, a 1 holds it, starting from +1 as the modulator and
         // the receiver both assume. The result is one ±1 level per bit.
         double[] levels = new double[bits.Length];
         double mark = 1.0;
         for (int index = 0; index < bits.Length; index++)
         {
-            if (bits[index] == 0)
+            byte scrambled = scrambler.Scramble(bits[index]);
+            if (scrambled == 0)
             {
                 mark = -mark;
             }

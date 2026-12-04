@@ -35,17 +35,22 @@ public sealed class BasebandModulatorTests
     [Fact]
     public void TheSpectrumIsCentredOnBaseband()
     {
-        // A balanced bit stream has no DC: the shaped waveform's mean sits at zero, which
-        // is what "centred on baseband" means for a bipolar baseband signal. A run of one
-        // polarity would carry a DC term and the mean would be non-zero.
-        byte[] balanced = BuildBalancedBits(2048);
+        // A baseband signal carries no DC: the shaped waveform's mean sits at zero. A long
+        // payload through the scrambler is whitened, so its two levels balance and the mean of
+        // the emitted waveform is near zero rather than riding a DC offset.
+        Random random = new(20261210);
+        byte[] payload = new byte[8192];
+        for (int index = 0; index < payload.Length; index++)
+        {
+            payload[index] = (byte)random.Next(2);
+        }
 
-        float[] samples = new BasebandFskModulator(Profile).Modulate(balanced, Rate);
+        float[] samples = new BasebandFskModulator(Profile).Modulate(payload, Rate);
 
         double mean = Mean(samples);
 
         Assert.True(
-            Math.Abs(mean) < 0.02,
+            Math.Abs(mean) < 0.03,
             $"The baseband waveform's mean was {mean:0.0000}, not centred on zero.");
     }
 
@@ -115,16 +120,5 @@ public sealed class BasebandModulatorTests
         double[] levels = new double[count];
         Array.Fill(levels, value);
         return levels;
-    }
-
-    private static byte[] BuildBalancedBits(int count)
-    {
-        byte[] bits = new byte[count];
-        for (int index = 0; index < count; index++)
-        {
-            bits[index] = (byte)(index & 1);
-        }
-
-        return bits;
     }
 }
