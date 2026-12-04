@@ -67,4 +67,24 @@ public sealed record ModemProfile
 
     /// <summary>The per-port tuning offset; the catalog row is <see cref="Hertz.Zero"/>.</summary>
     public Hertz TuneOffset { get; }
+
+    /// <summary>
+    /// Returns a copy of this profile with both tones moved by <paramref name="tuneOffset"/>,
+    /// which is what the operator's manual tuning shift does (ADR-0004, ADR-0015). The
+    /// pair is translated, not re-spaced, so the shift and the modulation index are
+    /// unchanged. Because the modulator and the demodulator both read the tone pair from
+    /// this profile, one value shifts receive and transmit alike.
+    /// </summary>
+    /// <param name="tuneOffset">The shift to apply to both tones, in hertz.</param>
+    /// <returns>The shifted profile.</returns>
+    public ModemProfile WithTuneOffset(Hertz tuneOffset) => new(
+        Mode,
+        Baud,
+        Hertz.From(MarkFrequency.Value + tuneOffset.Value),
+        Hertz.From(SpaceFrequency.Value + tuneOffset.Value),
+        Deviation,
+        Scrambled,
+        Detector,
+        MinimumSampleRate,
+        tuneOffset);
 }
