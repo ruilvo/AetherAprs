@@ -101,7 +101,11 @@ internal static class PortRecordMapper
                     TxTailMs = afsk.TxTailMs,
                     SlotTimeMs = afsk.SlotTimeMs,
                     Persist = afsk.Persist,
-                    DeviceId = afsk.DeviceId.Value != AudioDeviceId.PlatformDefault.Value ? afsk.DeviceId.Value : null
+                    DeviceId = afsk.DeviceId.Value != AudioDeviceId.PlatformDefault.Value ? afsk.DeviceId.Value : null,
+                    // A port that never had an FX.25 preference keeps a null rather than a
+                    // stored false, so the column distinguishes "not chosen" from "off" for
+                    // a later schema change without changing what either one transmits.
+                    Fx25TxEnabled = afsk.Fx25?.TransmitEnabled
                 };
                 break;
             case KissSettings kiss:
@@ -206,7 +210,11 @@ internal static class PortRecordMapper
                     TxTailMs = ClampNonNegative(record.Afsk?.TxTailMs, SoundcardSettings.DefaultTxTailMs, logger, record, "TX tail"),
                     SlotTimeMs = ClampNonNegative(record.Afsk?.SlotTimeMs, SoundcardSettings.DefaultSlotTimeMs, logger, record, "slottime"),
                     Persist = ClampPersist(record.Afsk?.Persist, logger, record),
-                    DeviceId = deviceId
+                    DeviceId = deviceId,
+                    // A null column is a row written before FX.25 transmit existed, which is
+                    // exactly the operator who never opted in: it loads as off, not as an
+                    // error and not as missing settings (ADR-0014 rule 2).
+                    Fx25 = new Fx25Settings { TransmitEnabled = record.Afsk?.Fx25TxEnabled ?? false }
                 };
 
             default:

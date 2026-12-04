@@ -47,6 +47,14 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
     private IKissTransportSettings? _storedTransport;
     private KissTransportKind? _storedTransportKind;
 
+    /// <summary>
+    /// The FX.25 preference stored for the port being edited, if any. The editor has no
+    /// control for it yet (T-042 and later), so saving the rest of the form must keep the
+    /// stored value rather than rebuild the settings without it and silently turn a
+    /// deliberate opt-in back off (ADR-0014).
+    /// </summary>
+    private Fx25Settings? _storedFx25;
+
     [ObservableProperty]
     public partial bool IsSaving { get; set; }
 
@@ -299,6 +307,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
         _existingConfig = existingConfig;
         _portNumber = nextPortNumber;
         _editingPortId = existingConfig?.Id;
+        _storedFx25 = null;
         OnPropertyChanged(nameof(IsEditing));
         UpdateUnavailableTransportText();
 
@@ -703,6 +712,7 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
             AfskTxTailMs = afsk.TxTailMs;
             AfskSlotTimeMs = afsk.SlotTimeMs;
             AfskPersist = afsk.Persist;
+            _storedFx25 = afsk.Fx25;
         }
     }
 
@@ -921,7 +931,10 @@ public partial class AddEditPortViewModel : ViewModelBase, IDisposable
                     TxDelayMs = AfskTxDelayMs,
                     TxTailMs = AfskTxTailMs,
                     SlotTimeMs = AfskSlotTimeMs,
-                    Persist = AfskPersist
+                    Persist = AfskPersist,
+                    // The form has no FX.25 control yet, so it carries the stored preference
+                    // through untouched instead of dropping an operator's opt-in on save.
+                    Fx25 = _storedFx25
                 }
             };
         }

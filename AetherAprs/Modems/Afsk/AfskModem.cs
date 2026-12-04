@@ -10,6 +10,7 @@ using AetherAprs.Configuration;
 using AetherAprs.Models.Aprs.Packets;
 using AetherAprs.Models.Quantities;
 using AetherAprs.Modems.Aprs;
+using AetherAprs.Modems.Fx25;
 using AetherAprs.Services.Audio;
 
 using Microsoft.Extensions.Logging;
@@ -272,7 +273,7 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
 
         // APRS → AX.25 → HDLC → AFSK PCM.
         byte[] ax25Data = Ax25Serializer.Serialize(packet);
-        byte[] bits = HdlcFramer.Encode(ax25Data);
+        byte[] bits = BuildTransmitBits(ax25Data, _settings.Fx25);
         float[] samples = _modulator.Modulate(bits, _playback.SampleRate);
 
         bool pttKeyed = _settings.PttMode != PttMode.Vox;
@@ -316,6 +317,22 @@ public sealed class AfskModem : IAprsModem, IAsyncDisposable
             packet.GetType().Name,
             packet.Source);
     }
+
+    /// <summary>
+    /// Serializes an AX.25 frame into the HDLC bit stream to modulate: plain when the
+    /// port has not opted into FX.25, wrapped in an FX.25 block when it has (ADR-0014).
+    /// </summary>
+    /// <remarks>
+    /// The plain branch is exactly the call M2 made, so a port with the setting off
+    /// produces the same bits it always did. The FX.25 branch frames the wrapped block
+    /// with <see cref="HdlcFramer.Frame"/> rather than <see cref="HdlcFramer.Encode"/>
+    /// because the block already carries the protected frame's FCS inside its parity and
+    /// a second checksum would make it look like a plain AX.25 frame.
+    /// </remarks>
+    internal static byte[] BuildTransmitBits(ReadOnlySpan<byte> ax25Frame, Fx25Settings? fx25) =>
+        fx25 is { TransmitEnabled: true }
+            ? HdlcFramer.Frame(Fx25Encoder.Wrap(ax25Frame, Fx25Encoder.TransmitBlockSize))
+            : HdlcFramer.Encode(ax25Frame);
 
     private async Task CaptureLoopAsync(SampleRing ring, CancellationToken cancellationToken)
     {

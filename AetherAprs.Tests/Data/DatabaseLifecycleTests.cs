@@ -204,9 +204,10 @@ public sealed class DatabaseLifecycleTests
         Assert.Null(stored.Afsk.Mode);
         Assert.Null(stored.Afsk.TuneOffsetHz);
         Assert.Null(stored.Afsk.DeviceId);
+        Assert.Null(stored.Afsk.Fx25TxEnabled);
 
         // The mapper supplies the defaults the operator sees: Bell 202 1200 baud, no
-        // tuning offset, and the platform's default device.
+        // tuning offset, the platform's default device, and FX.25 transmit off.
         PortConfig loaded = PortRecordMapper.ToConfig(stored);
         SoundcardSettings afsk = Assert.IsType<SoundcardSettings>(loaded.TypeSettings);
         Assert.Equal(ModemMode.Bell202_1200, afsk.Mode);
@@ -216,6 +217,12 @@ public sealed class DatabaseLifecycleTests
         Assert.Equal(AudioDeviceId.PlatformDefault, afsk.DeviceId);
         Assert.Equal(PttMode.SpeakerMic, afsk.PttMode);
         Assert.Equal(250, afsk.TxDelayMs);
+
+        // The column added for FX.25 transmit stayed null, and a null loads as off: a row
+        // written by a build that predates the setting keeps sending plain frames
+        // (ADR-0014 rule 2).
+        Assert.NotNull(afsk.Fx25);
+        Assert.False(afsk.Fx25.TransmitEnabled);
     }
 
     private static AppSavedDataInitializer CreateInitializer(TempAppDatabase db) =>

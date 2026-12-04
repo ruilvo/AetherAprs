@@ -26,6 +26,19 @@ public sealed class SoundcardSettingsTests
         Assert.Equal(SoundcardSettings.DefaultPersist, settings.Persist);
         Assert.Equal(SoundcardSettings.DefaultMode, settings.Mode);
         Assert.Equal(SoundcardSettings.DefaultTuneOffset, settings.TuneOffset);
+
+        // FX.25 transmit is off unless the operator opts in. A port that was never
+        // configured under a build that knows FX.25 has a null preference, and null means
+        // plain frames (ADR-0014 rule 2).
+        Assert.Null(settings.Fx25);
+    }
+
+    [Fact]
+    public void Fx25_TransmitEnabled_IsOffByDefault()
+    {
+        Fx25Settings fx25 = new();
+
+        Assert.False(fx25.TransmitEnabled);
     }
 
     [Theory]

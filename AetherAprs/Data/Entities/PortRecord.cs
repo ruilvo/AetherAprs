@@ -104,6 +104,13 @@ public sealed class SoundcardSettingsRecord
     /// Nullable: existing rows have no value and default to the platform default.
     /// </summary>
     public string? DeviceId { get; set; }
+
+    /// <summary>
+    /// Whether outgoing frames are wrapped in an FX.25 envelope (ADR-0014).
+    /// Nullable: existing rows have no value, which means off, so a database written by a
+    /// build that predates FX.25 transmit keeps sending plain frames after the upgrade.
+    /// </summary>
+    public bool? Fx25TxEnabled { get; set; }
 }
 
 public sealed class TcpKissTransportRecord

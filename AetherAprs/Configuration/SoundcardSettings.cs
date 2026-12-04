@@ -144,6 +144,13 @@ public sealed class SoundcardSettings : IPortTypeSettings
     /// </summary>
     public AudioDeviceId DeviceId { get; set; } = AudioDeviceId.PlatformDefault;
 
+    /// <summary>
+    /// Gets or sets the FX.25 forward-error-correction preferences for this port. Null means
+    /// the port has never been edited under a build that knows FX.25, which is the same
+    /// thing as transmitting plain frames: off is the default (ADR-0014).
+    /// </summary>
+    public Fx25Settings? Fx25 { get; set; }
+
     /// <inheritdoc />
     public PortType Type => PortType.Afsk;
 
@@ -157,6 +164,25 @@ public sealed class SoundcardSettings : IPortTypeSettings
         Persist = Persist,
         Mode = Mode,
         TuneOffset = TuneOffset,
-        DeviceId = DeviceId
+        DeviceId = DeviceId,
+        Fx25 = Fx25
     };
+}
+
+/// <summary>
+/// FX.25 forward-error-correction preferences for a soundcard port (ADR-0014).
+/// </summary>
+/// <remarks>
+/// A nested value on <see cref="SoundcardSettings"/> rather than a port type of its own:
+/// FX.25 changes how a frame is transmitted, not what the port is. KISS ports have no
+/// such setting at all, because the TNC owns their framing.
+/// </remarks>
+public sealed record Fx25Settings
+{
+    /// <summary>
+    /// Gets a value indicating whether outgoing frames are wrapped in an FX.25 envelope.
+    /// Off by default: with it off the emitted bit stream is byte-identical to a build
+    /// that has no FX.25 transmit at all.
+    /// </summary>
+    public bool TransmitEnabled { get; init; }
 }
