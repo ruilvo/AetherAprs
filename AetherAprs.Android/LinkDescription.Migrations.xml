@@ -1,0 +1,48 @@
+<!--
+This file is part of AetherAprs
+SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!--
+Keeps every EF migration in the trimmed application.
+
+EF discovers migrations by scanning the migrations assembly for types that derive
+from Migration. Nothing in the code refers to them by name, so the trimmer removes
+them: the release build then reports zero pending migrations, creates no tables, and
+the first query during startup fails with "no such table: BeaconConfigs". That is a
+crash at boot that no test on the untrimmed build can observe.
+
+The descriptor lives in the Android project because that is the assembly which runs
+the linker. A descriptor in the class library does not reach this step: the linker
+only reads the ones the app project passes it.
+
+The types are listed one by one instead of rooting the whole assembly, so the file
+states exactly what survives. MigrationTrimSafetyTests compares this list with the
+migrations in the source tree, so adding a migration without adding it here fails the
+suite rather than the release.
+-->
+<linker>
+  <assembly fullname="AetherAprs">
+    <type fullname="AetherAprs.Data.Migrations.InitialCreateWithCoordinate" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddAllowDigipeatToPorts" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddPacketPortIdIndex" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddRawFrameAndPath" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddTelemetryAndCapabilities" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddObjectItemAndBulletin" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddAfskSettingsToPorts" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddAfskChannelAccessToPorts" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddOutboxMessages" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddRuntimeStateAndTileCache" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddAprsIsTlsSecurity" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.DropAfskAudioLevelAndSquelch" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.RemoveAprsIsTlsSecurity" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.ImprovePacketQueries" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.OutboxOwnsMessageDelivery" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddPacketSourceIdentityAndSymbolOverlay" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddOutboxRoutePortIds" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddSoundcardModeAndTuneOffset" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddSoundcardDeviceId" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddFx25TxEnabledToSoundcardSettings" preserve="all" />
+    <type fullname="AetherAprs.Data.Migrations.AddIcomPortType" preserve="all" />
+  </assembly>
+</linker>

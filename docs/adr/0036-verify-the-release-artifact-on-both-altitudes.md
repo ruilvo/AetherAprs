@@ -108,6 +108,16 @@ and must upload the device log.
   ships both ABIs from the same package version. Should that stop being true — a native library
   compiled for one ABI only, or an ISA-specific optimisation — the emulator job silently stops
   covering the shipped package and a device run of the signed arm64 APK becomes mandatory.
+- The first run of the emulator altitude paid for itself immediately: it reproduced the crash that
+  motivated this ADR. EF discovers migrations by scanning the assembly for `Migration`-derived types,
+  so nothing referred to them by name and the trimmer deleted all 21. A trimmed release then reported
+  zero pending migrations, created no tables, and died on the first query with
+  `SQLite Error 1: 'no such table: BeaconConfigs'` inside `Application.OnCreate`, before any window
+  existed. `AetherAprs.Android/LinkDescription.Migrations.xml` now names each migration, and
+  `MigrationTrimSafetyTests` compares that list with the migrations in the source tree so a new one
+  cannot be forgotten. The descriptor has to live in the Android project: the class library's own
+  `TrimmerRootDescriptor` never reaches the linker, a failure mode that looks green locally and ships
+  broken, so it is asserted rather than assumed.
 - `HeadlessBootTests` starts real background consumers (`PacketIngestPipeline`, `DigipeatRouter`,
   `DatabaseMaintenanceWorker`, `StorageHealthMonitor`) and disposes the container at the end of each
   test. It boots a real SQLite database per test, so the file is roughly a second slower than a unit

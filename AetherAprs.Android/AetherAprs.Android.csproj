@@ -68,6 +68,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
     </AndroidResource>
   </ItemGroup>
 
+  <!--
+    EF finds migrations by scanning the assembly for Migration-derived types, so
+    nothing refers to them by name and the trimmer deletes them. A trimmed release
+    then applies zero migrations, creates no tables, and crashes on the first query
+    during startup with "no such table: BeaconConfigs".
+
+    The descriptor must be registered here rather than in the class library: the
+    linker only reads the LinkDescription items of the project that runs it, and a
+    TrimmerRootDescriptor in AetherAprs does not reach this step.
+  -->
+  <ItemGroup>
+    <LinkDescription Include="LinkDescription.Migrations.xml" />
+  </ItemGroup>
+
   <!-- A signed package must carry the version derived from its tag. The release workflow
        and build-release-apk.sh always supply it; this catches a hand-run publish that
        would otherwise ship version 1 and never upgrade an installed build. -->
