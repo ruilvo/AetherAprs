@@ -216,6 +216,14 @@ jobs:
             adb install -r "${{ steps.apk.outputs.apk_path }}"
             bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}"
 
+      # The trap inside the emulator session collects the log while the device is alive,
+      # but it cannot run when the action itself never got that far - for example when
+      # the emulator timed out booting. This step is the safety net for that case: every
+      # query is bounded, so a device that is gone reports instead of hanging.
+      - name: Collect device log after the session
+        if: always()
+        run: bash .github/scripts/collect-device-log.sh artifacts
+
       - name: Upload the device log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
