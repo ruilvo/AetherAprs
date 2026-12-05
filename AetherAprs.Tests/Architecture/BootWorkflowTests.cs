@@ -175,6 +175,38 @@ public sealed class BootWorkflowTests
     }
 
     [Fact]
+    public void EveryJobThatRunsTheEmulatorEnablesKvm()
+    {
+        string workflow = Read(WorkflowRelativePath);
+
+        // Each job starts on a fresh virtual machine, so a KVM rule installed by one job
+        // does not exist in the next. Without it the action falls back to "-accel off",
+        // which cannot boot inside the timeout - the failure the split first introduced.
+        int jobsWithEmulator = 0;
+        foreach (string jobName in new[] { "prepare-emulator", "boot-release-apk" })
+        {
+            int start = workflow.IndexOf($"\n  {jobName}:", StringComparison.Ordinal);
+            Assert.True(start >= 0, $"The workflow no longer has a '{jobName}' job.");
+
+            int next = workflow.IndexOf("\n  prepare-emulator:", start + 1, StringComparison.Ordinal);
+            if (next < 0)
+            {
+                next = workflow.IndexOf("\n  boot-release-apk:", start + 1, StringComparison.Ordinal);
+            }
+
+            string job = next < 0 ? workflow[start..] : workflow[start..next];
+            Assert.Contains("99-kvm4all.rules", job, StringComparison.Ordinal);
+            jobsWithEmulator++;
+        }
+
+        Assert.Equal(2, jobsWithEmulator);
+
+        // The action's default probe disables acceleration when KVM is not yet visible;
+        // the decision is pinned so a green run cannot come from a silent fallback.
+        Assert.Contains("disable-linux-hw-accel: false", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheBootJobRunsForReleaseTagsAndReviewableChanges()
     {
         string workflow = Read(WorkflowRelativePath);

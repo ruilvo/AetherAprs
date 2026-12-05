@@ -108,6 +108,16 @@ jobs:
           # The release script derives the version with `git describe --tags`.
           fetch-depth: 0
 
+      # Every job starts on a fresh virtual machine, so the KVM rule the previous job
+      # installed does not exist here. Without it the action falls back to
+      # "-accel off", which times out waiting for a software-emulated device.
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
       - name: Set up .NET
         uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
         with:
@@ -191,6 +201,10 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio
             -no-boot-anim -camera-back none
+          # The default is "auto", which probes for KVM and disables acceleration when
+          # the probe fails. The probe runs before the udev rule takes effect, so the
+          # decision is made explicit: KVM is installed above, use it.
+          disable-linux-hw-accel: false
           disable-animations: true
           script: |
             set -euo pipefail
