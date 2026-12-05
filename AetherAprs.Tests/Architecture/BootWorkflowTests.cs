@@ -150,6 +150,25 @@ public sealed class BootWorkflowTests
     }
 
     [Fact]
+    public void TheCollectorSummaryIsAppendedAcrossRuns()
+    {
+        string collector = Read(".github/scripts/collect-device-log.sh");
+
+        // The collector runs twice: from the trap while the emulator is alive, and from
+        // the post-session safety net after it is killed. Truncating the summary made the
+        // second run erase the first run's successes, so a green build's artifact read as
+        // though nothing had been captured.
+        // A single '>' truncates; '>>' appends. Matching on the redirect that ends the
+        // line keeps ">>" from satisfying a check for ">".
+        string[] truncating = [.. collector.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Contains("$SUMMARY", StringComparison.Ordinal)
+                && !line.Contains(">>", StringComparison.Ordinal))];
+        Assert.Empty(truncating);
+        Assert.Contains(">> \"$SUMMARY\"", collector, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheBlankShellCheckPollsInsteadOfSamplingOnce()
     {
         string script = Read(".github/scripts/android-boot-check.sh");

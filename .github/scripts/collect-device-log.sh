@@ -22,7 +22,11 @@ mkdir -p "$OUTPUT_DIR"
 # device was reachable. Without it, "the collector ran and found nothing" and "the
 # collector never ran" look identical in the artifact list.
 SUMMARY="$OUTPUT_DIR/collection-summary.txt"
-printf 'Collector started at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$SUMMARY"
+# Appended, not truncated: this runs once from the trap while the emulator is alive and
+# again from the post-session safety net after it is killed. Truncating made the second
+# run erase the first run's successes, so a green build's artifact read as if nothing
+# had been captured.
+printf 'Collector started at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$SUMMARY"
 
 # A device that is not listed is not worth waiting for.
 if ! timeout 20 adb devices 2>/dev/null | grep -q "emulator"; then
