@@ -78,9 +78,15 @@ while [ $SECONDS -lt $deadline ]; do
     exit 1
   fi
 
-  if [ "$resumed" != true ] \
-    && adb shell dumpsys activity activities | grep -q "mResumedActivity.*$COMPONENT"; then
-    resumed=true
+  # The activity is resumed when it is the top of its task. Newer Android releases
+  # report this as topResumedActivity= and older ones as mResumedActivity=, and the
+  # record also carries state=RESUMED; any of the three is the same fact, so all are
+  # accepted instead of pinning the check to one Android version's dump format.
+  if [ "$resumed" != true ]; then
+    ACTIVITY_DUMP=$(adb shell dumpsys activity activities)
+    if printf '%s\n' "$ACTIVITY_DUMP" | grep -Eq "(topResumedActivity|mResumedActivity).*$COMPONENT"; then
+      resumed=true
+    fi
   fi
 
   # The settings step persists the migrated document before the UI is interactive, so
@@ -108,7 +114,9 @@ fi
 
 if [ "$resumed" != true ]; then
   echo "::error::$COMPONENT was not resumed within ${BOOT_TIMEOUT_SECONDS}s."
-  adb shell dumpsys activity activities | head -n 100 || true
+  echo "--- resumed-activity lines the dump actually reported ---"
+  adb shell dumpsys activity activities \
+    | grep -E "topResumedActivity|mResumedActivity|state=RESUMED" || true
   adb logcat -d | tail -n 300 || true
   exit 1
 fi

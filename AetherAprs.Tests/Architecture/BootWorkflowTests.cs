@@ -62,7 +62,11 @@ public sealed class BootWorkflowTests
         // every startup failure, so it proves nothing about startup at all.
         Assert.DoesNotContain("pidof", script, StringComparison.Ordinal);
 
-        Assert.Contains("mResumedActivity", script, StringComparison.Ordinal);
+        // The resumed assertion must not be pinned to one Android release's dump format:
+        // API 34 reports topResumedActivity= where older releases reported
+        // mResumedActivity=, and matching only the latter made a perfectly healthy boot
+        // fail as "not resumed".
+        Assert.Contains("topResumedActivity|mResumedActivity", script, StringComparison.Ordinal);
         Assert.Contains("dumpsys gfxinfo", script, StringComparison.Ordinal);
         Assert.Contains("SchemaVersion", script, StringComparison.Ordinal);
         Assert.Contains("FATAL EXCEPTION", script, StringComparison.Ordinal);
@@ -107,6 +111,23 @@ public sealed class BootWorkflowTests
 
         string script = Read(".github/scripts/collect-device-log.sh");
         Assert.Contains("logcat -d", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailedBootAlwaysLeavesEvidence()
+    {
+        string workflow = Read(WorkflowRelativePath);
+        string boot = GetStepBlock(workflow, "Boot the APK on an emulator");
+
+        // An empty artifact directory is indistinguishable from a collector that ran and
+        // found nothing. The check's own output is teed into the artifacts so the reason
+        // it gave up survives the emulator being torn down.
+        Assert.Contains("tee artifacts/boot-check.log", boot, StringComparison.Ordinal);
+
+        // The collector must say why it captured nothing rather than writing empty files.
+        string collector = Read(".github/scripts/collect-device-log.sh");
+        Assert.Contains("COLLECTED-NOTHING", collector, StringComparison.Ordinal);
+        Assert.Contains("if [ ! -s \"$path\" ]", collector, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -163,14 +184,23 @@ public sealed class BootWorkflowTests
 
         // This script runs while the emulator is going away. An unbounded adb would wait
         // for a device that is already gone and hang the job instead of explaining it.
-        string[] unbounded = [.. script.Split('\n')
+        //
+        // The capture helper is the one place allowed to name adb: it applies the
+        // timeout itself, so callers cannot forget it. Everything else must go through
+        // that helper.
+        string[] adbLines = [.. script.Split('\n')
             .Select(line => line.Trim())
-            .Where(line => !line.StartsWith('#')
-                && line.Contains("adb ", StringComparison.Ordinal)
-                && !line.Contains("timeout ", StringComparison.Ordinal))];
+            .Where(line => !line.StartsWith('#') && line.Contains("adb ", StringComparison.Ordinal))];
+
+        string[] unbounded = [.. adbLines
+            .Where(line => !line.Contains("timeout ", StringComparison.Ordinal)
+                && !line.StartsWith("capture ", StringComparison.Ordinal))];
 
         Assert.Empty(unbounded);
-        Assert.Contains("timeout", script, StringComparison.Ordinal);
+
+        // Every device query outside the helper goes through it.
+        Assert.Contains("\"timeout\" 30", script, StringComparison.Ordinal);
+        Assert.Contains("capture logcat.txt adb logcat -d", script, StringComparison.Ordinal);
     }
 
     [Fact]

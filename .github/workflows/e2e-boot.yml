@@ -207,7 +207,11 @@ jobs:
             # block on a device that no longer exists.
             trap 'bash .github/scripts/collect-device-log.sh artifacts || true' EXIT
             adb install -r "${{ steps.apk.outputs.apk_path }}"
-            bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}"
+            # The check's own reasoning is the most useful artifact when it fails: it
+            # says which assertion gave up and what the device reported, which is what
+            # an empty logcat dump cannot.
+            bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}" \
+              2>&1 | tee artifacts/boot-check.log
 
       # The trap inside the emulator session collects the log while the device is alive,
       # but it cannot run when the action itself never got that far - for example when
