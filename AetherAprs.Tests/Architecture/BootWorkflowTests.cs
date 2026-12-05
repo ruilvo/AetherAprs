@@ -12,9 +12,9 @@ using Xunit;
 namespace AetherAprs.Tests.Architecture;
 
 /// <summary>
-/// Guards the end-to-end boot contract: the job must exercise the release configuration
-/// (trimming and ReadyToRun included), boot the package it built, and judge the boot by
-/// application state instead of process liveness.
+/// Guards the end-to-end boot contract: the job must build the Release configuration,
+/// boot the package it built, and judge the boot by application state instead of
+/// process liveness.
 /// </summary>
 /// <remarks>
 /// The workflow this replaces asserted only that the process id still existed, which a
@@ -33,25 +33,24 @@ public sealed class BootWorkflowTests
         string build = GetStepBlock(workflow, "Build the release APK");
 
         // The release script hardcodes -c Release; what must not happen is the job
-        // building Debug, which compiles out the ReadyToRun and trimming paths the
-        // release ships.
+        // building Debug, which compiles out the Release-only code paths the package
+        // ships.
         Assert.Contains("build-release-apk.sh", build, StringComparison.Ordinal);
         Assert.DoesNotContain("-c Debug", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("Configuration=Debug", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheBootJobTargetsTheEmulatorArchitectureWithoutChangingReleaseProperties()
+    public void TheBootJobTargetsTheEmulatorArchitectureWithoutChangingTheBuild()
     {
         string workflow = Read(WorkflowRelativePath);
 
-        // An emulator is x86_64; publishing arm64 would fail at install. Only the RID
-        // may differ from a release, so trimming and ReadyToRun must not be disabled.
+        // An emulator is x86_64; publishing arm64 would fail at install. The RID is the
+        // only thing allowed to differ from a release, so the job must not reach for
+        // build switches that change what is compiled.
         Assert.Contains("ANDROID_RID: android-x64", workflow, StringComparison.Ordinal);
-        Assert.DoesNotContain("PublishTrimmed=false", workflow, StringComparison.Ordinal);
-        Assert.DoesNotContain("PublishReadyToRun=false", workflow, StringComparison.Ordinal);
-        Assert.Contains("Verify the package is trimmed and precompiled", workflow, StringComparison.Ordinal);
-        Assert.Contains(".r2r.dll", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("-p:PublishTrimmed", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("-p:PublishAot", workflow, StringComparison.Ordinal);
     }
 
     [Fact]

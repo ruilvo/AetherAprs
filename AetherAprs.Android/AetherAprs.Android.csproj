@@ -23,63 +23,41 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Device validation uses a self-contained APK; do not depend on Fast Deployment files. -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
-    <!-- Trimming is enabled for Release only: Debug builds stay untrimmed so the
-         linker does not slow the edit loop. Every reflection hazard the trimmer
-         reported has been removed (source-generated JSON, a trim-safe text length
-         attribute, a modelled-free Logging section) or is a narrowly scoped,
-         justified suppression where the reflective targets are statically rooted
-         (EF Core's closed model, the MVVM validator's property attributes). -->
-    <PublishTrimmed Condition="'$(Configuration)' == 'Release'">true</PublishTrimmed>
-    <!-- Full trimming removes unused IL from the application and its dependencies as
-         well as from the shared framework, which shrinks the APK further. It still
-         needs a device check before it becomes the release default, so it stays opt-in:
-         build the APK that check validates with -p:EnableFullTrimming=true. Without the
-         flag a release keeps trimming only the shared framework. -->
-    <TrimMode Condition="'$(Configuration)' == 'Release' and '$(EnableFullTrimming)' == 'true'">full</TrimMode>
-    <!-- ILLink warnings accepted for statically rooted third-party code:
-           - IL2035: Material.Avalonia's style toolkit carries a DynamicDependency to its
-             optional TreeDataGrid style package, which this application does not
-             reference. ILLink reports the dangling annotation even though those styles
-             are never loaded, so it is suppressed here instead of adding an unused
-             TreeDataGrid package only to satisfy an annotation.
-           - IL2104 (an assembly produced trim warnings), which appears only once full
-             trimming is enabled: Microsoft.EntityFrameworkCore, .Relational, .Sqlite and
-             .Sqlite.Core build their model by reflection because no compiled model is
-             generated, and Material.Styles loads its resources reflectively. Both sets of
-             reflective targets are statically rooted here - every entity, mapping and
-             style the application uses is referenced from AppDbContext and the
-             application's XAML - so a fully trimmed build keeps them. The application's
-             own assemblies are trim-clean: the core project runs the trim analyzer
-             (IsTrimmable) and its hazards are cleared or narrowly suppressed. -->
-    <NoWarn>$(NoWarn);IL2035;IL2104</NoWarn>
-    <!-- .NET 11 Android runs on CoreCLR, so the release optimisation is ReadyToRun, not
-         Mono AOT. Release builds therefore publish a composite ReadyToRun image. No MIBC
-         profile is supplied, so crossgen2 precompiles every assembly rather than a profiled
-         subset: the APK grows by roughly 19 MB, and startup pays for no JIT work on the
-         precompiled code. Trimming must stay enabled for Release; without it the SDK turns
-         ReadyToRun off and reports warning XA0119. -->
-    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
-    <PublishReadyToRunComposite Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRunComposite>
+    <!-- Trimming is off, and nothing else that depends on it is left on.
+
+         The linker removed types the application reaches only by reflection - EF's
+         migrations and, inside each of them, the anonymous types that carry the column
+         names. A Release APK therefore applied no migrations, built no tables, and
+         crashed at boot with "no such table: BeaconConfigs"; once only the migration
+         classes were rooted it instead threw NullReferenceException inside EF's SQL
+         generator, because the surviving column type had one property of ten. Neither
+         failure is visible to an untrimmed build, so both shipped.
+
+         Keeping the linker would mean rooting the whole assembly, which does not trim
+         anything - it disables the linker through a descriptor while still paying for
+         it. Turning it off says so plainly.
+
+         ReadyToRun cannot be kept either: the Android SDK reports XA0119 and disables it
+         when trimming is off, and forcing it fails with "Writing mixed-mode assemblies
+         is not supported". Native AOT is ruled out by EF itself: DbContext, Migrate and
+         GetPendingMigrations all carry RequiresDynamicCode, and the framework states
+         that migrations are not supported with NativeAOT at all.
+
+         So a release is a plain JIT build of the same IL the test suite runs. The
+         end-to-end job still boots the packaged APK on an emulator, which is what proves
+         that what ships actually starts. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Stated explicitly so the SDK's Release default ('true' when the property is
+         empty) never applies: it would then disable ReadyToRun itself and warn XA0119
+         on every build. -->
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishReadyToRunComposite>false</PublishReadyToRunComposite>
   </PropertyGroup>
 
   <ItemGroup>
     <AndroidResource Include="Assets\icon_400px.png">
       <Link>Resources\drawable\icon_400px.png</Link>
     </AndroidResource>
-  </ItemGroup>
-
-  <!--
-    EF finds migrations by scanning the assembly for Migration-derived types, so
-    nothing refers to them by name and the trimmer deletes them. A trimmed release
-    then applies zero migrations, creates no tables, and crashes on the first query
-    during startup with "no such table: BeaconConfigs".
-
-    The descriptor must be registered here rather than in the class library: the
-    linker only reads the LinkDescription items of the project that runs it, and a
-    TrimmerRootDescriptor in AetherAprs does not reach this step.
-  -->
-  <ItemGroup>
-    <LinkDescription Include="LinkDescription.Migrations.xml" />
   </ItemGroup>
 
   <!-- A signed package must carry the version derived from its tag. The release workflow

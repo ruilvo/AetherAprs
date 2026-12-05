@@ -177,13 +177,6 @@ jobs:
 
       # Trimming and ReadyToRun are silent until the process starts, so the package is
       # proven to contain the IL it needs before an emulator is started.
-      - name: Verify the package is trimmed and precompiled
-        run: |
-          set -euo pipefail
-          R2R_DIR="AetherAprs.Android/obj/Release/net11.0-android/$ANDROID_RID/R2R"
-          test -d "$R2R_DIR"
-          find "$R2R_DIR" -name '*.r2r.dll' -print -quit | grep -q .
-
       - name: Boot the APK on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

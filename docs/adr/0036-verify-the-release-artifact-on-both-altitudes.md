@@ -22,7 +22,7 @@ step that fails stops the sequence but leaves the process alive. A blank screen 
 process are therefore the same observable from outside.
 
 Two properties of a release are invisible to every test altitude the project had. Release compiles
-out `#if DEBUG` regions and turns on `PublishTrimmed`, `PublishReadyToRun` and
+out `#if DEBUG` regions and, at the time, turned on `PublishTrimmed`, `PublishReadyToRun` and
 `PublishReadyToRunComposite`; a Debug build never exercises any of them, and no test ran the
 container built from the release property set. And the composition of the graph — every registration
 present, every service resolvable *and usable*, the nine startup steps in order — was never exercised
@@ -60,9 +60,9 @@ globally, these tests belong to a collection marked `DisableParallelization`; no
 is slowed by them.
 
 **Altitude 2 — the release artifact on an emulator.** `.github/workflows/e2e-boot.yml` publishes the
-APK through the same `.github/scripts/build-release-apk.sh` the release uses, so trimming, composite
-ReadyToRun and the Release-only code paths are the ones under test, and asserts that a composite
-`.r2r.dll` exists before booting. It installs that signed package on an x86_64 API 34 emulator and
+APK through the same `.github/scripts/build-release-apk.sh` the release uses, so the Release-only
+code paths and the packaged IL are the ones under test. It installs that signed package on an
+x86_64 API 34 emulator and
 runs `.github/scripts/android-boot-check.sh`, which requires four independent facts: the launcher
 activity is resumed, the shell rendered at least one frame, the application persisted a
 `SchemaVersion`-stamped settings document to its external media directory, and logcat holds no fatal
@@ -74,7 +74,8 @@ on failure.
 because an emulator cannot install an arm64 APK. Nothing else about the Release configuration changes.
 
 `BootWorkflowTests` polices the contract statically: the job must not build Debug, must not disable
-trimming or ReadyToRun, must not use `pidof`, must poll, must install the signed artifact it located,
+build switches that change what is compiled, must not use `pidof`, must poll, must install the
+signed artifact it located,
 and must upload the device log.
 
 ## Alternatives considered
@@ -84,22 +85,25 @@ and must upload the device log.
   which startup step broke. It also cannot exercise the failure paths (newer schema, corrupt file)
   without physically corrupting device storage.
 - **Headless only.** No emulator minutes and it names the failing step, but it runs on CoreCLR for
-  `net11.0` with the Debug property set. It can never observe a trimmer that removed a reflected
-  type, a composite ReadyToRun image that fails to load, or the Android platform adapters.
+  `net11.0` with the Debug property set. It can never observe the Android platform adapters, the
+  packaged IL, or anything a Release-only compilation removes.
 - **Keep the `pidof` smoke test and add assertions to it.** The assertion is the problem, not its
   strength: the process survives every startup failure by design, so no check layered on liveness
   can detect one.
-- **Generate a compiled EF model so trimming could not remove migrations.** A real fix for one
-  failure class, but it does nothing for the rest of the startup path and still leaves the release
-  property set untested.
+- **Generate a compiled EF model so trimming could not remove migrations.** A real fix for the
+  migrations, but it does not cover the anonymous column types inside them, and it still leaves the
+  rest of the startup path subject to a linker that already shipped one crash.
+- **Keep trimming and root the assembly.** Equivalent to not trimming: it preserves every type the
+  application has, so the linker removes nothing while still running. Stating it as
+  `PublishTrimmed=false` says the same thing directly.
 - **Add a desktop head to run on the CI machine.** Rejected earlier for scope; it would also test a
   property set and a platform the project does not ship.
 
 ## Consequences
 
-- A regression that only appears under trimming, ReadyToRun or Release-only compilation fails on the
-  pull request that introduces it, at the cost of one emulator job for changes under `AetherAprs/**`
-  and `AetherAprs.Android/**`.
+- A regression that only appears in a Release compilation, or in the packaged Android app, fails on
+  the pull request that introduces it, at the cost of one emulator job for changes under
+  `AetherAprs/**` and `AetherAprs.Android/**`.
 - A broken startup step fails a fast in-process test that names the step, so the common failure is
   diagnosed without reading a device log.
 - The emulator runs the x86_64 package while a release ships arm64, so the two altitudes can disagree
@@ -109,15 +113,21 @@ and must upload the device log.
   compiled for one ABI only, or an ISA-specific optimisation — the emulator job silently stops
   covering the shipped package and a device run of the signed arm64 APK becomes mandatory.
 - The first run of the emulator altitude paid for itself immediately: it reproduced the crash that
-  motivated this ADR. EF discovers migrations by scanning the assembly for `Migration`-derived types,
-  so nothing referred to them by name and the trimmer deleted all 21. A trimmed release then reported
-  zero pending migrations, created no tables, and died on the first query with
-  `SQLite Error 1: 'no such table: BeaconConfigs'` inside `Application.OnCreate`, before any window
-  existed. `AetherAprs.Android/LinkDescription.Migrations.xml` now names each migration, and
-  `MigrationTrimSafetyTests` compares that list with the migrations in the source tree so a new one
-  cannot be forgotten. The descriptor has to live in the Android project: the class library's own
-  `TrimmerRootDescriptor` never reaches the linker, a failure mode that looks green locally and ships
-  broken, so it is asserted rather than assumed.
+  motivated this ADR. EF finds migrations by scanning the assembly for `Migration`-derived types and
+  reads each one's column names by reflecting over the anonymous types its generated code passes to
+  `CreateTable`. Nothing names either, so the trimmer removed both. The release reported zero pending
+  migrations and died on the first query with `SQLite Error 1: 'no such table: BeaconConfigs'` inside
+  `Application.OnCreate`, before any window existed.
+- Trimming is now off entirely rather than worked around. Keeping the linker and rooting the assembly
+  would have kept every type the application has, which does not trim anything: it disables the linker
+  through a descriptor while still paying for it. Rooting only the migrations was tried and is not
+  sufficient, because the column types live in the global namespace under compiler-generated names
+  that cannot be written down. ReadyToRun and Native AOT were both measured and are not alternatives:
+  the Android SDK disables ReadyToRun when trimming is off (`XA0119`) and fails with "Writing
+  mixed-mode assemblies is not supported" if forced, and EF Core marks `DbContext`, `Migrate` and
+  `GetPendingMigrations` as `RequiresDynamicCode` and states that migrations are unsupported under
+  Native AOT. A release is therefore a plain JIT build of the same IL the test suite runs, and the
+  boot job is what proves the packaged APK starts.
 - `HeadlessBootTests` starts real background consumers (`PacketIngestPipeline`, `DigipeatRouter`,
   `DatabaseMaintenanceWorker`, `StorageHealthMonitor`) and disposes the container at the end of each
   test. It boots a real SQLite database per test, so the file is roughly a second slower than a unit

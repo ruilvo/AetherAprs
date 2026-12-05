@@ -17,16 +17,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <NeutralLanguage>en</NeutralLanguage>
-    <!-- This library ships inside a trimmed Android app. Declaring it trimmable
-         makes the trim analyzer run on every build, so a reflection hazard fails
-         here instead of only surfacing in a Release publish; the configuration
-         binder generator replaces the reflection-based Bind calls it would
-         otherwise report. -->
-    <IsTrimmable>true</IsTrimmable>
+    <!-- Trimming is disabled (see AetherAprs.Android.csproj), so this library no longer
+         declares itself trimmable and the trim analyzer does not run. The configuration
+         binder generator stays: it compiles the Bind calls instead of reflecting over
+         them, which is faster either way. -->
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     <!-- Typed bindings compile against x:DataType instead of reflecting over the
-         property at run time: no reflection hazards for the trimmer and less work per
-         binding update on the device. -->
+         property at run time, which is less work per binding update on the device. -->
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

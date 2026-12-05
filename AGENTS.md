@@ -40,12 +40,18 @@ a window or dialog host a test leaves open makes the next test fail with
 "Multiple viable DialogHosts" rather than with its own assertion, so close what you show.
 
 The release artifact itself is exercised by `.github/workflows/e2e-boot.yml`, which
-publishes through `.github/scripts/build-release-apk.sh` (Release, trimmed, composite
-ReadyToRun) for the emulator's `android-x64` RID and runs
+publishes through `.github/scripts/build-release-apk.sh` (Release configuration) for the
+emulator's `android-x64` RID and runs
 `.github/scripts/android-boot-check.sh`. That script requires the launcher activity to be
 resumed, frames to have been drawn, a `SchemaVersion`-stamped settings document to be
 persisted, and logcat to hold no fatal exception. Set `ANDROID_RID` to override the
 script's default `android-arm64` when publishing for an emulator.
+
+The Release APK is not trimmed and not precompiled. Trimming removed the EF migrations
+and the compiler-generated column types they carry, which crashed the release at boot;
+ReadyToRun cannot be enabled without trimming on Android (`XA0119`), and Native AOT
+cannot run EF migrations at all. Do not reintroduce `PublishTrimmed`, `PublishReadyToRun`
+or `PublishAot` without proving the app still boots on the emulator job.
 
 Deploy to a connected device (this is the run shape `.vscode/tasks.json` uses; there is no
 desktop head and no `dotnet run`):
