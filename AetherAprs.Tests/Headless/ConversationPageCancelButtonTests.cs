@@ -31,6 +31,7 @@ namespace AetherAprs.Tests.Headless;
 /// message is exercised end to end: the button has to exist, be visible only while
 /// the message can still be stopped, and be wired to the command that stops it.
 /// </summary>
+[Collection(HeadlessUiCollection.Name)]
 public sealed class ConversationPageCancelButtonTests
 {
     private static readonly AprsAddress Peer = AprsAddress.FromCallsign(new Callsign("K0PEER", 1));
@@ -45,13 +46,23 @@ public sealed class ConversationPageCancelButtonTests
                 CreateViewModel(CreateMessage(logicalId, MessageDeliveryStatus.Pending));
             Window window = ShowPage(viewModel);
 
-            Button cancel = FindCancelButtons(window).Single();
-            Assert.True(cancel.IsVisible, "a pending message must offer a way to stop it");
+            try
+            {
+                Button cancel = FindCancelButtons(window).Single();
+                Assert.True(cancel.IsVisible, "a pending message must offer a way to stop it");
 
-            cancel.Command!.Execute(cancel.CommandParameter);
-            HeadlessUi.Settle();
+                cancel.Command!.Execute(cancel.CommandParameter);
+                HeadlessUi.Settle();
 
-            await messageService.Received(1).CancelAsync(logicalId, Arg.Any<CancellationToken>());
+                await messageService.Received(1).CancelAsync(logicalId, Arg.Any<CancellationToken>());
+            }
+            finally
+            {
+                // A window left open keeps its controls in the shared visual registry,
+                // so the next test in this collection would see them too.
+                window.Close();
+                HeadlessUi.Settle();
+            }
         }, TestContext.Current.CancellationToken);
     }
 
@@ -64,9 +75,17 @@ public sealed class ConversationPageCancelButtonTests
                 CreateViewModel(CreateMessage(Guid.CreateVersion7(), MessageDeliveryStatus.Acknowledged));
             Window window = ShowPage(viewModel);
 
-            Assert.All(
-                FindCancelButtons(window),
-                button => Assert.False(button.IsVisible, "an acknowledged message cannot be cancelled"));
+            try
+            {
+                Assert.All(
+                    FindCancelButtons(window),
+                    button => Assert.False(button.IsVisible, "an acknowledged message cannot be cancelled"));
+            }
+            finally
+            {
+                window.Close();
+                HeadlessUi.Settle();
+            }
         }, TestContext.Current.CancellationToken);
     }
 

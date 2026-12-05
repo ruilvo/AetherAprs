@@ -28,6 +28,17 @@ the real `MainView` in a headless window. It is the only in-process test that wo
 when a startup step breaks, because `App.RunStartupAsync` catches every failure and logs
 it instead of terminating the process (ADR-0036).
 
+`AetherAprs.Tests/Headless/AppHarness.cs` drives the running app the way an operator
+does: `TapTab`, `TapText`, `Tap` and `ReplaceText` go through Avalonia's real pointer and
+keyboard pipeline, and the settings tests assert both on the snapshot and on the file the
+app wrote. These run on desktop CoreCLR in the normal `dotnet test` run and register **no**
+platform services, so every port falls back to the core NoOp default. That is the boundary:
+they prove the UI and the wiring, not the Android implementations. They share one
+process-wide `Application`, so every headless class is in the `HeadlessUiCollection`
+collection, which is marked `DisableParallelization`. A new headless test must join it;
+a window or dialog host a test leaves open makes the next test fail with
+"Multiple viable DialogHosts" rather than with its own assertion, so close what you show.
+
 The release artifact itself is exercised by `.github/workflows/e2e-boot.yml`, which
 publishes through `.github/scripts/build-release-apk.sh` (Release, trimmed, composite
 ReadyToRun) for the emulator's `android-x64` RID and runs

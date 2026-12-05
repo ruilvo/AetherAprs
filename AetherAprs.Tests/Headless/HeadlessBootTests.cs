@@ -35,6 +35,7 @@ namespace AetherAprs.Tests.Headless;
 /// tests assert on what actually happened instead: the <see cref="StartupReport"/> in
 /// full, the resolved services, and the visual tree the operator would see.
 /// </remarks>
+[Collection(HeadlessUiCollection.Name)]
 public sealed class HeadlessBootTests
 {
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);

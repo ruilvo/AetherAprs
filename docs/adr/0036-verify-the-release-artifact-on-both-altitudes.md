@@ -48,6 +48,17 @@ resource fails in the suite rather than on a device. Failure-path coverage is pa
 settings document from a newer schema must boot read-only, and a corrupt one must be quarantined and
 still boot.
 
+The UI-driving tests in the same altitude (`AppShellTests`, `AppSettingsTests`, and the harness in
+`AppHarness.cs`) go one step further: they tap tabs, click checkboxes and type into fields through
+Avalonia's real pointer and keyboard pipeline, then assert on the rendered tree and on the settings
+file the application wrote. They run on `net11.0` desktop CoreCLR inside the ordinary
+`dotnet test AetherAprs.Tests` invocation, alongside the unit tests, and they register **no** platform
+services: every port resolves to the core NoOp default. That is the deliberate boundary — altitude 1
+answers "does the interface and the wiring work", altitude 2 answers "does the shipped Android package
+boot". Because Avalonia allows one `Application` per process and `DialogHost` registers identifiers
+globally, these tests belong to a collection marked `DisableParallelization`; nothing else in the suite
+is slowed by them.
+
 **Altitude 2 — the release artifact on an emulator.** `.github/workflows/e2e-boot.yml` publishes the
 APK through the same `.github/scripts/build-release-apk.sh` the release uses, so trimming, composite
 ReadyToRun and the Release-only code paths are the ones under test, and asserts that a composite
