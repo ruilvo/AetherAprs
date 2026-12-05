@@ -11,6 +11,10 @@
 # Usage: build-release-apk.sh            # version from `git describe --tags --abbrev=0`
 #        TAG=v1.2.3 build-release-apk.sh # version from an explicit tag
 #        build-release-apk.sh --dry-run  # print the publish command instead of running it
+#
+# ANDROID_RID selects the runtime identifier. It defaults to android-arm64, so a
+# release always ships the arm64 package; the end-to-end workflow sets android-x64
+# to publish the same Release pipeline for the x86_64 emulator.
 
 set -euo pipefail
 
@@ -23,6 +27,11 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO_ROOT"
 
 TAG=${TAG:-$(git describe --tags --abbrev=0)}
+
+# Every device in the field is arm64, so that is the only identifier a release
+# publishes. The end-to-end workflow overrides it with android-x64 because an
+# emulator is x86_64 and cannot install an arm64 package.
+ANDROID_RID=${ANDROID_RID:-android-arm64}
 
 # Invoke through bash rather than relying on the execute bit: a checkout that does
 # not preserve file modes (or a Windows working copy) would otherwise fail with 126.
@@ -49,7 +58,7 @@ PUBLISH=(
   dotnet publish AetherAprs.Android/AetherAprs.Android.csproj
   -c Release
   -f net11.0-android
-  -r android-arm64
+  -r "$ANDROID_RID"
   "-p:ApplicationVersion=$VERSION_CODE"
   "-p:ApplicationDisplayVersion=$VERSION_NAME"
   -p:AndroidPackageFormat=apk

@@ -18,8 +18,23 @@ dotnet build AetherAprs.slnx                       # 0 warnings is the bar: Trea
 dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj                       # full suite
 dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj --filter "FullyQualifiedName~AetherAprs.Tests.Architecture"
 dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj --filter "FullyQualifiedName~StringsResourceTests"
+dotnet test AetherAprs.Tests/AetherAprs.Tests.csproj --filter "FullyQualifiedName~HeadlessBootTests"
 # add --no-build after a successful solution build
 ```
+
+`HeadlessBootTests` boots the shipped composition: the real `ServiceProviderFactory`, the
+real `IApplicationStartup` sequence, a real SQLite database in a temporary directory and
+the real `MainView` in a headless window. It is the only in-process test that would fail
+when a startup step breaks, because `App.RunStartupAsync` catches every failure and logs
+it instead of terminating the process (ADR-0036).
+
+The release artifact itself is exercised by `.github/workflows/e2e-boot.yml`, which
+publishes through `.github/scripts/build-release-apk.sh` (Release, trimmed, composite
+ReadyToRun) for the emulator's `android-x64` RID and runs
+`.github/scripts/android-boot-check.sh`. That script requires the launcher activity to be
+resumed, frames to have been drawn, a `SchemaVersion`-stamped settings document to be
+persisted, and logcat to hold no fatal exception. Set `ANDROID_RID` to override the
+script's default `android-arm64` when publishing for an emulator.
 
 Deploy to a connected device (this is the run shape `.vscode/tasks.json` uses; there is no
 desktop head and no `dotnet run`):

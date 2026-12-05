@@ -1,0 +1,163 @@
+# This file is part of AetherAprs
+# SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+# SPDX-License-Identifier: CC0-1.0
+name: End-to-End Boot
+
+on:
+  workflow_dispatch:
+
+  # Every release candidate is proven to boot before it is announced. The tag push
+  # starts this run and the release workflow independently; a red run here means the
+  # published APK is broken even though the release exists, so the tag must be deleted
+  # and replaced instead of republished.
+  push:
+    tags:
+      - 'v*'
+
+  # Catch a trimming, ReadyToRun or startup-order regression on the pull request that
+  # introduces it rather than on the tag. Only changes that can reach the shipped APK
+  # are worth the emulator minutes.
+  pull_request:
+    paths:
+      - 'AetherAprs/**'
+      - 'AetherAprs.Android/**'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - '.github/scripts/build-release-apk.sh'
+      - '.github/scripts/android-boot-check.sh'
+      - '.github/workflows/e2e-boot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The same build-tools version the release workflow pins, so the package this job
+  # installs is inspected by the tools that will sign the real release.
+  ANDROID_BUILD_TOOLS_VERSION: '34.0.0'
+  # An emulator is x86_64 and cannot install the arm64 package a release ships, so the
+  # same Release pipeline is published for the emulator's architecture. Trimming and
+  # composite ReadyToRun are identical; only the target ISA differs.
+  ANDROID_RID: android-x64
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  boot-release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The release script derives the version with `git describe --tags`.
+          fetch-depth: 0
+
+      # The emulator uses KVM for hardware acceleration; the runner grants it only
+      # after this rule is installed.
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Restore dependencies
+        run: dotnet restore AetherAprs.slnx
+
+      # The Release configuration is the one that ships, so the properties under test
+      # are the shipped ones: trimming on, composite ReadyToRun on, Release-only code
+      # paths compiled out. A Debug build would hide exactly the failures this job
+      # exists to catch.
+      - name: Build the release APK
+        run: |
+          set -euo pipefail
+          chmod +x .github/scripts/build-release-apk.sh .github/scripts/android-boot-check.sh
+          bash .github/scripts/build-release-apk.sh
+
+      - name: Locate the installable APK
+        id: apk
+        run: |
+          set -euo pipefail
+          # Publishing signs into the RID directory and copies the same file into
+          # publish/, so the signed package appears twice with one digest. Selecting
+          # every candidate by content keeps the check honest without guessing a path.
+          mapfile -t CANDIDATES < <(
+            find "AetherAprs.Android/bin/Release/net11.0-android/$ANDROID_RID" \
+              -type f -name "*-Signed.apk" | sort
+          )
+          declare -A DISTINCT=()
+          for candidate in "${CANDIDATES[@]}"; do
+            DISTINCT["$(sha256sum "$candidate" | cut -d' ' -f1)"]=1
+          done
+          if [ "${#DISTINCT[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one signed APK for $ANDROID_RID, found ${#DISTINCT[@]} distinct packages."
+            find AetherAprs.Android/bin/Release -type f -name "*.apk" || true
+            exit 1
+          fi
+          echo "apk_path=${CANDIDATES[0]}" >> "$GITHUB_OUTPUT"
+          ls -l "${CANDIDATES[0]}"
+
+      # Trimming and ReadyToRun are silent until the process starts, so the package is
+      # proven to contain the IL it needs before an emulator is started.
+      - name: Verify the package is trimmed and precompiled
+        run: |
+          set -euo pipefail
+          R2R_DIR="AetherAprs.Android/obj/Release/net11.0-android/$ANDROID_RID/R2R"
+          test -d "$R2R_DIR"
+          find "$R2R_DIR" -name '*.r2r.dll' -print -quit | grep -q .
+
+      - name: Boot the APK on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: true
+          emulator-boot-timeout: 600
+          # A headless software-rendered emulator still draws frames, which is what
+          # the boot check requires; hardware GPU is unavailable on the runner.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
+            -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r "${{ steps.apk.outputs.apk_path }}"
+            bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}"
+
+      # A failed step is only diagnosable with the device log, and the runner is gone
+      # once the job ends.
+      - name: Collect device log
+        if: always()
+        run: |
+          if adb devices | grep -q "emulator"; then
+            adb logcat -d > "$RUNNER_TEMP/emulator-logcat.txt" || true
+            adb shell dumpsys activity activities > "$RUNNER_TEMP/emulator-activities.txt" || true
+            adb shell dumpsys gfxinfo com.AetherRadio.AetherAprs > "$RUNNER_TEMP/emulator-gfxinfo.txt" || true
+          fi
+          mkdir -p artifacts
+          cp "$RUNNER_TEMP"/emulator-*.txt artifacts/ 2>/dev/null || true
+
+      - name: Upload the device log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-boot-logs
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
