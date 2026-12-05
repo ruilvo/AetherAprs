@@ -72,6 +72,21 @@ internal sealed class AppHarness : IDisposable
     public string DataDirectory => Data.Directory;
 
     /// <summary>
+    /// The settings document the Android package ships as an asset.
+    /// </summary>
+    public const string DefaultSettings = """
+        {
+          "Logging": {
+            "LogLevel": {
+              "Default": "Information",
+              "Microsoft": "Error",
+              "System": "Error"
+            }
+          }
+        }
+        """;
+
+    /// <summary>
     /// Boots the application and shows its shell.
     /// </summary>
     /// <param name="settingsJson">The settings document to seed the data directory with.</param>
@@ -117,6 +132,26 @@ internal sealed class AppHarness : IDisposable
         HeadlessUi.Settle();
         Window.UpdateLayout();
         HeadlessUi.Settle();
+    }
+
+    /// <summary>
+    /// Lets queued work finish, including continuations the page started.
+    /// </summary>
+    /// <remarks>
+    /// A command that posts its work back to the UI thread completes after the tap
+    /// returns, so an assertion made immediately afterwards can observe the state from
+    /// before the command ran. This drains the dispatcher a few times to let those
+    /// continuations land.
+    /// </remarks>
+    public async Task WaitForIdleAsync()
+    {
+        for (int pass = 0; pass < 10; pass++)
+        {
+            Settle();
+            await Task.Delay(20);
+        }
+
+        Settle();
     }
 
     /// <summary>
@@ -196,6 +231,46 @@ internal sealed class AppHarness : IDisposable
             .FirstOrDefault(block => block.IsVisible
                 && block.IsEffectivelyVisible
                 && string.Equals(block.Text, text, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Taps the page's back affordance: the button that carries the localized
+    /// <c>Back</c> accessible name.
+    /// </summary>
+    /// <remarks>
+    /// The control is identified the way a screen reader identifies it rather than by
+    /// its position, so a page that reorders its header does not silently point this at
+    /// a different action.
+    /// </remarks>
+    public void TapBack()
+    {
+        string back = AetherAprs.Localization.Strings.Get("Back");
+        TapNamedButton(back);
+    }
+
+    /// <summary>
+    /// Taps the visible button whose accessible name is <paramref name="name"/>.
+    /// </summary>
+    /// <remarks>
+    /// Icon-only buttons carry no text, so the accessible name is the only stable way to
+    /// reach them. It is also what a screen reader announces, which keeps the test
+    /// pointed at the control an operator would recognise.
+    /// </remarks>
+    public void TapNamedButton(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        Button target = Window.GetVisualDescendants()
+            .OfType<Button>()
+            .FirstOrDefault(button => button.IsEffectivelyVisible
+                && string.Equals(
+                    Avalonia.Automation.AutomationProperties.GetName(button),
+                    name,
+                    StringComparison.Ordinal))
+            ?? throw new InvalidOperationException(
+                $"{DescribeTree()}No visible button named '{name}'.");
+
+        Tap(target);
+    }
 
     /// <summary>Reads a line of the settings file the application persists.</summary>
     public string ReadSettingsFile()
