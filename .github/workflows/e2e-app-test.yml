@@ -46,7 +46,7 @@ jobs:
         run: dotnet build --no-restore -t:Package AetherAprs.Android/AetherAprs.Android.csproj -p:TargetFramework=net11.0-android -p:Configuration=Debug
 
       - name: Set up Android emulator
-        uses: ReactiveCircus/android-emulator-runner@f0d1ed2dcad93cb559caf4b2d1acee0396786f5e # v2.33.0
+        uses: ReactiveCircus/android-emulator-runner@v2.33.0
         with:
           api-level: ${{ matrix.api-level }}
           arch: ${{ matrix.arch }}
