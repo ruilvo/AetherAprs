@@ -201,17 +201,21 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            mkdir -p artifacts
+            # Absolute, because the action runs this script from a working directory of
+            # its choosing: a relative "artifacts" landed somewhere the upload step never
+            # looked, which is why a failed run shipped no evidence.
+            ARTIFACTS="$GITHUB_WORKSPACE/artifacts"
+            mkdir -p "$ARTIFACTS"
             # The device log is collected inside the emulator session, because the
             # emulator is torn down with this step. A later step that called adb would
             # block on a device that no longer exists.
-            trap 'bash .github/scripts/collect-device-log.sh artifacts || true' EXIT
+            trap 'bash .github/scripts/collect-device-log.sh "$ARTIFACTS" || true' EXIT
             adb install -r "${{ steps.apk.outputs.apk_path }}"
             # The check's own reasoning is the most useful artifact when it fails: it
             # says which assertion gave up and what the device reported, which is what
             # an empty logcat dump cannot.
             bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}" \
-              2>&1 | tee artifacts/boot-check.log
+              2>&1 | tee "$ARTIFACTS/boot-check.log"
 
       # The trap inside the emulator session collects the log while the device is alive,
       # but it cannot run when the action itself never got that far - for example when
@@ -219,13 +223,13 @@ jobs:
       # query is bounded, so a device that is gone reports instead of hanging.
       - name: Collect device log after the session
         if: always()
-        run: bash .github/scripts/collect-device-log.sh artifacts
+        run: bash .github/scripts/collect-device-log.sh "$GITHUB_WORKSPACE/artifacts"
 
       - name: Upload the device log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-boot-logs
-          path: artifacts/
+          path: ${{ github.workspace }}/artifacts/
           if-no-files-found: ignore
           retention-days: 14

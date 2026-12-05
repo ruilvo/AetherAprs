@@ -18,12 +18,15 @@ set -uo pipefail
 OUTPUT_DIR=${1:-artifacts}
 mkdir -p "$OUTPUT_DIR"
 
+# A summary is written in every case, so an uploaded artifact always states whether the
+# device was reachable. Without it, "the collector ran and found nothing" and "the
+# collector never ran" look identical in the artifact list.
+SUMMARY="$OUTPUT_DIR/collection-summary.txt"
+printf 'Collector started at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$SUMMARY"
+
 # A device that is not listed is not worth waiting for.
 if ! timeout 20 adb devices 2>/dev/null | grep -q "emulator"; then
-  # Say so in a file: an empty artifact directory is indistinguishable from a
-  # collector that ran and found nothing, and that ambiguity costs a whole rerun.
-  printf 'No emulator was attached when the log was collected.\n' \
-    > "$OUTPUT_DIR/COLLECTED-NOTHING.txt"
+  printf 'No emulator was attached; only files written earlier are present.\n' >> "$SUMMARY"
   echo "No emulator attached; nothing to collect." >&2
   exit 0
 fi
@@ -39,6 +42,9 @@ capture() {
   "timeout" 30 "$@" > "$path" 2>/dev/null
   if [ ! -s "$path" ]; then
     rm -f "$path"
+    printf 'empty: %s\n' "$name" >> "$SUMMARY"
+  else
+    printf 'captured: %s (%s bytes)\n' "$name" "$(wc -c < "$path")" >> "$SUMMARY"
   fi
 }
 
@@ -52,6 +58,11 @@ capture app-data.txt adb shell "ls -la /sdcard/Android/media/$PACKAGE"
 if [ -f "$OUTPUT_DIR/logcat.txt" ]; then
   grep -E "AetherAprs|DOTNET|AndroidRuntime|FATAL EXCEPTION|ANR in" "$OUTPUT_DIR/logcat.txt" \
     > "$OUTPUT_DIR/startup.txt" 2>/dev/null || true
+  if [ ! -s "$OUTPUT_DIR/startup.txt" ]; then
+    rm -f "$OUTPUT_DIR/startup.txt"
+    printf 'empty: startup.txt\n' >> "$SUMMARY"
+  fi
 fi
 
+printf 'Collector finished at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$SUMMARY"
 echo "Collected device diagnostics into $OUTPUT_DIR" >&2

@@ -122,12 +122,34 @@ public sealed class BootWorkflowTests
         // An empty artifact directory is indistinguishable from a collector that ran and
         // found nothing. The check's own output is teed into the artifacts so the reason
         // it gave up survives the emulator being torn down.
-        Assert.Contains("tee artifacts/boot-check.log", boot, StringComparison.Ordinal);
+        Assert.Contains("tee \"$ARTIFACTS/boot-check.log\"", boot, StringComparison.Ordinal);
 
         // The collector must say why it captured nothing rather than writing empty files.
         string collector = Read(".github/scripts/collect-device-log.sh");
-        Assert.Contains("COLLECTED-NOTHING", collector, StringComparison.Ordinal);
+        Assert.Contains("collection-summary.txt", collector, StringComparison.Ordinal);
         Assert.Contains("if [ ! -s \"$path\" ]", collector, StringComparison.Ordinal);
+
+        // The action runs the script from a working directory of its own choosing, so a
+        // relative artifact path can land where the upload never looks.
+        Assert.Contains("ARTIFACTS=\"$GITHUB_WORKSPACE/artifacts\"", boot, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheBlankShellCheckPollsInsteadOfSamplingOnce()
+    {
+        string script = Read(".github/scripts/android-boot-check.sh");
+
+        // A resumed activity has not necessarily drawn yet; on a software-rendered
+        // emulator the first frame can arrive seconds later. Sampling gfxinfo once, right
+        // after the resume check, reported a healthy app as a blank shell - and the
+        // diagnostic dump one second later showed the frame.
+        int loopStart = script.IndexOf("while [ $SECONDS -lt $deadline ]", StringComparison.Ordinal);
+        int loopEnd = script.IndexOf("done", loopStart, StringComparison.Ordinal);
+        Assert.True(loopStart >= 0 && loopEnd > loopStart, "the boot check no longer polls.");
+
+        string loop = script[loopStart..loopEnd];
+        Assert.Contains("Total frames rendered: [1-9]", loop, StringComparison.Ordinal);
+        Assert.Contains("rendered=true", loop, StringComparison.Ordinal);
     }
 
     [Fact]

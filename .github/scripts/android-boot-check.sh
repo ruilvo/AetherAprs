@@ -70,6 +70,7 @@ adb shell am start -W -n "$COMPONENT" >/dev/null
 deadline=$((SECONDS + BOOT_TIMEOUT_SECONDS))
 resumed=false
 persisted=false
+rendered=false
 
 while [ $SECONDS -lt $deadline ]; do
   if adb logcat -d | grep -Eq "FATAL EXCEPTION|beginning of crash|ANR in $PACKAGE"; then
@@ -96,7 +97,15 @@ while [ $SECONDS -lt $deadline ]; do
     persisted=true
   fi
 
-  if [ "$resumed" = true ] && [ "$persisted" = true ]; then
+  # Frames are polled, not sampled once. A resumed activity has not necessarily drawn
+  # yet: on a software-rendered emulator the first frame can land seconds later, and a
+  # single check here reported a healthy app as a blank shell.
+  if [ "$rendered" != true ] \
+    && adb shell dumpsys gfxinfo "$PACKAGE" | grep -Eq "Total frames rendered: [1-9]"; then
+    rendered=true
+  fi
+
+  if [ "$resumed" = true ] && [ "$persisted" = true ] && [ "$rendered" = true ]; then
     break
   fi
 
@@ -122,10 +131,12 @@ if [ "$resumed" != true ]; then
 fi
 
 # A resumed activity with a blank window still passes the checks above, so require the
-# activity to have rendered at least one frame.
-if ! adb shell dumpsys gfxinfo "$PACKAGE" | grep -Eq "Total frames rendered: [1-9]"; then
-  echo "::error::$PACKAGE resumed but rendered no frames, so the shell is blank."
-  adb shell dumpsys gfxinfo "$PACKAGE" | head -n 60 || true
+# activity to have rendered at least one frame. The polling loop above owns that
+# assertion; reaching here means it was observed.
+if [ "$rendered" != true ]; then
+  echo "::error::$PACKAGE resumed but rendered no frames within ${BOOT_TIMEOUT_SECONDS}s, so the shell is blank."
+  echo "--- gfxinfo counters the device reported ---"
+  adb shell dumpsys gfxinfo "$PACKAGE" | grep -E "Total frames rendered|Janky frames" || true
   adb logcat -d | tail -n 300 || true
   exit 1
 fi
