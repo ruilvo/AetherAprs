@@ -29,37 +29,31 @@ public sealed partial class MigrationTrimSafetyTests
     private const string DescriptorPath = "AetherAprs.Android/LinkDescription.Migrations.xml";
 
     [Fact]
-    public void EveryMigration_IsNamedByTheCatalog()
+    public void TheDescriptor_PreservesTheWholeMigrationsNamespace()
     {
-        IReadOnlyList<string> migrations = ReadMigrationTypes();
-        IReadOnlyList<string> named = ReadDescriptorTypes();
+        string descriptor = File.ReadAllText(Path.Combine(
+            SourceScanner.FindRepositoryRoot(),
+            DescriptorPath.Replace('/', Path.DirectorySeparatorChar)));
 
-        string[] missing = [.. migrations
-            .Where(name => !named.Contains(name, StringComparer.Ordinal))
-            .OrderBy(name => name, StringComparer.Ordinal)];
+        // Listing migrations one by one is not enough: EF reads each migration's column
+        // names by reflecting over the anonymous types the generated code passes to
+        // CreateTable, and those types cannot be named in a descriptor at all. Preserving
+        // the namespace covers both halves; naming only the migration classes leaves EF
+        // escaping a null column name.
+        Assert.Contains(
+            "<namespace fullname=\"AetherAprs.Data.Migrations\" preserve=\"all\" />",
+            descriptor,
+            StringComparison.Ordinal);
 
-        Assert.True(
-            missing.Length == 0,
-            "These migrations are not in " + DescriptorPath + ", so a trimmed release would delete them and "
-            + "boot without their tables: " + string.Join(", ", missing));
+        Assert.DoesNotContain("<type fullname=", descriptor, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheCatalog_DoesNotNameAMigrationThatNoLongerExists()
+    public void ThereAreMigrationsToPreserve()
     {
-        IReadOnlyList<string> migrations = ReadMigrationTypes();
-        IReadOnlyList<string> named = ReadDescriptorTypes();
-
-        string[] stale = [.. named
-            .Where(name => !migrations.Contains(name, StringComparer.Ordinal))
-            .OrderBy(name => name, StringComparer.Ordinal)];
-
-        // A stale name keeps a deleted type alive in the trimmer's view, so the catalog
-        // stops describing the migrations that actually ship.
-        Assert.True(
-            stale.Length == 0,
-            $"These types are rooted in {DescriptorPath} but no longer exist as migrations: "
-            + string.Join(", ", stale));
+        // A namespace entry is only meaningful while the namespace holds something; an
+        // empty migrations folder would make the rest of this file quietly vacuous.
+        Assert.NotEmpty(ReadMigrationTypes());
     }
 
     [Fact]
@@ -108,26 +102,7 @@ public sealed partial class MigrationTrimSafetyTests
         return names;
     }
 
-    /// <summary>Reads the type names the descriptor preserves.</summary>
-    private static IReadOnlyList<string> ReadDescriptorTypes()
-    {
-        string path = Path.Combine(
-            SourceScanner.FindRepositoryRoot(),
-            DescriptorPath.Replace('/', Path.DirectorySeparatorChar));
-
-        Assert.True(File.Exists(path), $"The trimmer descriptor is missing at {path}.");
-
-        return [.. DescriptorTypePattern()
-            .Matches(File.ReadAllText(path))
-            .Select(match => match.Groups["type"].Value.Split('.').Last())
-            .Distinct(StringComparer.Ordinal)];
-    }
-
     /// <summary>Matches a generated migration's class declaration.</summary>
     [GeneratedRegex(@"public\s+partial\s+class\s+(?<name>\w+)\s*:\s*Migration\b", RegexOptions.CultureInvariant)]
     private static partial Regex MigrationClassPattern();
-
-    /// <summary>Matches one preserved type entry in the descriptor.</summary>
-    [GeneratedRegex(@"<type\s+fullname=""(?<type>[^""]+)""", RegexOptions.CultureInvariant)]
-    private static partial Regex DescriptorTypePattern();
 }
