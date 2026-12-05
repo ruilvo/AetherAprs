@@ -130,8 +130,11 @@ public sealed class BootWorkflowTests
         Assert.Contains("if [ ! -s \"$path\" ]", collector, StringComparison.Ordinal);
 
         // The action runs the script from a working directory of its own choosing, so a
-        // relative artifact path can land where the upload never looks.
-        Assert.Contains("ARTIFACTS=\"$GITHUB_WORKSPACE/artifacts\"", boot, StringComparison.Ordinal);
+        // relative artifact path can land where the upload never looks. GITHUB_WORKSPACE
+        // is not exported into that shell either, so the path needs a fallback: expanding
+        // to nothing made mkdir fail before the check ran.
+        Assert.Contains("ARTIFACTS=\"${GITHUB_WORKSPACE:-$PWD}/artifacts\"", boot, StringComparison.Ordinal);
+        Assert.DoesNotContain("ARTIFACTS=\"$GITHUB_WORKSPACE/artifacts\"", boot, StringComparison.Ordinal);
     }
 
     [Fact]

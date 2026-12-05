@@ -203,8 +203,10 @@ jobs:
             set -euo pipefail
             # Absolute, because the action runs this script from a working directory of
             # its choosing: a relative "artifacts" landed somewhere the upload step never
-            # looked, which is why a failed run shipped no evidence.
-            ARTIFACTS="$GITHUB_WORKSPACE/artifacts"
+            # looked. GITHUB_WORKSPACE is not exported into this shell, so fall back to
+            # the directory the action checked out into rather than expanding to nothing
+            # - an empty path made mkdir fail before the check ever ran.
+            ARTIFACTS="${GITHUB_WORKSPACE:-$PWD}/artifacts"
             mkdir -p "$ARTIFACTS"
             # The device log is collected inside the emulator session, because the
             # emulator is torn down with this step. A later step that called adb would
