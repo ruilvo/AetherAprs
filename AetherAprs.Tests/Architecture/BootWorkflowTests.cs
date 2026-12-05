@@ -4,6 +4,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 using Xunit;
@@ -99,10 +100,73 @@ public sealed class BootWorkflowTests
         string workflow = Read(WorkflowRelativePath);
 
         // The runner disappears with the job, so a red run without the device log is
-        // not diagnosable at all.
+        // not diagnosable at all. The collection itself lives in the script, because it
+        // has to run inside the emulator session rather than after it.
         Assert.Contains("if: always()", workflow, StringComparison.Ordinal);
-        Assert.Contains("logcat -d", workflow, StringComparison.Ordinal);
+        Assert.Contains("collect-device-log.sh", workflow, StringComparison.Ordinal);
         Assert.Contains("upload-artifact", workflow, StringComparison.Ordinal);
+
+        string script = Read(".github/scripts/collect-device-log.sh");
+        Assert.Contains("logcat -d", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmulatorConfigurationIsASeparateReusableJob()
+    {
+        string workflow = Read(WorkflowRelativePath);
+
+        // Configuring the device and booting the app change at different rates: the
+        // image depends only on the API level and profile, while the APK changes on
+        // every commit. Splitting them lets the image be cached instead of rebuilt
+        // for every pull request.
+        Assert.Contains("prepare-emulator:", workflow, StringComparison.Ordinal);
+        Assert.Contains("needs: prepare-emulator", workflow, StringComparison.Ordinal);
+        Assert.Contains("actions/cache@", workflow, StringComparison.Ordinal);
+        Assert.Contains("cache-hit != 'true'", workflow, StringComparison.Ordinal);
+
+        // One definition of the device, so the cached image and the booted image cannot
+        // disagree about the API level or the profile.
+        Assert.Contains("EMULATOR_API_LEVEL", workflow, StringComparison.Ordinal);
+        Assert.Contains("EMULATOR_PROFILE", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("api-level: 34", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("profile: pixel", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDeviceLogIsCollectedInsideTheEmulatorSession()
+    {
+        string workflow = Read(WorkflowRelativePath);
+        string boot = GetStepBlock(workflow, "Boot the APK on an emulator");
+
+        // The emulator is torn down with the step that started it, so a later step that
+        // calls adb blocks on a device that no longer exists and hangs the job. The
+        // collection therefore runs from a trap inside the session.
+        Assert.Contains("collect-device-log.sh", boot, StringComparison.Ordinal);
+        Assert.Contains("trap", boot, StringComparison.Ordinal);
+
+        string[] laterSteps = [.. new[] { "Upload the device log" }
+            .Select(name => GetStepBlock(workflow, name))];
+        foreach (string step in laterSteps)
+        {
+            Assert.DoesNotContain("adb ", step, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void EveryDeviceQueryIsBounded()
+    {
+        string script = Read(".github/scripts/collect-device-log.sh");
+
+        // This script runs while the emulator is going away. An unbounded adb would wait
+        // for a device that is already gone and hang the job instead of explaining it.
+        string[] unbounded = [.. script.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => !line.StartsWith('#')
+                && line.Contains("adb ", StringComparison.Ordinal)
+                && !line.Contains("timeout ", StringComparison.Ordinal))];
+
+        Assert.Empty(unbounded);
+        Assert.Contains("timeout", script, StringComparison.Ordinal);
     }
 
     [Fact]

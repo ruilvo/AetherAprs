@@ -43,13 +43,63 @@ env:
   # same Release pipeline is published for the emulator's architecture. Trimming and
   # composite ReadyToRun are identical; only the target ISA differs.
   ANDROID_RID: android-x64
+  # One definition of the device both jobs use, so the image that is cached and the
+  # image that is booted can never disagree.
+  EMULATOR_API_LEVEL: '34'
+  EMULATOR_PROFILE: pixel_6
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
 
 jobs:
-  boot-release-apk:
+  # Configuring the emulator is its own job with no application code in it, so it can be
+  # cached and reused: the system image and the booted AVD change only when this
+  # configuration changes, while the APK changes on every commit.
+  prepare-emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+
+    steps:
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The AVD directory and the ADB keys are what a later job needs to skip creating
+      # an image. The key names the configuration that produced it, so a changed
+      # profile or API level produces a new image instead of reusing a stale one.
+      - name: Cache the emulator image
+        id: avd-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.EMULATOR_API_LEVEL }}-${{ env.EMULATOR_PROFILE }}-v1
+
+      - name: Create the emulator and save its boot snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.EMULATOR_API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ env.EMULATOR_PROFILE }}
+          force-avd-creation: false
+          emulator-boot-timeout: 600
+          disable-animations: false
+          # No -no-snapshot here: the point of this step is to leave a snapshot behind
+          # so the job that boots the app does not pay for a cold boot.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio
+            -no-boot-anim -camera-back none
+          script: echo "Emulator image prepared for caching."
+
+  boot-release-apk:
+    needs: prepare-emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Check out repository
@@ -57,15 +107,6 @@ jobs:
         with:
           # The release script derives the version with `git describe --tags`.
           fetch-depth: 0
-
-      # The emulator uses KVM for hardware acceleration; the runner grants it only
-      # after this rule is installed.
-      - name: Enable KVM access
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
 
       - name: Set up .NET
         uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
@@ -123,35 +164,30 @@ jobs:
       - name: Boot the APK on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ env.EMULATOR_API_LEVEL }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
-          force-avd-creation: true
+          profile: ${{ env.EMULATOR_PROFILE }}
+          # Reuse the image the first job created; creating it again would cost the
+          # cold boot this split exists to avoid.
+          force-avd-creation: false
           emulator-boot-timeout: 600
           # A headless software-rendered emulator still draws frames, which is what
           # the boot check requires; hardware GPU is unavailable on the runner.
+          # -no-snapshot-save keeps the cached snapshot pristine for the next run.
           emulator-options: >-
-            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
+            -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio
             -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             set -euo pipefail
+            mkdir -p artifacts
+            # The device log is collected inside the emulator session, because the
+            # emulator is torn down with this step. A later step that called adb would
+            # block on a device that no longer exists.
+            trap 'bash .github/scripts/collect-device-log.sh artifacts || true' EXIT
             adb install -r "${{ steps.apk.outputs.apk_path }}"
             bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}"
-
-      # A failed step is only diagnosable with the device log, and the runner is gone
-      # once the job ends.
-      - name: Collect device log
-        if: always()
-        run: |
-          if adb devices | grep -q "emulator"; then
-            adb logcat -d > "$RUNNER_TEMP/emulator-logcat.txt" || true
-            adb shell dumpsys activity activities > "$RUNNER_TEMP/emulator-activities.txt" || true
-            adb shell dumpsys gfxinfo com.AetherRadio.AetherAprs > "$RUNNER_TEMP/emulator-gfxinfo.txt" || true
-          fi
-          mkdir -p artifacts
-          cp "$RUNNER_TEMP"/emulator-*.txt artifacts/ 2>/dev/null || true
 
       - name: Upload the device log
         if: always()
