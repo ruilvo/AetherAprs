@@ -200,24 +200,11 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           script: |
-            set -euo pipefail
-            # Absolute, because the action runs this script from a working directory of
-            # its choosing: a relative "artifacts" landed somewhere the upload step never
-            # looked. GITHUB_WORKSPACE is not exported into this shell, so fall back to
-            # the directory the action checked out into rather than expanding to nothing
-            # - an empty path made mkdir fail before the check ever ran.
-            ARTIFACTS="${GITHUB_WORKSPACE:-$PWD}/artifacts"
-            mkdir -p "$ARTIFACTS"
-            # The device log is collected inside the emulator session, because the
-            # emulator is torn down with this step. A later step that called adb would
-            # block on a device that no longer exists.
-            trap 'bash .github/scripts/collect-device-log.sh "$ARTIFACTS" || true' EXIT
-            adb install -r "${{ steps.apk.outputs.apk_path }}"
-            # The check's own reasoning is the most useful artifact when it fails: it
-            # says which assertion gave up and what the device reported, which is what
-            # an empty logcat dump cannot.
-            bash .github/scripts/android-boot-check.sh "${{ steps.apk.outputs.apk_path }}" \
-              2>&1 | tee "$ARTIFACTS/boot-check.log"
+            # This action runs EVERY LINE of this block as a separate `sh -c`, so
+            # variables, `set` options and traps do not carry between lines. The whole
+            # sequence therefore has to be one line, and it delegates to a script file
+            # where ordinary shell rules apply.
+            bash .github/scripts/run-emulator-boot.sh "${{ steps.apk.outputs.apk_path }}"
 
       # The trap inside the emulator session collects the log while the device is alive,
       # but it cannot run when the action itself never got that far - for example when

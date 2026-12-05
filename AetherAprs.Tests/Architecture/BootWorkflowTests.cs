@@ -89,12 +89,14 @@ public sealed class BootWorkflowTests
     {
         string workflow = Read(WorkflowRelativePath);
         string install = GetStepBlock(workflow, "Boot the APK on an emulator");
+        string runner = Read(".github/scripts/run-emulator-boot.sh");
 
         // A signed release package is the only one a device accepts, and the job must
         // boot the same file it located rather than rebuilding it inside the sandbox.
         Assert.Contains("steps.apk.outputs.apk_path", install, StringComparison.Ordinal);
         Assert.Contains("*-Signed.apk", Read(WorkflowRelativePath), StringComparison.Ordinal);
-        Assert.Contains("android-boot-check.sh", install, StringComparison.Ordinal);
+        Assert.Contains("android-boot-check.sh", runner, StringComparison.Ordinal);
+        Assert.Contains("adb install -r", runner, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -122,19 +124,29 @@ public sealed class BootWorkflowTests
         // An empty artifact directory is indistinguishable from a collector that ran and
         // found nothing. The check's own output is teed into the artifacts so the reason
         // it gave up survives the emulator being torn down.
-        Assert.Contains("tee \"$ARTIFACTS/boot-check.log\"", boot, StringComparison.Ordinal);
+        Assert.Contains("run-emulator-boot.sh", boot, StringComparison.Ordinal);
 
         // The collector must say why it captured nothing rather than writing empty files.
         string collector = Read(".github/scripts/collect-device-log.sh");
         Assert.Contains("collection-summary.txt", collector, StringComparison.Ordinal);
         Assert.Contains("if [ ! -s \"$path\" ]", collector, StringComparison.Ordinal);
 
-        // The action runs the script from a working directory of its own choosing, so a
-        // relative artifact path can land where the upload never looks. GITHUB_WORKSPACE
-        // is not exported into that shell either, so the path needs a fallback: expanding
-        // to nothing made mkdir fail before the check ran.
-        Assert.Contains("ARTIFACTS=\"${GITHUB_WORKSPACE:-$PWD}/artifacts\"", boot, StringComparison.Ordinal);
-        Assert.DoesNotContain("ARTIFACTS=\"$GITHUB_WORKSPACE/artifacts\"", boot, StringComparison.Ordinal);
+        // The emulator action runs every line of its `script` input as a separate
+        // `sh -c`, so variables, `set` options and EXIT traps do not survive between
+        // lines. Anything multi-line must live in a script file instead: inline, the
+        // trap was lost and the artifact path expanded to nothing.
+        Assert.Contains("run-emulator-boot.sh", boot, StringComparison.Ordinal);
+
+        int scriptLines = boot.Split('\n')
+            .Count(line => line.TrimStart().StartsWith("set ", StringComparison.Ordinal));
+        Assert.True(
+            scriptLines == 0,
+            "The emulator script must not set shell options inline; the action runs each line separately.");
+
+        string runner = Read(".github/scripts/run-emulator-boot.sh");
+        Assert.Contains("trap collect EXIT", runner, StringComparison.Ordinal);
+        Assert.Contains("BASH_SOURCE", runner, StringComparison.Ordinal);
+        Assert.Contains("tee \"$ARTIFACTS/boot-check.log\"", runner, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -187,12 +199,14 @@ public sealed class BootWorkflowTests
     {
         string workflow = Read(WorkflowRelativePath);
         string boot = GetStepBlock(workflow, "Boot the APK on an emulator");
+        string runner = Read(".github/scripts/run-emulator-boot.sh");
 
         // The emulator is torn down with the step that started it, so a later step that
         // calls adb blocks on a device that no longer exists and hangs the job. The
         // collection therefore runs from a trap inside the session.
-        Assert.Contains("collect-device-log.sh", boot, StringComparison.Ordinal);
-        Assert.Contains("trap", boot, StringComparison.Ordinal);
+        Assert.Contains("collect-device-log.sh", runner, StringComparison.Ordinal);
+        Assert.Contains("trap", runner, StringComparison.Ordinal);
+        Assert.Contains("run-emulator-boot.sh", boot, StringComparison.Ordinal);
 
         string[] laterSteps = [.. new[] { "Upload the device log" }
             .Select(name => GetStepBlock(workflow, name))];
