@@ -130,6 +130,11 @@ public sealed class BootWorkflowTests
         Assert.Contains("EMULATOR_PROFILE", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("api-level: 34", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("profile: pixel", workflow, StringComparison.Ordinal);
+
+        // The jobs run on different machines, so preparing the image in one job only
+        // helps the other if it restores the same cache entry. A miss must fail rather
+        // than quietly create a second AVD, which would make the split pointless.
+        Assert.Contains("fail-on-cache-miss: true", workflow, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -119,6 +119,19 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore AetherAprs.slnx
 
+      # Jobs run on different machines, so the image prepared by the previous job is
+      # only here if this job restores the same cache entry. A miss is fatal rather
+      # than a silent cold boot: without it the boot below would create its own AVD and
+      # the split would have bought nothing.
+      - name: Restore the emulator image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.EMULATOR_API_LEVEL }}-${{ env.EMULATOR_PROFILE }}-v1
+          fail-on-cache-miss: true
+
       # The Release configuration is the one that ships, so the properties under test
       # are the shipped ones: trimming on, composite ReadyToRun on, Release-only code
       # paths compiled out. A Debug build would hide exactly the failures this job
