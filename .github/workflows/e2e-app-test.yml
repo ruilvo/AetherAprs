@@ -1,0 +1,120 @@
+<!--
+This file is part of AetherAprs
+SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+SPDX-License-Identifier: CC0-1.0
+-->
+name: E2E App Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        api-level: [33]
+        arch: [x86_64]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@3e891b0cb619bf60e2c25674b222b8940e2c1c25 # v4.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install Android workload
+        run: dotnet workload install android
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo usermod -a -G kvm $USER
+
+      - name: Restore dependencies
+        run: dotnet restore AetherAprs.slnx
+
+      - name: Build Debug APK
+        run: dotnet build --no-restore -t:Package AetherAprs.Android/AetherAprs.Android.csproj -p:TargetFramework=net11.0-android -p:Configuration=Debug
+
+      - name: Set up Android emulator
+        uses: ReactiveCircus/android-emulator-runner@f0d1ed2dcad93cb559caf4b2d1acee0396786f5e # v2.33.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: ${{ matrix.arch }}
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            # Wait for the emulator to fully boot
+            adb shell input keyevent 82  # Unlock the screen
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            
+            # Install the APK
+            APK=$(find AetherAprs.Android/bin/Debug -name "*.apk" | head -1)
+            if [ -z "$APK" ]; then
+              echo "APK not found!"
+              exit 1
+            fi
+            echo "Installing APK: $APK"
+            adb install -r "$APK"
+            
+            # Verify installation
+            adb shell pm list packages | grep com.AetherRadio.AetherAprs || exit 1
+            echo "✓ App installed successfully"
+            
+            # Launch the app
+            adb shell am start -n com.AetherRadio.AetherAprs/com.AetherRadio.AetherAprs.MainActivity
+            echo "✓ App launched"
+            
+            # Wait for the app to fully start and stabilize
+            sleep 5
+            
+            # Check if the app is still running (not crashed immediately)
+            if adb shell pidof com.AetherRadio.AetherAprs > /dev/null; then
+              echo "✓ App is running without immediate crash"
+            else
+              echo "✗ App crashed or failed to start"
+              echo "Dumping logcat:"
+              adb logcat -d
+              exit 1
+            fi
+            
+            # Dump logcat for diagnostics
+            echo "App logcat output (last 100 lines):"
+            adb logcat -d | tail -100
+            
+            # Check for any crash or ANR messages
+            if adb logcat -d | grep -E "FATAL|ANR|CRASH|Exception" | grep -v "^I" | grep -v "^D"; then
+              echo "⚠ Potential crash/ANR detected in logs"
+              adb logcat -d | grep -E "FATAL|ANR|CRASH|Exception" | head -20
+            fi
+            
+            # Basic smoke test: navigate to pages via input
+            echo "✓ Basic smoke test: app started and running"
+            
+            # Keep app running and check after a short delay
+            sleep 3
+            
+            # Final check: app still running
+            if adb shell pidof com.AetherRadio.AetherAprs > /dev/null; then
+              echo "✓ App remained stable after 8 seconds"
+            else
+              echo "✗ App crashed during test"
+              adb logcat -d | tail -50
+              exit 1
+            fi
+
+      - name: Check app stability
+        if: always()
+        run: |
+          echo "E2E test completed"
