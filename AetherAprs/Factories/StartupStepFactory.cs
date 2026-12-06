@@ -78,14 +78,15 @@ internal static class StartupStepFactory
             new StartupStep("permissions", cancellationToken =>
                 RequestStartupPermissionsAsync(services, cancellationToken), isRequired: false),
 
+            // The burst above already asked for location and background location, so
+            // this step starts tracking without prompting again. Before the burst
+            // covered every permission, this step was where location was asked for, and
+            // keeping requestPermission: true here would show the operator the same
+            // dialog a second time on every launch.
             new StartupStep("location", cancellationToken =>
                 StartLocationTrackingAsync(services, cancellationToken), isRequired: false),
 
-            // Background location can only be asked for once the foreground grant
-            // is held, so it follows the step that acquires it. A refusal limits
-            // tracking in the background; it does not stop the application.
-            new StartupStep("background-location", cancellationToken =>
-                RequestBackgroundLocationAsync(services, cancellationToken), isRequired: false),            // Deferred retention work, so it never competes with the steps above.
+            // Deferred retention work, so it never competes with the steps above.
             new StartupStep("maintenance", cancellationToken =>
                 services.GetRequiredService<IDatabaseMaintenanceWorker>().StartAsync(cancellationToken),
                 isRequired: false),
@@ -139,17 +140,8 @@ internal static class StartupStepFactory
     private static async Task StartLocationTrackingAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await services.GetRequiredService<HomeViewModel>().StartLocationTrackingAsync().ConfigureAwait(false);
-    }
-
-    private static async Task RequestBackgroundLocationAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // The adapter reports the outcome to the attention banner itself, so a
-        // permanent refusal tells the operator to use the application settings.
-        await services.GetRequiredService<IPermissionService>()
-            .RequestAsync(PermissionKind.BackgroundLocation, cancellationToken)
+        await services.GetRequiredService<HomeViewModel>()
+            .StartLocationTrackingAsync(requestPermission: false)
             .ConfigureAwait(false);
     }
 }

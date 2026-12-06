@@ -129,6 +129,23 @@ public sealed class StartupPermissionsTests
     }
 
     [Fact]
+    public void AllRequestedKinds_IsAsTheOperatorIsAsked()
+    {
+        // Pinned as a sequence, not a set: the order is what makes the operator's
+        // experience coherent, and a permission silently moving is a behaviour change.
+        Assert.Equal(
+            [
+                PermissionKind.Notifications,
+                PermissionKind.Bluetooth,
+                PermissionKind.Audio,
+                PermissionKind.Location,
+                PermissionKind.BackgroundLocation,
+                PermissionKind.BatteryOptimization
+            ],
+            StartupPermissions.AllRequestedKinds);
+    }
+
+    [Fact]
     public async Task RequestAsync_WhenAPermissionIsBlocked_ReportsItForTheOperator()
     {
         IPermissionService permissions = AllowAll();
