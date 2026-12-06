@@ -160,12 +160,13 @@ public class PacketsViewModelTests : TestFixtureBase
         // Act - Trigger packet stored event
         _packetStorageService.PacketStored += Raise.EventWith(EventArgs.Empty);
 
-        // Wait for the update to process - poll with timeout since ViewModel uses Dispatcher.UIThread.Post
-        TimeSpan timeout = TimeSpan.FromSeconds(3);
-        Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-        while (viewModel.Packets.Count == initialCount && sw.Elapsed < timeout)
+        // The event schedules a debounced reload rather than applying it inline, and the
+        // view model exposes that reload precisely so a test can await it. Polling the
+        // collection instead made this depend on how fast the machine drains the
+        // continuation, which failed once under load.
+        if (viewModel.PendingReload is { } reload)
         {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            await reload.WaitAsync(TestTimeouts.TestTimeout, TestContext.Current.CancellationToken);
         }
 
         // Assert - Packets collection was updated with the new packet
