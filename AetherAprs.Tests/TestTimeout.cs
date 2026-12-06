@@ -13,4 +13,16 @@ namespace AetherAprs.Tests;
 public static class TestTimeouts
 {
     public static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// A wait that polls for a background continuation to land.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="TestTimeout"/> is the right budget for asserting that work already
+    /// finished. A poll loop is different: it spends its deadline in wall-clock time
+    /// while a shared CI runner can be several times slower than a developer machine, so
+    /// a test that passed locally fails on the tag run with no code change. Polling
+    /// waits get a wider budget, so load changes the duration rather than the outcome.
+    /// </remarks>
+    public static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(30);
 }

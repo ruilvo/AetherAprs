@@ -134,7 +134,7 @@ public sealed class MainViewModelTests
         navigation.RaiseCurrentChanged(fixture.PacketsViewModel);
 
         // The page owns what to load; the shell only asks once it is on screen.
-        await loadRequested.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await loadRequested.Task.WaitAsync(TestTimeouts.PollTimeout, TestContext.Current.CancellationToken);
     }
 
     private static MainViewModel CreateFixture(

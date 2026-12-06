@@ -352,7 +352,7 @@ public sealed class PortServiceReceivePipelineTests
             await service.SetPortEnabledAsync(portId, true);
 
             await digipeater.Entered.Task.WaitAsync(
-                TimeSpan.FromSeconds(3),
+                TestTimeouts.PollTimeout,
                 TestContext.Current.CancellationToken);
             await allPublished.Task.WaitAsync(
                 TimeSpan.FromSeconds(3),
@@ -444,7 +444,7 @@ public sealed class PortServiceReceivePipelineTests
 
     private static async Task<bool> WaitForDropReasonAsync(RecordingDiagnosticSink diagnostics, string reason)
     {
-        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+        DateTime deadline = DateTime.UtcNow + TestTimeouts.PollTimeout;
         while (!diagnostics.Events.Any(
                    diagnosticEvent => diagnosticEvent.State == "Dropped" && diagnosticEvent.Reason == reason))
         {

@@ -19,7 +19,17 @@ namespace AetherAprs.Tests.Helpers;
 /// </summary>
 public sealed class UiThreadPump : SynchronizationContext, IDisposable
 {
-    private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// How long <see cref="Drain"/> waits for the work to finish.
+    /// </summary>
+    /// <remarks>
+    /// The pump's job is to decide which thread a continuation resumes on, not to
+    /// enforce a performance budget. A five-second deadline was tight enough that a
+    /// loaded CI runner timed the drain out while the same test passed locally in
+    /// milliseconds, so this uses the shared polling budget and leaves the work's own
+    /// timeout to the test that owns it.
+    /// </remarks>
+    private static readonly TimeSpan DrainTimeout = TestTimeouts.PollTimeout;
 
     private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _pending = new();
     private readonly SynchronizationContext? _previous;
