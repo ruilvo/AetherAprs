@@ -100,8 +100,7 @@ internal static class TestPortService
                 ingest,
                 digipeat,
                 telemetry,
-                NullLogger<PortService>.Instance,
-                collaborators.PermissionPrompter),
+                NullLogger<PortService>.Instance),
             telemetry);
     }
 
@@ -116,8 +115,6 @@ internal static class TestPortService
         public required IDigipeaterService DigipeaterService { get; init; }
 
         public required IKeepAliveService KeepAliveService { get; init; }
-
-        public IPortPermissionPrompter? PermissionPrompter { get; init; }
 
         public IDiagnosticEventSink? DiagnosticSink { get; init; }
 

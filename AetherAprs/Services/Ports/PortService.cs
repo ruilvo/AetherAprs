@@ -45,7 +45,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
     private readonly IDigipeatRouter _digipeatRouter;
     private readonly IRuntimePortTelemetry _telemetry;
     private readonly ILogger<PortService> _logger;
-    private readonly IPortPermissionPrompter? _permissionPrompter;
 
     /// <summary>
     /// How long a caller waiting on the first connect attempt is held before it is
@@ -69,8 +68,7 @@ public sealed class PortService : IPortService, IAsyncDisposable
         IPacketIngestPipeline ingestPipeline,
         IDigipeatRouter digipeatRouter,
         IRuntimePortTelemetry telemetry,
-        ILogger<PortService> logger,
-        IPortPermissionPrompter? permissionPrompter = null)
+        ILogger<PortService> logger)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(sessionManager);
@@ -89,7 +87,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
         _digipeatRouter = digipeatRouter;
         _telemetry = telemetry;
         _logger = logger;
-        _permissionPrompter = permissionPrompter;
 
         _configuration.PortsChanged += OnPortsChanged;
         _sessionManager.PacketReceived += OnSessionPacketReceived;
@@ -120,7 +117,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
 
         if (port.IsEnabled)
         {
-            await RequestPortPermissionsAsync(port).ConfigureAwait(false);
             _ = await StartAndWaitForFirstAttemptAsync(port.Id).ConfigureAwait(false);
         }
     }
@@ -153,13 +149,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
             "Restarting port {PortName} ({PortId}) after a settings update.",
             updated.Name,
             updated.Id);
-
-        // A settings edit can move the port onto a transport that still lacks its
-        // runtime permission.
-        if (updated.IsEnabled)
-        {
-            await RequestPortPermissionsAsync(updated).ConfigureAwait(false);
-        }
 
         // The running session was built from the previous settings, so it is stopped
         // before the new ones are used. The supervisor serializes this against its
@@ -226,10 +215,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
         // running, which supervision and startup both rely on.
         if (enabled)
         {
-            // Permission belongs to the feature: a port the operator enables after
-            // launch is asked about now, not only during the startup burst.
-            await RequestPortPermissionsAsync(current).ConfigureAwait(false);
-
             PortSessionStatus status = await StartAndWaitForFirstAttemptAsync(current.Id).ConfigureAwait(false);
 
             if (status.State is PortSessionState.Degraded)
@@ -277,34 +262,6 @@ public sealed class PortService : IPortService, IAsyncDisposable
         }
 
         _telemetry.ReportTransmitted(id, packet);
-    }
-
-    /// <summary>
-    /// Asks for the runtime permissions the port needs, without letting a prompt
-    /// failure block the operator's configuration change. A denied permission still
-    /// surfaces through the session start and the attention banner.
-    /// </summary>
-    private async Task RequestPortPermissionsAsync(PortConfig port)
-    {
-        if (_permissionPrompter is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await _permissionPrompter
-                .RequestForPortAsync(port, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(
-                exception,
-                "Could not request runtime permissions for port {PortName} ({PortId}).",
-                port.Name,
-                port.Id);
-        }
     }
 
     /// <summary>

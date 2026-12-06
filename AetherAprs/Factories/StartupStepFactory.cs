@@ -31,7 +31,7 @@ namespace AetherAprs.Factories;
 /// </remarks>
 internal static class StartupStepFactory
 {
-    private const string PortPermissionLoggerCategory = "AetherAprs.Services.Startup.PortPermissions";
+    private const string PermissionLoggerCategory = "AetherAprs.Services.Startup.Permissions";
 
     /// <summary>
     /// Builds the startup steps for a configured service provider.
@@ -67,10 +67,16 @@ internal static class StartupStepFactory
             new StartupStep("ports", cancellationToken =>
                 services.GetRequiredService<IPortService>().InitializeAsync(cancellationToken)),
 
-            // Permission prompts are optional: a denied permission degrades the
-            // feature that needs it, it does not stop the application.
+            // Every runtime permission is asked for here, once, at launch. Android shows
+            // one dialog at a time, so this is the only moment the operator sees them as
+            // a single request; prompting later turns a permission into an interruption
+            // in the middle of an action. The burst is not derived from the configured
+            // ports: the map needs location before any port exists.
+            //
+            // Optional: a denied permission degrades the feature that needs it, it does
+            // not stop the application.
             new StartupStep("permissions", cancellationToken =>
-                RequestPortPermissionsAsync(services, cancellationToken), isRequired: false),
+                RequestStartupPermissionsAsync(services, cancellationToken), isRequired: false),
 
             new StartupStep("location", cancellationToken =>
                 StartLocationTrackingAsync(services, cancellationToken), isRequired: false),
@@ -123,11 +129,10 @@ internal static class StartupStepFactory
         return services.GetRequiredService<IStorageHealthMonitor>().StartAsync(cancellationToken);
     }
 
-    private static Task RequestPortPermissionsAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        PortStartupPermissions.RequestAsync(
-            services.GetRequiredService<IPortService>().Ports,
+    private static Task RequestStartupPermissionsAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        StartupPermissions.RequestAsync(
             services.GetRequiredService<IPermissionService>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(PortPermissionLoggerCategory),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(PermissionLoggerCategory),
             cancellationToken,
             services.GetService<IPermissionAttentionReporter>());
 

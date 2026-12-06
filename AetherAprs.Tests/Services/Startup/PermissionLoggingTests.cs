@@ -41,8 +41,7 @@ public sealed class PermissionLoggingTests
                     ? PermissionRequestResult.Denied(PermissionKind.Notifications)
                     : PermissionRequestResult.Granted(call.Arg<PermissionKind>())));
 
-        await PortStartupPermissions.RequestAsync(
-            [CreateSensitiveAprsIsPort(), CreateSensitiveKissPort()],
+        await StartupPermissions.RequestAsync(
             permissions,
             logger,
             TestContext.Current.CancellationToken);
@@ -69,8 +68,7 @@ public sealed class PermissionLoggingTests
         permissions.RequestAsync(Arg.Any<PermissionKind>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(PermissionRequestResult.Granted(call.Arg<PermissionKind>())));
 
-        await PortStartupPermissions.RequestAsync(
-            [CreateSensitiveAprsIsPort(), CreateSensitiveKissPort()],
+        await StartupPermissions.RequestAsync(
             permissions,
             logger,
             TestContext.Current.CancellationToken);

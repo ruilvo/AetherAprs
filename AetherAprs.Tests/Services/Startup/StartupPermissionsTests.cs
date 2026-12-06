@@ -1,0 +1,158 @@
+// This file is part of AetherAprs
+// SPDX-FileCopyrightText: 2026 Rui Oliveira <ruimail24@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+using AetherAprs.Services.Platform;
+using AetherAprs.Services.Startup;
+
+using Microsoft.Extensions.Logging.Abstractions;
+
+using NSubstitute;
+
+using Xunit;
+
+namespace AetherAprs.Tests.Services.Startup;
+
+/// <summary>
+/// The launch burst asks for every permission the application can use, whatever is
+/// configured, so the operator answers them once instead of meeting them as
+/// interruptions later.
+/// </summary>
+public sealed class StartupPermissionsTests
+{
+    [Fact]
+    public async Task RequestAsync_AsksForEveryPermissionTheApplicationCanUse()
+    {
+        IPermissionService permissions = AllowAll();
+        List<PermissionKind> requested = [];
+        permissions.RequestAsync(Arg.Any<PermissionKind>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                requested.Add(call.Arg<PermissionKind>());
+                return Task.FromResult(PermissionRequestResult.Granted(call.Arg<PermissionKind>()));
+            });
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // Every member of the enum, so a permission added later is requested without
+        // this test having to be updated to know about it.
+        Assert.Equal(Enum.GetValues<PermissionKind>().Order(), requested.Order());
+    }
+
+    [Fact]
+    public async Task RequestAsync_IncludesLocationAndBattery_WhichNoPortRequires()
+    {
+        IPermissionService permissions = AllowAll();
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // Location feeds the map on the first frame, and the battery exemption is what
+        // keeps tracking alive in the background; neither belongs to a port, and both
+        // were silently dropped when the burst was derived from enabled ports.
+        await permissions.Received(1).RequestAsync(PermissionKind.Location, Arg.Any<CancellationToken>());
+        await permissions.Received(1).RequestAsync(PermissionKind.BatteryOptimization, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RequestAsync_AsksOncePerKind()
+    {
+        IPermissionService permissions = AllowAll();
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // A duplicate would show the operator the same dialog twice.
+        Assert.Equal(
+            StartupPermissions.AllRequestedKinds.Count,
+            StartupPermissions.AllRequestedKinds.Distinct().Count());
+        await permissions.Received(1).RequestAsync(PermissionKind.Location, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RequestAsync_AsksBackgroundLocationAfterForegroundLocation()
+    {
+        IPermissionService permissions = AllowAll();
+        List<PermissionKind> requested = [];
+        permissions.RequestAsync(Arg.Any<PermissionKind>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                requested.Add(call.Arg<PermissionKind>());
+                return Task.FromResult(PermissionRequestResult.Granted(call.Arg<PermissionKind>()));
+            });
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // Android only offers the "all the time" option once fine location is granted,
+        // so asking in the other order shows the operator a settings page that explains
+        // nothing.
+        Assert.True(
+            requested.IndexOf(PermissionKind.Location) < requested.IndexOf(PermissionKind.BackgroundLocation),
+            $"Location must be asked before background location, but the order was {string.Join(", ", requested)}.");
+    }
+
+    [Theory]
+    [InlineData(PermissionOutcome.Denied)]
+    [InlineData(PermissionOutcome.PermanentlyDenied)]
+    [InlineData(PermissionOutcome.Unavailable)]
+    public async Task RequestAsync_AnUnmetPermission_DoesNotSkipTheNextRequest(PermissionOutcome outcome)
+    {
+        IPermissionService permissions = AllowAll();
+        permissions.RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new PermissionRequestResult(PermissionKind.Bluetooth, outcome)));
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // A refusal of one permission must not silently drop the rest of the burst.
+        await permissions.Received(1).RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>());
+        await permissions.Received(1).RequestAsync(PermissionKind.Audio, Arg.Any<CancellationToken>());
+        await permissions.Received(1).RequestAsync(PermissionKind.Location, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RequestAsync_WhenAPermissionIsBlocked_ReportsItForTheOperator()
+    {
+        IPermissionService permissions = AllowAll();
+        permissions.RequestAsync(PermissionKind.Location, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(PermissionRequestResult.PermanentlyDenied(PermissionKind.Location)));
+        PermissionAttentionService attention = new();
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken,
+            attention);
+
+        PermissionAttention reported = Assert.Single(
+            attention.Outstanding,
+            entry => entry.Kind == PermissionKind.Location);
+        Assert.True(reported.RequiresApplicationSettings);
+    }
+
+    private static IPermissionService AllowAll()
+    {
+        IPermissionService permissions = Substitute.For<IPermissionService>();
+        permissions.RequestAsync(Arg.Any<PermissionKind>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(PermissionRequestResult.Granted(call.Arg<PermissionKind>())));
+        return permissions;
+    }
+}

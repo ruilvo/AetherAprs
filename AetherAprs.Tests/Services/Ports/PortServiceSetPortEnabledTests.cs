@@ -57,74 +57,9 @@ public sealed class PortServiceSetPortEnabledTests
         Assert.False(service.Ports.Single(p => p.Id == portId).IsEnabled);
     }
 
-    [Fact]
-    public async Task SetPortEnabledAsync_EnablingPort_RequestsThePortsPermissions()
-    {
-        Guid portId = Guid.NewGuid();
-        PortConfig port = new()
-        {
-            Id = portId,
-            Name = "KISS",
-            IsEnabled = false,
-            IsTx = true,
-            TypeSettings = new KissSettings
-            {
-                Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
-            }
-        };
-        using TempAppDatabase db = TempAppDatabase.Create(port);
-        IPortPermissionPrompter prompter = Substitute.For<IPortPermissionPrompter>();
-        prompter.RequestForPortAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        PortService service = await CreateAndInitializeServiceAsync(
-            db,
-            new TrackingKissStreamFactory(),
-            prompter);
-
-        await service.SetPortEnabledAsync(portId, true);
-
-        await prompter.Received(1).RequestForPortAsync(
-            Arg.Is<PortConfig>(candidate => candidate.Id == portId),
-            Arg.Any<CancellationToken>());
-
-        await service.SetPortEnabledAsync(portId, false);
-    }
-
-    [Fact]
-    public async Task SetPortEnabledAsync_PermissionPromptFails_StillEnablesThePort()
-    {
-        Guid portId = Guid.NewGuid();
-        PortConfig port = new()
-        {
-            Id = portId,
-            Name = "KISS",
-            IsEnabled = false,
-            IsTx = true,
-            TypeSettings = new KissSettings
-            {
-                Transport = new TcpKissTransportSettings { Host = "127.0.0.1", Port = 8001 }
-            }
-        };
-        using TempAppDatabase db = TempAppDatabase.Create(port);
-        IPortPermissionPrompter prompter = Substitute.For<IPortPermissionPrompter>();
-        prompter.RequestForPortAsync(Arg.Any<PortConfig>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("prompt host is gone")));
-        PortService service = await CreateAndInitializeServiceAsync(
-            db,
-            new TrackingKissStreamFactory(),
-            prompter);
-
-        await service.SetPortEnabledAsync(portId, true);
-
-        Assert.True(service.Ports.Single(p => p.Id == portId).IsEnabled);
-
-        await service.SetPortEnabledAsync(portId, false);
-    }
-
     private static PortService CreateService(
         TempAppDatabase db,
-        IKissStreamFactory? kissStreamFactory = null,
-        IPortPermissionPrompter? permissionPrompter = null)
+        IKissStreamFactory? kissStreamFactory = null)
     {
         kissStreamFactory ??= new KissStreamFactory([new TcpKissStreamConnector()]);
         IPacketStorageService mockPacketStorage = Substitute.For<IPacketStorageService>();
@@ -144,17 +79,15 @@ public sealed class PortServiceSetPortEnabledTests
             {
                 PacketStorageService = mockPacketStorage,
                 DigipeaterService = mockDigipeater,
-                KeepAliveService = mockKeepAliveService,
-                PermissionPrompter = permissionPrompter
+                KeepAliveService = mockKeepAliveService
             });
     }
 
     private static async Task<PortService> CreateAndInitializeServiceAsync(
         TempAppDatabase db,
-        IKissStreamFactory? kissStreamFactory = null,
-        IPortPermissionPrompter? permissionPrompter = null)
+        IKissStreamFactory? kissStreamFactory = null)
     {
-        PortService service = CreateService(db, kissStreamFactory, permissionPrompter);
+        PortService service = CreateService(db, kissStreamFactory);
         await service.InitializeAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return service;
     }
