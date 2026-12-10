@@ -23,7 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <StackPanel Grid.Row="0" Classes="PageHeader" Margin="16,16,16,0">
       <TextBlock Text="{Binding Title}" Classes="PageTitle" />
 
-      <TextBox Text="{Binding DestinationAddress}"
+      <TextBox x:Name="DestinationBox"
+               Text="{Binding DestinationAddress}"
                IsEnabled="{Binding IsDestinationEditable}"
                MaxLength="12"
                PlaceholderText="{loc:Loc DestinationAddressPlaceholder}"
@@ -111,6 +112,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <avalonia:MaterialIcon Kind="CommentText" Width="24" Height="24" />
         </Button>
         <TextBox Grid.Column="1"
+                 x:Name="MessageTextBox"
                  Text="{Binding MessageText}"
                  PlaceholderText="{loc:Loc MessageTextPlaceholder}"
                  AcceptsReturn="False"

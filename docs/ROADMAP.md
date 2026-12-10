@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 | Date | 2026-12-02 |
 | Author | Rui Oliveira |
 | Scope | Nine phases, T-001 through T-121 |
-| Decisions | 37 ADRs in `docs/adr/` |
+| Decisions | 38 ADRs in `docs/adr/` |
 | Supersedes | The 2026-11-29 roadmap (absorbed; M1–M7 kept, foundation phase added) |
 
 This document is the work order for the next phase of AetherAprs. It is a single ordered task list.
@@ -598,6 +598,7 @@ that the release scripts ran. Say so when reporting a gate.
 | [0035](adr/0035-adopt-nwaves-for-dsp.md) | Adopt NWaves for the modem's DSP primitives | M1 |
 | [0036](adr/0036-verify-the-release-artifact-on-both-altitudes.md) | Verify the release artifact at two altitudes | — |
 | [0037](adr/0037-ask-every-permission-at-launch.md) | Ask every permission at launch | — |
+| [0038](adr/0038-the-launch-burst-waits-for-a-window.md) | The launch burst waits for a window | — |
 
 ## 11. Decisions this roadmap will add
 

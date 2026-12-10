@@ -43,20 +43,25 @@ public sealed class PermissionLoggingTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             logger,
             TestContext.Current.CancellationToken);
 
-        LogRecord record = Assert.Single(logger.Records);
+        // The burst also writes one summary line; the record under test is the warning
+        // that describes a permission outcome.
+        LogRecord record = Assert.Single(logger.Records, entry => entry.Message.Contains("denied", StringComparison.Ordinal));
         Assert.Equal(LogLevel.Warning, record.Level);
         Assert.Contains("Notifications", record.Message, StringComparison.Ordinal);
-        Assert.Contains("denied", record.Message, StringComparison.Ordinal);
 
         // Neither the rendered message nor the structured state may carry the
         // operator's server, passcode, filter or port name.
         foreach (string? forbidden in new[] { SecretPasscode, SecretServer, SecretFilter, SecretPortName })
         {
-            Assert.DoesNotContain(forbidden, record.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain(forbidden, record.State, StringComparison.Ordinal);
+            Assert.All(logger.Records, entry =>
+            {
+                Assert.DoesNotContain(forbidden, entry.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain(forbidden, entry.State, StringComparison.Ordinal);
+            });
         }
     }
 
@@ -70,10 +75,13 @@ public sealed class PermissionLoggingTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             logger,
             TestContext.Current.CancellationToken);
 
-        Assert.Empty(logger.Records);
+        // A complaint about a permission is the only thing this path may write; the one
+        // summary line is not a complaint.
+        Assert.All(logger.Records, entry => Assert.NotEqual(LogLevel.Warning, entry.Level));
     }
 
     private static PortConfig CreateSensitiveAprsIsPort() =>
@@ -89,6 +97,13 @@ public sealed class PermissionLoggingTests
                 Filter = SecretFilter
             }
         };
+
+    private static HostPermissionPromptGate OpenGate()
+    {
+        HostPermissionPromptGate gate = new();
+        gate.Open();
+        return gate;
+    }
 
     private static PortConfig CreateSensitiveKissPort() =>
         new()

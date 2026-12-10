@@ -86,6 +86,13 @@ public static class ServiceProviderFactory
         services.AddSingleton<ILocationService, NoOpLocationService>();
         services.AddSingleton<IPermissionService, NoOpPermissionService>();
         services.AddSingleton<IPermissionAttentionReporter, PermissionAttentionService>();
+        // The launch permission burst waits on this gate before it asks anything. A
+        // platform whose prompts need its foreground window replaces the registration
+        // and opens the gate once that window can host a dialog; a host without one
+        // opens it from App after the non-interactive startup steps have run.
+        services.AddSingleton<HostPermissionPromptGate>();
+        services.AddSingleton<IPermissionPromptGate>(provider =>
+            provider.GetRequiredService<HostPermissionPromptGate>());
         services.AddSingleton<IForegroundService, NoOpForegroundService>();
         services.AddSingleton<ICompassService, NoOpCompassService>();
         services.AddSingleton<IKeepAliveService, KeepAliveService>();
@@ -119,14 +126,11 @@ public static class ServiceProviderFactory
         string appDataDirectory = appDataDirProvider.GetAppDataDirectory();
         string privateAppDataDirectory = appDataDirProvider.GetPrivateAppDataDirectory();
 
-        // Build configuration from files in app data directory
-        IConfigurationRoot configuration = new ConfigurationBuilder()
-            .SetBasePath(appDataDirectory)
-            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
-#if DEBUG
-            .AddJsonFile("appsettings.Development.json", optional: true, reloadOnChange: false)
-#endif
-            .Build();
+        // Build configuration from files in app data directory.
+        // If the base settings file is corrupt, build an empty configuration so the
+        // container starts; ConfigurationService.LoadAsync quarantines the bad file and
+        // falls back to built-in defaults during the settings startup step.
+        IConfigurationRoot configuration = BuildLoggingConfiguration(appDataDirectory);
 
         // Register logging with configuration from appsettings
         services.AddLogging(builder =>
@@ -345,5 +349,36 @@ public static class ServiceProviderFactory
 
         // Build the final service provider
         return services.BuildServiceProvider(providerOptions);
+    }
+
+    /// <summary>
+    /// Builds an <see cref="IConfigurationRoot"/> used only for the logging section.
+    /// If the settings file cannot be parsed (corrupt JSON), an empty configuration is
+    /// returned so the container can still start; <see cref="ConfigurationService"/>
+    /// quarantines the bad file during the settings startup step and falls back to the
+    /// compiled defaults.
+    /// </summary>
+    private static IConfigurationRoot BuildLoggingConfiguration(string appDataDirectory)
+    {
+        try
+        {
+            return new ConfigurationBuilder()
+                .SetBasePath(appDataDirectory)
+                .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+#if DEBUG
+                .AddJsonFile("appsettings.Development.json", optional: true, reloadOnChange: false)
+#endif
+                .Build();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException
+            or InvalidOperationException
+            or FormatException
+            or IOException
+            or InvalidDataException)
+        {
+            // The file is unreadable; return an empty configuration so the container
+            // starts. ConfigurationService will quarantine the bad file at startup.
+            return new ConfigurationBuilder().Build();
+        }
     }
 }

@@ -26,7 +26,7 @@ public sealed class AppShellTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
 
             Assert.True(app.Report.Succeeded, "startup must complete for the shell to be usable");
 
@@ -47,7 +47,7 @@ public sealed class AppShellTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
 
             foreach (string header in new[] { "Home", "Messages", "Packets", "Ports", "Settings" })
             {
@@ -63,7 +63,7 @@ public sealed class AppShellTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
 
             // The assertion before the tap makes the failure honest: the page must be
             // absent now, or "it appeared" would prove nothing.
@@ -82,7 +82,7 @@ public sealed class AppShellTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
 
             app.TapTab("Settings");
             app.FindPage<SettingsPage>();
@@ -99,7 +99,7 @@ public sealed class AppShellTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
 
             app.TapTab("Messages");
             app.FindPage<MessagesPage>();

@@ -11,9 +11,7 @@ using AetherAprs.Services.Messaging;
 using AetherAprs.ViewModels.Pages;
 using AetherAprs.Views.Pages;
 
-using Avalonia.Data;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -31,6 +29,7 @@ namespace AetherAprs.Tests.Headless;
 /// up to and including the store: the page's validation, the service call and the
 /// persisted thread. That is the part the UI owns.
 /// </remarks>
+[Collection(HeadlessUiCollection.Name)]
 public sealed class AppMessagingIntegrationTests
 {
     [Fact]
@@ -38,11 +37,11 @@ public sealed class AppMessagingIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Messages");
             app.FindPage<MessagesPage>();
 
-            app.TapText("New message");
+            app.TapNamedButton(AetherAprs.Localization.Strings.Get("NewMessage"));
 
             ConversationPage page = app.FindPage<ConversationPage>();
             Assert.True(page.IsVisible);
@@ -62,15 +61,15 @@ public sealed class AppMessagingIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Messages");
-            app.TapText("New message");
+            app.TapNamedButton(AetherAprs.Localization.Strings.Get("NewMessage"));
 
             ConversationPage page = app.FindPage<ConversationPage>();
             ConversationViewModel viewModel = Assert.IsType<ConversationViewModel>(page.DataContext);
 
-            TextBox destination = FindTextBoxBoundTo(page, nameof(ConversationViewModel.DestinationAddress));
-            TextBox body = FindTextBoxBoundTo(page, nameof(ConversationViewModel.MessageText));
+            TextBox destination = app.Find<TextBox>("DestinationBox");
+            TextBox body = app.Find<TextBox>("MessageTextBox");
 
             app.ReplaceText(destination, "K1ABC");
             app.ReplaceText(body, "Hello from the test");
@@ -86,19 +85,15 @@ public sealed class AppMessagingIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Messages");
-            app.TapText("New message");
+            app.TapNamedButton(AetherAprs.Localization.Strings.Get("NewMessage"));
 
             ConversationPage page = app.FindPage<ConversationPage>();
             ConversationViewModel viewModel = Assert.IsType<ConversationViewModel>(page.DataContext);
 
-            app.ReplaceText(
-                FindTextBoxBoundTo(page, nameof(ConversationViewModel.DestinationAddress)),
-                "not a callsign");
-            app.ReplaceText(
-                FindTextBoxBoundTo(page, nameof(ConversationViewModel.MessageText)),
-                "Hello");
+            app.ReplaceText(app.Find<TextBox>("DestinationBox"), "not a callsign");
+            app.ReplaceText(app.Find<TextBox>("MessageTextBox"), "Hello");
 
             app.TapText(AetherAprs.Localization.Strings.Get("Send"));
 
@@ -116,19 +111,15 @@ public sealed class AppMessagingIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Messages");
-            app.TapText("New message");
+            app.TapNamedButton(AetherAprs.Localization.Strings.Get("NewMessage"));
 
             ConversationPage page = app.FindPage<ConversationPage>();
             ConversationViewModel viewModel = Assert.IsType<ConversationViewModel>(page.DataContext);
 
-            app.ReplaceText(
-                FindTextBoxBoundTo(page, nameof(ConversationViewModel.DestinationAddress)),
-                "K1ABC");
-            app.ReplaceText(
-                FindTextBoxBoundTo(page, nameof(ConversationViewModel.MessageText)),
-                "Hello there");
+            app.ReplaceText(app.Find<TextBox>("DestinationBox"), "K1ABC");
+            app.ReplaceText(app.Find<TextBox>("MessageTextBox"), "Hello there");
 
             app.TapText(AetherAprs.Localization.Strings.Get("Send"));
             await app.WaitForIdleAsync();
@@ -137,31 +128,11 @@ public sealed class AppMessagingIntegrationTests
             // later conversation screen would show.
             IMessageService messages = app.Services.GetRequiredService<IMessageService>();
             AetherAprs.Models.Aprs.AprsAddress peer =
-                AetherAprs.Models.Aprs.AprsAddress.FromCallsign(new AetherAprs.Models.Aprs.Callsign("K1ABC", 0));
+                AetherAprs.Models.Aprs.AprsAddress.Parse("K1ABC");
 
             ConversationThread thread = messages.GetOrCreateConversation(peer);
 
             Assert.Contains(thread.Messages, message => message.Text == "Hello there" && message.IsOutbound);
         }, TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// Finds the text box whose text is bound to <paramref name="property"/>.
-    /// </summary>
-    /// <remarks>
-    /// The conversation page does not name its controls, so the binding is the stable
-    /// identity: a renamed control would still be found, and a control bound to a
-    /// different property would not be mistaken for it.
-    /// </remarks>
-    private static TextBox FindTextBoxBoundTo(ConversationPage page, string property)
-    {
-        TextBox[] boxes = [.. page.GetVisualDescendants().OfType<TextBox>()];
-        TextBox? match = boxes.FirstOrDefault(box =>
-            BindingOperations.GetBindingExpressionBase(box, TextBox.TextProperty) is { } expression
-                && expression.ToString()!.Contains(property, StringComparison.Ordinal));
-
-        return match
-            ?? throw new InvalidOperationException(
-                $"No TextBox bound to {property}. Found {boxes.Length} text boxes.");
     }
 }

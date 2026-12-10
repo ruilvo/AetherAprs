@@ -17,7 +17,9 @@
 #   3. the settings step wrote a migrated document to the app's external media
 #      directory, which proves the container built, the settings adapter loaded and
 #      the database step ran - all before any UI is interactive,
-#   4. no fatal exception, ANR or native crash appeared in logcat.
+#   4. the launch permission burst asked for permissions rather than reporting them
+#      unavailable, which is what a burst that runs before the window exists does,
+#   5. no fatal exception, ANR or native crash appeared in logcat.
 #
 # It polls instead of sleeping, so a slow emulator fails the timeout budget rather
 # than the check.
@@ -71,6 +73,7 @@ deadline=$((SECONDS + BOOT_TIMEOUT_SECONDS))
 resumed=false
 persisted=false
 rendered=false
+permission_requested=false
 
 while [ $SECONDS -lt $deadline ]; do
   if adb logcat -d | grep -Eq "FATAL EXCEPTION|beginning of crash|ANR in $PACKAGE"; then
@@ -105,7 +108,17 @@ while [ $SECONDS -lt $deadline ]; do
     rendered=true
   fi
 
-  if [ "$resumed" = true ] && [ "$persisted" = true ] && [ "$rendered" = true ]; then
+  # The burst writes one line per operator answer and one summary line when it asked at
+  # least once; it writes none of those when the platform could not ask anything. The
+  # summary is therefore the positive proof that the window existed in time, which is
+  # what the burst used to get wrong: it ran before the activity, reported every kind
+  # as unavailable, and left the operator with no dialog at all.
+  if [ "$permission_requested" != true ] \
+    && adb logcat -d | grep -q "AetherAprs.Services.Startup.Permissions: Asked for"; then
+    permission_requested=true
+  fi
+
+  if [ "$resumed" = true ] && [ "$persisted" = true ] && [ "$rendered" = true ] && [ "$permission_requested" = true ]; then
     break
   fi
 
@@ -141,6 +154,16 @@ if [ "$rendered" != true ]; then
   exit 1
 fi
 
+# A burst that runs before the activity exists reports every permission as unavailable
+# and shows no dialog at all, so the app boots, draws, and grants itself nothing. The
+# permission state is what distinguishes a working burst from that.
+if [ "$permission_requested" != true ]; then
+  echo "::error::$PACKAGE never asked for a runtime permission, so the launch burst did not reach the operator."
+  echo "--- permission lines in logcat ---"
+  adb logcat -d | grep -iE "permission|AetherAprs.Services.Startup" | tail -n 80 || true
+  exit 1
+fi
+
 # A release package is not debuggable, so `run-as` usually cannot read the sandboxed
 # database. Report it when it can, and stay quiet when it cannot: the settings file
 # already proves the database step ran, because the adapter writes only after the
@@ -149,4 +172,4 @@ if adb shell "run-as $PACKAGE ls . 2>/dev/null" | grep -q "aetheraprs.db"; then
   echo "Confirmed the private database file through run-as."
 fi
 
-echo "Boot check passed: $PACKAGE resumed, drew frames and persisted its settings."
+echo "Boot check passed: $PACKAGE resumed, drew frames, persisted its settings and asked for its permissions."

@@ -24,6 +24,7 @@ namespace AetherAprs.Tests.Headless;
 /// the failure worth catching is the wiring between those owners, not the value a page
 /// holds.
 /// </remarks>
+[Collection(HeadlessUiCollection.Name)]
 public sealed class AppNavigationIntegrationTests
 {
     [Fact]
@@ -31,7 +32,7 @@ public sealed class AppNavigationIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Packets");
             app.FindPage<PacketsPage>();
 
@@ -56,7 +57,7 @@ public sealed class AppNavigationIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Packets");
             app.TapText("Objects");
             Assert.True(app.Shell.IsOverlayVisible);
@@ -74,7 +75,7 @@ public sealed class AppNavigationIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
 
             // Root pages are singletons, so revisiting a tab must not build a second
             // page that would subscribe to the same services and leak.

@@ -25,13 +25,26 @@ internal sealed class HeadlessBootData : IAppDataDirProviderService, IDisposable
     private const int DeleteAttempts = 80;
     private static readonly TimeSpan DeleteRetryDelay = TimeSpan.FromMilliseconds(25);
 
-    private HeadlessBootData(string directory)
+    private readonly bool _ownsDirectory;
+
+    private HeadlessBootData(string directory, bool ownsDirectory)
     {
         Directory = directory;
+        _ownsDirectory = ownsDirectory;
     }
 
     /// <summary>Gets the directory that holds the settings file and the database.</summary>
     public string Directory { get; }
+
+    /// <summary>
+    /// Returns boot data that reuses an existing directory. The returned instance does
+    /// not own the directory and <see cref="Dispose"/> will not delete it.
+    /// </summary>
+    public static HeadlessBootData Reuse(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        return new HeadlessBootData(directory, ownsDirectory: false);
+    }
 
     /// <summary>
     /// Creates a data directory seeded with the settings files the Android head
@@ -46,7 +59,7 @@ internal sealed class HeadlessBootData : IAppDataDirProviderService, IDisposable
         System.IO.Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "appsettings.json"), settingsJson);
 
-        return new HeadlessBootData(directory);
+        return new HeadlessBootData(directory, ownsDirectory: true);
     }
 
     /// <summary>
@@ -83,7 +96,13 @@ internal sealed class HeadlessBootData : IAppDataDirProviderService, IDisposable
         return names;
     }
 
-    public void Dispose() => DeleteDirectory(Directory);
+    public void Dispose()
+    {
+        if (_ownsDirectory)
+        {
+            DeleteDirectory(Directory);
+        }
+    }
 
     private static void DeleteDirectory(string directory)
     {

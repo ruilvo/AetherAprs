@@ -198,28 +198,9 @@ public sealed class LocationTrackingService(
             return LocationTrackingStart.Denied;
         }
 
-        // Battery exemption belongs to this feature: tracking is the only reason the
-        // application needs to keep running in the background. Asking here keeps the
-        // prompt out of startup for users who never enable tracking.
-        if (_permissionService is not null)
-        {
-            try
-            {
-                PermissionRequestResult exemption = await _permissionService
-                    .RequestAsync(PermissionKind.BatteryOptimization)
-                    .ConfigureAwait(false);
-
-                if (exemption.RequiresApplicationSettings)
-                {
-                    _logger.LogWarning(
-                        "The battery optimization exemption is permanently denied; location updates may be deferred until the operator grants it in the application settings");
-                }
-            }
-            catch (Exception exception)
-            {
-                _logger.LogWarning(exception, "Could not request the battery optimization exemption");
-            }
-        }
+        // The battery exemption is part of the launch burst (ADR-0037), so it is not asked
+        // again here: asking twice sent the operator back to the same settings page right
+        // after the burst had already shown it.
 
         return await StartTrackingAsync().ConfigureAwait(false);
     }

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using AetherAprs.Data;
 using AetherAprs.Services.Configuration;
 using AetherAprs.Services.Maintenance;
+using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Packets;
 using AetherAprs.Services.Platform;
 using AetherAprs.Services.Ports;
@@ -67,11 +68,22 @@ internal static class StartupStepFactory
             new StartupStep("ports", cancellationToken =>
                 services.GetRequiredService<IPortService>().InitializeAsync(cancellationToken)),
 
+            // Conversations must be loaded from the database before the UI can show
+            // them, and before any consumer could deliver a reply that creates a
+            // thread. Without this step a restart left the Messages tab empty even
+            // though the messages were durable in the store.
+            new StartupStep("messages", cancellationToken =>
+                services.GetRequiredService<IMessageService>().InitializeAsync(cancellationToken)),
+
             // Every runtime permission is asked for here, once, at launch. Android shows
             // one dialog at a time, so this is the only moment the operator sees them as
             // a single request; prompting later turns a permission into an interruption
             // in the middle of an action. The burst is not derived from the configured
             // ports: the map needs location before any port exists.
+            //
+            // The burst itself waits for IPermissionPromptGate, which the composition
+            // root opens once these non-interactive steps have run and the platform opens
+            // as soon as its window can host a dialog.
             //
             // Optional: a denied permission degrades the feature that needs it, it does
             // not stop the application.
@@ -133,6 +145,7 @@ internal static class StartupStepFactory
     private static Task RequestStartupPermissionsAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         StartupPermissions.RequestAsync(
             services.GetRequiredService<IPermissionService>(),
+            services.GetRequiredService<IPermissionPromptGate>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(PermissionLoggerCategory),
             cancellationToken,
             services.GetService<IPermissionAttentionReporter>());

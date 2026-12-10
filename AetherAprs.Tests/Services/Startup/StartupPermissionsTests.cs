@@ -40,6 +40,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
@@ -55,6 +56,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
@@ -72,6 +74,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
@@ -96,6 +99,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
@@ -119,6 +123,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
@@ -155,6 +160,7 @@ public sealed class StartupPermissionsTests
 
         await StartupPermissions.RequestAsync(
             permissions,
+            OpenGate(),
             NullLogger.Instance,
             TestContext.Current.CancellationToken,
             attention);
@@ -171,5 +177,72 @@ public sealed class StartupPermissionsTests
         permissions.RequestAsync(Arg.Any<PermissionKind>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(PermissionRequestResult.Granted(call.Arg<PermissionKind>())));
         return permissions;
+    }
+
+    [Fact]
+    public async Task RequestAsync_BeforeTheGateOpens_AsksForNothing()
+    {
+        IPermissionService permissions = AllowAll();
+        HostPermissionPromptGate gate = new();
+
+        Task burst = StartupPermissions.RequestAsync(
+            permissions,
+            gate,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken);
+
+        // The platform answers a prompt through its window, and startup begins before
+        // that window exists. Asking any earlier is the bug this gate exists to stop.
+        await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        Assert.False(burst.IsCompleted);
+        await permissions.DidNotReceiveWithAnyArgs().RequestAsync(
+            default,
+            TestContext.Current.CancellationToken);
+
+        gate.Open();
+        await burst;
+
+        await permissions.Received(1).RequestAsync(PermissionKind.Audio, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void RequestAsync_WhenNoWindowEverOpens_GivesUpInsteadOfHoldingStartup()
+    {
+        // The budget is the whole contract of the wait: a host that can never show a dialog
+        // must still let the steps behind the burst run.
+        Assert.True(
+            StartupPermissions.WindowWait > TimeSpan.Zero && StartupPermissions.WindowWait <= TimeSpan.FromSeconds(30),
+            $"the wait budget is {StartupPermissions.WindowWait}, which either never expires or outlasts startup");
+    }
+
+    [Fact]
+    public async Task RequestAsync_WhenAKindCouldNotBeAsked_ReportsNothingAndRecordsItAsStillOwed()
+    {
+        IPermissionService permissions = AllowAll();
+        permissions.RequestAsync(PermissionKind.Location, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(PermissionRequestResult.Unavailable(PermissionKind.Location)));
+        HostPermissionPromptGate gate = new();
+        PermissionAttentionService attention = new();
+        gate.Open();
+
+        await StartupPermissions.RequestAsync(
+            permissions,
+            gate,
+            NullLogger.Instance,
+            TestContext.Current.CancellationToken,
+            attention);
+
+        // An unavailable permission is not an operator answer: the banner must not claim
+        // the operator refused something nobody asked, and the burst must not treat the
+        // kind as settled either.
+        Assert.Empty(attention.Outstanding);
+        Assert.Contains(PermissionKind.Location, StartupPermissions.Unasked);
+    }
+
+    private static HostPermissionPromptGate OpenGate()
+    {
+        HostPermissionPromptGate gate = new();
+        gate.Open();
+        return gate;
     }
 }

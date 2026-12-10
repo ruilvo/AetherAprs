@@ -63,20 +63,31 @@ public sealed class AprsSymbolBitmapProvider : IAprsSymbolBitmapProvider
     /// Initializes a new instance of <see cref="AprsSymbolBitmapProvider"/>,
     /// loading all three sprite sheet bitmaps from assembly resources.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown if any sprite sheet fails to load.</exception>
+    /// <remarks>
+    /// When the Avalonia platform services are not available (e.g. in a headless
+    /// host that has no asset loader), the provider initialises with no sprite sheets
+    /// and returns empty bitmaps. The map layer still runs; it just shows nothing.
+    /// </remarks>
     public AprsSymbolBitmapProvider()
     {
         _spriteSheets = [];
 
-        foreach ((SpriteSheet sheet, Uri? uri) in SpriteSheetUris)
+        try
         {
-            using Stream stream = AssetLoader.Open(uri) ?? throw new InvalidOperationException(
-                    $"Failed to open sprite sheet resource: {SpriteSheetUris[sheet]}");
+            foreach ((SpriteSheet sheet, Uri? uri) in SpriteSheetUris)
+            {
+                using Stream stream = AssetLoader.Open(uri) ?? throw new InvalidOperationException(
+                        $"Failed to open sprite sheet resource: {SpriteSheetUris[sheet]}");
 
-            SKBitmap bitmap = SKBitmap.Decode(stream) ?? throw new InvalidOperationException(
-                    $"Failed to decode sprite sheet: {SpriteSheetUris[sheet]}");
+                SKBitmap bitmap = SKBitmap.Decode(stream) ?? throw new InvalidOperationException(
+                        $"Failed to decode sprite sheet: {SpriteSheetUris[sheet]}");
 
-            _spriteSheets[sheet] = bitmap;
+                _spriteSheets[sheet] = bitmap;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Platform services unavailable: maps run without symbol bitmaps.
         }
     }
 
@@ -189,8 +200,15 @@ public sealed class AprsSymbolBitmapProvider : IAprsSymbolBitmapProvider
             return cached;
         }
 
+        if (!_spriteSheets.TryGetValue(skey.Sheet, out SKBitmap? sheet))
+        {
+            SKBitmap empty = new(CellSize, CellSize);
+            _spriteCache[skey] = empty;
+            return empty;
+        }
+
         (int row, int col) = GetCellPosition(skey.Code);
-        SKBitmap bitmap = ExtractSubBitmap(_spriteSheets[skey.Sheet], col, row);
+        SKBitmap bitmap = ExtractSubBitmap(sheet, col, row);
         _spriteCache[skey] = bitmap;
         return bitmap;
     }
@@ -203,7 +221,13 @@ public sealed class AprsSymbolBitmapProvider : IAprsSymbolBitmapProvider
 
         SymbolCode overlayCode = symbol.Overlay!.Value.ToSymbolCode();
         (int overlayRow, int overlayCol) = GetCellPosition(overlayCode);
-        SKBitmap overlayBitmap = ExtractSubBitmap(_spriteSheets[SpriteSheet.Overlay], overlayCol, overlayRow);
+
+        if (!_spriteSheets.TryGetValue(SpriteSheet.Overlay, out SKBitmap? overlaySheet))
+        {
+            return result;
+        }
+
+        SKBitmap overlayBitmap = ExtractSubBitmap(overlaySheet, overlayCol, overlayRow);
 
         // Composite the overlay glyph centered at half size over the base symbol
         using SKCanvas canvas = new(result);

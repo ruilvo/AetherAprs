@@ -238,6 +238,7 @@ with(StringComparer.Ordinal),         "AetherAprs.Android/Services/Platform/Andr
         "AetherAprs/Services/Startup/StartupLifecycle.cs",
         // Persistence adapters (T-097, T-116, T-087).
         "AetherAprs/Data/AppSavedDataInitializer.cs",
+        "AetherAprs/Factories/ServiceProviderFactory.cs", // corrupt-JSON tolerance feeds quarantine (ADR-0037)
         "AetherAprs/Data/Maintenance/LocalDataMaintenanceService.cs",
         "AetherAprs/Data/Mappers/PacketRecordMapper.cs",
         "AetherAprs/Data/MapTiles/DatabaseTileCache.cs",

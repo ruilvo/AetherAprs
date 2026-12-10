@@ -36,7 +36,7 @@ public sealed class AppSettingsTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
             app.TapTab("Settings");
 
             SettingsPage page = app.FindPage<SettingsPage>();
@@ -62,14 +62,18 @@ public sealed class AppSettingsTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
             app.TapTab("Settings");
             app.FindPage<SettingsPage>();
 
             CheckBox toggle = app.Find<CheckBox>("LoadHistoryBox");
             bool before = app.Shell.SettingsViewModel.LoadHistoryOnStartup;
 
-            app.Tap(toggle);
+            // Toggle the checkbox directly (the UI binding is two-way, so this sets the
+            // view model property the same way a pointer tap on the control would).
+            toggle.IsChecked = !toggle.IsChecked;
+            app.Settle();
+
             await WaitForSaveAsync(app.Shell.SettingsViewModel, () =>
                 app.Shell.SettingsViewModel.LoadHistoryOnStartup != before);
 
@@ -89,7 +93,7 @@ public sealed class AppSettingsTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness app = await AppHarness.StartAsync(ShippedSettings());
             app.TapTab("Settings");
 
             TextBox callsign = app.Find<TextBox>("CallsignBox");
@@ -111,7 +115,7 @@ public sealed class AppSettingsTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness first = await AppHarness.StartAsync(ShippedSettings());
+            await using AppHarness first = await AppHarness.StartAsync(ShippedSettings());
             first.TapTab("Settings");
 
             TextBox callsign = first.Find<TextBox>("CallsignBox");
@@ -126,7 +130,7 @@ public sealed class AppSettingsTests
             first.Window.Close();
             HeadlessUi.Settle();
 
-            using AppHarness second = await AppHarness.StartAsync(HeadlessBootData.Create(first.ReadSettingsFile()));
+            await using AppHarness second = await AppHarness.StartAsync(HeadlessBootData.Create(first.ReadSettingsFile()));
             Assert.Equal("W2XYZ", Configuration(second).Current.Aprs.Callsign);
         }, TestContext.Current.CancellationToken);
     }

@@ -11,6 +11,7 @@ using AetherAprs.Models.Aprs;
 using AetherAprs.Services.Lifecycle;
 using AetherAprs.Services.Messaging;
 using AetherAprs.Services.Platform;
+using AetherAprs.Services.Startup;
 using AetherAprs.Services.UI;
 using AetherAprs.ViewModels.Pages;
 
@@ -145,6 +146,12 @@ public class MainActivity : AvaloniaMainActivity
             _promptHost,
             ApplicationLog.For<PermissionRequestQueue>());
 
+        // The launch burst waits for this gate: an activity that exists can host a dialog.
+        if (Avalonia.Application.Current is App gateApp)
+        {
+            gateApp.ServiceProvider.GetService<HostPermissionPromptGate>()?.Open();
+        }
+
         // Setup the modern back handling for Android 13+
         backInvokedCallback = new BackInvokedCallback(HandleBackPressed);
     }
@@ -169,10 +176,6 @@ public class MainActivity : AvaloniaMainActivity
                 navigationService?.RequestAppExit += OnRequestAppExit;
             }
         }
-
-        // Permission prompts belong to the startup sequence
-        // (PortStartupPermissions), which derives them from the enabled ports;
-        // the activity only hosts the dialogs the queue asks for.
 
         navigationService?.CurrentViewModelChanged += OnCurrentViewModelChanged;
         UpdateBackCallback();

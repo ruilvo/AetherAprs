@@ -12,6 +12,7 @@ using AetherAprs.Configuration.Settings;
 using AetherAprs.Data;
 using AetherAprs.Factories;
 using AetherAprs.Services.Configuration;
+using AetherAprs.Services.Platform;
 using AetherAprs.Services.Startup;
 using AetherAprs.ViewModels;
 
@@ -45,7 +46,7 @@ public sealed class HeadlessBootTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
+            await using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
 
             StartupReport report = boot.Report;
 
@@ -68,7 +69,7 @@ public sealed class HeadlessBootTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
+            await using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
 
             string[] names = [.. boot.Data.GetFileNames().Select(System.IO.Path.GetFileName)!];
             Assert.Contains(AppDbContext.DatabaseFileName, names);
@@ -86,7 +87,7 @@ public sealed class HeadlessBootTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
+            await using BootFixture boot = await BootFixture.StartAsync(HeadlessBootData.Create(ShippedSettings()));
             MainViewModel shell = boot.Services.GetRequiredService<MainViewModel>();
 
             Window window = new() { Width = 420, Height = 900, Content = new AetherAprs.Views.MainView { DataContext = shell } };
@@ -119,7 +120,7 @@ public sealed class HeadlessBootTests
             using HeadlessBootData data = HeadlessBootData.CreateWithNewerSettingsSchema(
                 SettingsSchema.CurrentVersion + 1);
 
-            using BootFixture boot = await BootFixture.StartAsync(data);
+            await using BootFixture boot = await BootFixture.StartAsync(data);
 
             ConfigurationService configuration =
                 Assert.IsType<ConfigurationService>(boot.Services.GetRequiredService<IConfigurationService>());
@@ -139,7 +140,7 @@ public sealed class HeadlessBootTests
         {
             using HeadlessBootData data = HeadlessBootData.Create("{ this is not json");
 
-            using BootFixture boot = await BootFixture.StartAsync(data);
+            await using BootFixture boot = await BootFixture.StartAsync(data);
 
             Assert.Null(boot.Report.Failure);
             Assert.Null(boot.Report.Failure?.Error);
@@ -180,7 +181,7 @@ public sealed class HeadlessBootTests
             string shipped = ReadShippedSettingsFile();
 
             using HeadlessBootData data = HeadlessBootData.Create(shipped);
-            using BootFixture boot = await BootFixture.StartAsync(data);
+            await using BootFixture boot = await BootFixture.StartAsync(data);
 
             ConfigurationService configuration =
                 Assert.IsType<ConfigurationService>(boot.Services.GetRequiredService<IConfigurationService>());
@@ -223,7 +224,7 @@ public sealed class HeadlessBootTests
     /// Owns one booted application: the container, the startup report and the data
     /// directory, disposed in the order the process would release them.
     /// </summary>
-    private sealed class BootFixture : IDisposable
+    private sealed class BootFixture : IAsyncDisposable
     {
         private BootFixture(IServiceProvider services, HeadlessBootData data, StartupReport report)
         {
@@ -246,9 +247,16 @@ public sealed class HeadlessBootTests
 
             // The composition root is the shipped one: no test-only registration,
             // so a service the platform forgets to register still fails here.
-            IServiceProvider services = ServiceProviderFactory.CreateServiceProvider(data, _ => { }, _ => { });
+            IServiceProvider services = ServiceProviderFactory.CreateServiceProvider(
+                data,
+                _ => { },
+                overrides => overrides.Replace<ISecretProtector, PlaintextSecretProtector>());
 
             services.GetRequiredService<AppSavedDataInitializer>().Initialize();
+
+            // Open the gate: a headless host has no activity window, so nothing else
+            // would open it, and the burst would wait up to its full budget.
+            services.GetRequiredService<HostPermissionPromptGate>().Open();
 
             StartupReport report = await services.GetRequiredService<IApplicationStartup>()
                 .RunAsync(CancellationToken.None)
@@ -257,12 +265,23 @@ public sealed class HeadlessBootTests
             return new BootFixture(services, data, report);
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            if (Services is IDisposable disposable)
+            // Run off the Avalonia UI thread: service DisposeAsync implementations
+            // schedule continuations through the threadpool. Awaiting them from the
+            // dispatcher thread would queue those continuations back to the dispatcher,
+            // which is idle inside RunAsync and never pumps them, causing a deadlock.
+            await Task.Run(async () =>
             {
-                disposable.Dispose();
-            }
+                if (Services is IAsyncDisposable asyncDisposable)
+                {
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                }
+                else if (Services is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }).ConfigureAwait(false);
         }
     }
 }

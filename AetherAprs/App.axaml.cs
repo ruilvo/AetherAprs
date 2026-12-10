@@ -190,7 +190,8 @@ public partial class App : Application, IDisposable
             singleViewPlatform.MainView = CreateMainView();
         }
 
-        _ = RunStartupAsync();
+        IApplicationStartup startup = ServiceProvider.GetRequiredService<IApplicationStartup>();
+        _ = RunStartupAsync(startup);
 
         base.OnFrameworkInitializationCompleted();
     }
@@ -198,11 +199,12 @@ public partial class App : Application, IDisposable
     /// <summary>
     /// Runs the ordered startup sequence and logs the outcome.
     /// </summary>
-    private async Task RunStartupAsync()
+    /// <param name="startup">The sequence to run.</param>
+    private async Task RunStartupAsync(IApplicationStartup startup)
     {
         try
         {
-            StartupReport report = await ServiceProvider.GetRequiredService<IApplicationStartup>().RunAsync(_shutdownCts.Token).ConfigureAwait(false);
+            StartupReport report = await startup.RunAsync(_shutdownCts.Token).ConfigureAwait(false);
 
             if (!report.Succeeded && !report.WasCancelled)
             {
@@ -259,6 +261,10 @@ public partial class App : Application, IDisposable
 
         AppDomain.CurrentDomain.UnhandledException -= OnAppDomainUnhandledException;
         TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+
+        // A burst still waiting for a window that will never come is released by the
+        // gate's own teardown rather than left to the shutdown token.
+        ServiceProvider?.GetService<HostPermissionPromptGate>()?.Dispose();
 
         _shutdownCts.Cancel();
         _shutdownCts.Dispose();

@@ -46,6 +46,10 @@ public sealed class StartupPermissionJourneyTests
 
             services.GetRequiredService<AetherAprs.Data.AppSavedDataInitializer>().Initialize();
 
+            // This test is a headless host: open the gate so the burst can run, then
+            // record what it asked.
+            services.GetRequiredService<HostPermissionPromptGate>().Open();
+
             StartupReport report = await services.GetRequiredService<IApplicationStartup>()
                 .RunAsync(CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(30));
@@ -70,10 +74,18 @@ public sealed class StartupPermissionJourneyTests
                 Enum.GetValues<PermissionKind>().Order(),
                 permissions.Requested.Distinct().Order());
 
-            if (services is IDisposable disposable)
+            // Dispose off the UI thread: see AppHarness.DisposeAsync for why.
+            await Task.Run(async () =>
             {
-                disposable.Dispose();
-            }
+                if (services is IAsyncDisposable asyncDisposable)
+                {
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                }
+                else if (services is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
+            }).ConfigureAwait(false);
         }, TestContext.Current.CancellationToken);
     }
 

@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
@@ -12,7 +11,6 @@ using AetherAprs.ViewModels.Pages;
 using AetherAprs.Views.Pages;
 
 using Avalonia.Controls;
-using Avalonia.VisualTree;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,6 +27,7 @@ namespace AetherAprs.Tests.Headless;
 /// This is the first journey that writes durable state through the UI, which is why it
 /// asserts on the store rather than only on the page.
 /// </remarks>
+[Collection(HeadlessUiCollection.Name)]
 public sealed class AppPortsIntegrationTests
 {
     [Fact]
@@ -36,7 +35,7 @@ public sealed class AppPortsIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Ports");
             app.FindPage<PortsPage>();
 
@@ -61,17 +60,16 @@ public sealed class AppPortsIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Ports");
             app.TapNamedButton(AetherAprs.Localization.Strings.Get("AddPort"));
 
             AddEditPortPage form = app.FindPage<AddEditPortPage>();
-            AddEditPortViewModel viewModel = Assert.IsType<AddEditPortViewModel>(form.DataContext);
 
             IPortService ports = app.Services.GetRequiredService<IPortService>();
             int before = ports.Ports.Count;
 
-            app.ReplaceText(FindTextBoxBoundTo(form, nameof(AddEditPortViewModel.Name)), "Test APRS-IS");
+            app.ReplaceText(app.Find<TextBox>("NameBox"), "Test APRS-IS");
 
             app.TapText(AetherAprs.Localization.Strings.Get("Save"));
             await app.WaitForIdleAsync();
@@ -84,6 +82,8 @@ public sealed class AppPortsIntegrationTests
             // Saving closes the form and shows the list again.
             Assert.False(app.Shell.IsOverlayVisible);
             app.FindPage<PortsPage>();
+
+            _ = form;
         }, TestContext.Current.CancellationToken);
     }
 
@@ -92,25 +92,24 @@ public sealed class AppPortsIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness first = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness first = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             first.TapTab("Ports");
             first.TapNamedButton(AetherAprs.Localization.Strings.Get("AddPort"));
 
-            AddEditPortPage form = first.FindPage<AddEditPortPage>();
-            first.ReplaceText(
-                FindTextBoxBoundTo(form, nameof(AddEditPortViewModel.Name)),
-                "Persisted port");
+            first.FindPage<AddEditPortPage>();
+            first.ReplaceText(first.Find<TextBox>("NameBox"), "Persisted port");
             first.TapText(AetherAprs.Localization.Strings.Get("Save"));
             await first.WaitForIdleAsync();
 
-            // A second boot reads the database the first one wrote. The window of the
-            // first harness is closed because a headless session tolerates one active top
-            // level at a time.
+            // A second boot reads the database the first one wrote. Pass the same data
+            // directory so the SQLite file is present alongside the settings file.
+            // The window of the first harness is closed because a headless session
+            // tolerates one active top level at a time.
             first.Window.Close();
             HeadlessUi.Settle();
 
-            using AppHarness second = await AppHarness.StartAsync(
-                HeadlessBootData.Create(first.ReadSettingsFile()));
+            await using AppHarness second = await AppHarness.StartAsync(
+                HeadlessBootData.Reuse(first.DataDirectory));
 
             IPortService ports = second.Services.GetRequiredService<IPortService>();
             Assert.Contains(ports.Ports, port => port.Name == "Persisted port");
@@ -122,17 +121,18 @@ public sealed class AppPortsIntegrationTests
     {
         await HeadlessUi.RunAsync(async () =>
         {
-            using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
+            await using AppHarness app = await AppHarness.StartAsync(AppHarness.DefaultSettings);
             app.TapTab("Ports");
             app.TapNamedButton(AetherAprs.Localization.Strings.Get("AddPort"));
 
-            AddEditPortPage form = app.FindPage<AddEditPortPage>();
-            AddEditPortViewModel viewModel = Assert.IsType<AddEditPortViewModel>(form.DataContext);
+            app.FindPage<AddEditPortPage>();
+            AddEditPortViewModel viewModel = Assert.IsType<AddEditPortViewModel>(
+                app.FindPage<AddEditPortPage>().DataContext);
 
             IPortService ports = app.Services.GetRequiredService<IPortService>();
             int before = ports.Ports.Count;
 
-            app.ReplaceText(FindTextBoxBoundTo(form, nameof(AddEditPortViewModel.Name)), string.Empty);
+            app.ReplaceText(app.Find<TextBox>("NameBox"), string.Empty);
             app.TapText(AetherAprs.Localization.Strings.Get("Save"));
             await app.WaitForIdleAsync();
 
@@ -141,21 +141,5 @@ public sealed class AppPortsIntegrationTests
             Assert.False(string.IsNullOrWhiteSpace(viewModel.SaveErrorText));
             Assert.True(app.Shell.IsOverlayVisible);
         }, TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// Finds the text box whose text is bound to <paramref name="property"/>.
-    /// </summary>
-    private static TextBox FindTextBoxBoundTo(AddEditPortPage page, string property)
-    {
-        TextBox[] boxes = [.. page.GetVisualDescendants().OfType<TextBox>()];
-        TextBox? match = boxes.FirstOrDefault(box =>
-            Avalonia.Data.BindingOperations.GetBindingExpressionBase(box, TextBox.TextProperty)
-                is { } expression
-                && expression.ToString()!.Contains(property, StringComparison.Ordinal));
-
-        return match
-            ?? throw new InvalidOperationException(
-                $"No TextBox bound to {property}. Found {boxes.Length} text boxes.");
     }
 }

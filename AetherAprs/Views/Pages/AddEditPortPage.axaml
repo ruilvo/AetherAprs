@@ -56,7 +56,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
         <!-- Port Name Section -->
         <StackPanel Spacing="8">
-          <TextBox Text="{Binding Name}"
+          <TextBox x:Name="NameBox"
+                   Text="{Binding Name}"
                    PlaceholderText="{loc:Loc PortNamePlaceholder}"
                    wpf:TextFieldAssist.Label="{loc:Loc PortName}"
                    UseFloatingPlaceholder="True" />

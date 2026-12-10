@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 
 using AetherAprs.Data;
 using AetherAprs.Factories;
+using AetherAprs.Services.Platform;
 using AetherAprs.Services.Startup;
 using AetherAprs.ViewModels;
 
@@ -40,7 +41,7 @@ namespace AetherAprs.Tests.Headless;
 /// independent without pretending the process restarted.
 /// </para>
 /// </remarks>
-internal sealed class AppHarness : IDisposable
+internal sealed class AppHarness : IAsyncDisposable
 {
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
 
@@ -104,9 +105,17 @@ internal sealed class AppHarness : IDisposable
 
         // The shipped composition root: no test-only registration, so a service the
         // platform forgets to register fails here exactly as it would on a device.
-        IServiceProvider services = ServiceProviderFactory.CreateServiceProvider(data, _ => { }, _ => { });
+        IServiceProvider services = ServiceProviderFactory.CreateServiceProvider(
+            data,
+            _ => { },
+            overrides => overrides.Replace<ISecretProtector, PlaintextSecretProtector>());
 
         services.GetRequiredService<AppSavedDataInitializer>().Initialize();
+
+        // A headless host has no window, so nothing opens the permission prompt gate.
+        // Open it now: the NoOp service answers every kind instantly, so the burst
+        // completes in the same step as it would on a device that already has an activity.
+        services.GetRequiredService<HostPermissionPromptGate>().Open();
 
         StartupReport report = await services.GetRequiredService<IApplicationStartup>()
             .RunAsync(CancellationToken.None)
@@ -183,10 +192,26 @@ internal sealed class AppHarness : IDisposable
     {
         ArgumentNullException.ThrowIfNull(control);
 
+        // A control scrolled out of the viewport has bounds that translate outside the
+        // window, so the event would miss the target. Bring it into view first.
+        control.BringIntoView();
+        Settle();
+        Window.UpdateLayout();
+        Settle();
+
         Point? centre = CentreOf(control);
         if (centre is not { } point)
         {
             throw new InvalidOperationException($"{DescribeTree()}The control is not laid out, so it cannot be tapped.");
+        }
+
+        bool inWindow = point.X >= 0 && point.X <= Window.Bounds.Width
+                        && point.Y >= 0 && point.Y <= Window.Bounds.Height;
+        if (!inWindow)
+        {
+            throw new InvalidOperationException(
+                $"{DescribeTree()}Control centre {point} is outside the window {Window.Bounds.Size} " +
+                "after BringIntoView — the scroll offset may not have committed yet.");
         }
 
         Window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
@@ -208,9 +233,26 @@ internal sealed class AppHarness : IDisposable
         textBox.SelectAll();
         Settle();
 
-        Window.KeyTextInput(value);
+        if (value.Length == 0)
+        {
+            // KeyTextInput("") sends no key events, so the selection is never deleted.
+            // Setting Text directly triggers the ViewModel binding the same way a real
+            // delete key would, and the TextBox then reflects the cleared state.
+            textBox.Text = string.Empty;
+        }
+        else
+        {
+            Window.KeyTextInput(value);
+        }
+
         Settle();
     }
+
+    /// <summary>Finds the text box with <paramref name="name"/> anywhere in the page.</summary>
+    public T FindTextBox<T>(string name)
+        where T : TextBox =>
+        Window.GetVisualDescendants().OfType<T>().FirstOrDefault(control => control.Name == name)
+            ?? throw new InvalidOperationException($"{DescribeTree()}No {typeof(T).Name} named '{name}'.");
 
     /// <summary>Finds a named control anywhere in the shell.</summary>
     public T Find<T>(string name)
@@ -307,15 +349,29 @@ internal sealed class AppHarness : IDisposable
         return control.TranslatePoint(centre, Window);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Window.Close();
         HeadlessUi.Settle();
 
-        if (Services is IDisposable disposable)
+        // The DI container's DisposeAsync iterates singletons. Services that have
+        // background loops schedule their stop-and-drain continuations through the
+        // threadpool; awaiting them from the Avalonia UI thread would queue those
+        // continuations back to the dispatcher, which is idle and never pumps them.
+        // Running the disposal on the threadpool breaks that cycle. The await here
+        // has ConfigureAwait(false) so the continuation after disposal does not
+        // attempt to resume on the Avalonia dispatcher either.
+        await Task.Run(async () =>
         {
-            disposable.Dispose();
-        }
+            if (Services is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (Services is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }).ConfigureAwait(false);
 
         Data.Dispose();
     }
