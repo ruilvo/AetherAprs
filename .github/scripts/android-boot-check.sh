@@ -120,7 +120,7 @@ while [ $SECONDS -lt $deadline ]; do
     # controller; if it was started for our package, the burst reached a window.
     if adb logcat -d | grep -q "AetherAprs.Services.Startup.Permissions: Asked for"; then
       permission_requested=true
-    elif adb logcat -d | grep -q "GrantPermissionsActivity.*cmp=$PACKAGE"; then
+    elif adb logcat -d | grep -q "GrantPermissionsActivity.*cmp=$PACKAGE/"; then
       permission_requested=true
     fi
   fi
