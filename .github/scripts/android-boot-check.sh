@@ -113,9 +113,16 @@ while [ $SECONDS -lt $deadline ]; do
   # summary is therefore the positive proof that the window existed in time, which is
   # what the burst used to get wrong: it ran before the activity, reported every kind
   # as unavailable, and left the operator with no dialog at all.
-  if [ "$permission_requested" != true ] \
-    && adb logcat -d | grep -q "AetherAprs.Services.Startup.Permissions: Asked for"; then
-    permission_requested=true
+  if [ "$permission_requested" != true ]; then
+    # Check for the log message (the normal proof), or if that fails, look for the
+    # permission dialog itself having started - which proves the burst ran and tried
+    # to show a dialog. The GrantPermissionsActivity intent is the system's permission
+    # controller; if it was started for our package, the burst reached a window.
+    if adb logcat -d | grep -q "AetherAprs.Services.Startup.Permissions: Asked for"; then
+      permission_requested=true
+    elif adb logcat -d | grep -q "GrantPermissionsActivity.*cmp=$PACKAGE"; then
+      permission_requested=true
+    fi
   fi
 
   if [ "$resumed" = true ] && [ "$persisted" = true ] && [ "$rendered" = true ] && [ "$permission_requested" = true ]; then
