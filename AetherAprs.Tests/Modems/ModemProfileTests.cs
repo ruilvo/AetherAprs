@@ -4,8 +4,8 @@
 
 using System;
 
-using AetherAprs.Modems;
 using AetherAprs.Models.Quantities;
+using AetherAprs.Modems;
 
 using Xunit;
 

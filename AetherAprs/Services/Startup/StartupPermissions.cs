@@ -34,14 +34,14 @@ namespace AetherAprs.Services.Startup;
 /// of an action.
 /// </para>
 /// <para>
- /// The burst waits for <see cref="IPermissionPromptGate"/> before asking anything. The
- /// platform answers a prompt through its foreground window, and startup begins before
- /// that window exists, so asking earlier reports every kind as unavailable and shows
- /// nothing. A kind that comes back unavailable without a dialog having been shown is
- /// asked again on the next opening of the gate, which keeps a re-created window from
- /// silently dropping the permissions the operator never answered.
- /// </para>
- /// <para>
+/// The burst waits for <see cref="IPermissionPromptGate"/> before asking anything. The
+/// platform answers a prompt through its foreground window, and startup begins before
+/// that window exists, so asking earlier reports every kind as unavailable and shows
+/// nothing. A kind that comes back unavailable without a dialog having been shown is
+/// asked again on the next opening of the gate, which keeps a re-created window from
+/// silently dropping the permissions the operator never answered.
+/// </para>
+/// <para>
 /// <see cref="PermissionKind.BatteryOptimization"/> is included: it is a settings
 /// intent rather than a runtime grant, and it is the permission that keeps location
 /// tracking alive in the background.

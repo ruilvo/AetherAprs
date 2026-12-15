@@ -11,8 +11,8 @@ using System.Threading.Tasks;
 
 using AetherAprs.Configuration;
 using AetherAprs.Localization;
-using AetherAprs.Modems;
 using AetherAprs.Models.Quantities;
+using AetherAprs.Modems;
 using AetherAprs.Services.Audio;
 using AetherAprs.Services.Bluetooth;
 using AetherAprs.Services.Ports;

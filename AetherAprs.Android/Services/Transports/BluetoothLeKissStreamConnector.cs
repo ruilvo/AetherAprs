@@ -23,10 +23,6 @@ public sealed class BluetoothLeKissStreamConnector(
     IPermissionService permissions,
     IPermissionAttentionReporter permissionAttention) : IKissStreamConnector
 {
-    private readonly IPermissionService _permissions =
-        permissions ?? throw new ArgumentNullException(nameof(permissions));
-    private readonly IPermissionAttentionReporter _permissionAttention =
-        permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
 
     /// <inheritdoc />
     public KissTransportKind Transport => KissTransportKind.BluetoothLe;
@@ -57,9 +53,10 @@ public sealed class BluetoothLeKissStreamConnector(
             throw new ArgumentException(reason, nameof(settings));
         }
 
-        // Address validation, the permission prompt and device resolution are the
-        // same for every Bluetooth transport, so the shared preamble runs them and
-        // reports the stage that fails.
+        // Address validation and device resolution are the same for every Bluetooth
+        // transport, so the shared preamble runs them and reports the stage that fails.
+        // Permission is requested once at launch (ADR-0037), so connect proceeds
+        // without prompting; a denied permission surfaces as a user-facing failure.
         BluetoothKissPrepared<BluetoothAdapter, BluetoothDevice> prepared =
             await BluetoothKissPreamble.PrepareAsync(
                 new BluetoothKissTarget(
@@ -68,10 +65,6 @@ public sealed class BluetoothLeKissStreamConnector(
                     leSettings.DeviceAddress,
                     nameof(settings)),
                 context,
-                (cancellationToken) => BluetoothAccessRequest.EnsureAsync(
-                    _permissions,
-                    _permissionAttention,
-                    cancellationToken),
                 BluetoothAdapterProvider.GetAdapterOrThrow,
                 static adapter => adapter.IsEnabled,
                 static (adapter, address) => adapter.GetRemoteDevice(address),

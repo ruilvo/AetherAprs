@@ -64,13 +64,6 @@ public interface ILocationTrackingService : IDisposable
     Task<LocationTrackingStart> StartTrackingAsync();
 
     /// <summary>
-    /// Requests location permission and starts tracking if granted.
-    /// Use this method when permission status is unknown.
-    /// </summary>
-    /// <returns>What the attempt produced, so the caller does not have to guess.</returns>
-    Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync();
-
-    /// <summary>
     /// Stops location tracking.
     /// </summary>
     void StopTracking();
@@ -82,9 +75,7 @@ public interface ILocationTrackingService : IDisposable
 public sealed class LocationTrackingService(
     ILocationService locationService,
     IKeepAliveService keepAliveService,
-    ILogger<LocationTrackingService> logger,
-    IPermissionService? permissionService = null,
-    IPermissionAttentionReporter? permissionAttention = null) : ILocationTrackingService
+    ILogger<LocationTrackingService> logger) : ILocationTrackingService
 {
     private const int PollingIntervalSeconds = 5;
     private const int ErrorRetryIntervalSeconds = 10;
@@ -92,8 +83,6 @@ public sealed class LocationTrackingService(
     private readonly ILocationService _locationService = locationService;
     private readonly IKeepAliveService _keepAliveService = keepAliveService;
     private readonly ILogger<LocationTrackingService> _logger = logger;
-    private readonly IPermissionService? _permissionService = permissionService;
-    private readonly IPermissionAttentionReporter? _permissionAttention = permissionAttention;
     private readonly Lock _stateLock = new();
     private CancellationTokenSource? _locationUpdateCancellation;
     private Task? _updateLoopTask;
@@ -171,67 +160,6 @@ public sealed class LocationTrackingService(
         _logger.LogInformation("Location tracking started");
 
         return LocationTrackingStart.Started;
-    }
-
-    public async Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
-    {
-        lock (_stateLock)
-        {
-            if (_disposed)
-            {
-                return LocationTrackingStart.Unavailable;
-            }
-
-            if (IsTracking)
-            {
-                _logger.LogWarning("Location tracking already started");
-                return LocationTrackingStart.AlreadyRunning;
-            }
-        }
-
-        PermissionRequestResult locationPermission = await RequestLocationPermissionAsync().ConfigureAwait(false);
-        if (!locationPermission.IsGranted)
-        {
-            _logger.LogWarning(
-                "Location permission {Outcome}; tracking does not start",
-                locationPermission.Outcome);
-            return LocationTrackingStart.Denied;
-        }
-
-        // The battery exemption is part of the launch burst (ADR-0037), so it is not asked
-        // again here: asking twice sent the operator back to the same settings page right
-        // after the burst had already shown it.
-
-        return await StartTrackingAsync().ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Requests the location permission through the adapter the attention banner
-    /// already understands, so a permanent denial is reported with the recovery
-    /// action it allows. Hosts without that adapter fall back to the location
-    /// service's own dialog.
-    /// </summary>
-    private async Task<PermissionRequestResult> RequestLocationPermissionAsync()
-    {
-        if (_permissionService is null)
-        {
-            bool granted = await _locationService.RequestLocationPermissionAsync().ConfigureAwait(false);
-            PermissionRequestResult fallback = granted
-                ? PermissionRequestResult.Granted(PermissionKind.Location)
-                : PermissionRequestResult.Denied(PermissionKind.Location);
-
-            // The dialog cannot distinguish a permanent denial, but the outcome still
-            // belongs in the same attention record the adapter path reports to.
-            _permissionAttention?.Report(fallback);
-            return fallback;
-        }
-
-        PermissionRequestResult result = await _permissionService
-            .RequestAsync(PermissionKind.Location)
-            .ConfigureAwait(false);
-
-        _permissionAttention?.Report(result);
-        return result;
     }
 
     public void StopTracking()

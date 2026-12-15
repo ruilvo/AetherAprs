@@ -54,21 +54,18 @@ internal static class BluetoothKissPreamble
     /// <typeparam name="TDevice">Platform device type.</typeparam>
     /// <param name="target">What the connector is trying to reach.</param>
     /// <param name="context">Per-attempt progress context from the session.</param>
-    /// <param name="ensurePermissionAsync">Requests the runtime permission the transport needs.</param>
     /// <param name="getAdapter">Returns the Bluetooth adapter, throwing when it is unavailable.</param>
     /// <param name="isAdapterEnabled">Whether the adapter is switched on.</param>
     /// <param name="getRemoteDevice">Resolves a normalized address, or null when unknown.</param>
-    /// <param name="cancellationToken">Cancels the permission prompt.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The resolved adapter and device.</returns>
     /// <exception cref="ArgumentException">The configured address is missing or malformed.</exception>
-    /// <exception cref="OperationCanceledException">The permission prompt was cancelled.</exception>
     /// <exception cref="InvalidOperationException">
     /// The transport is unavailable, the adapter is disabled or the device is unknown.
     /// </exception>
     public static async Task<BluetoothKissPrepared<TAdapter, TDevice>> PrepareAsync<TAdapter, TDevice>(
         BluetoothKissTarget target,
         KissConnectionContext context,
-        Func<CancellationToken, Task> ensurePermissionAsync,
         Func<TAdapter> getAdapter,
         Func<TAdapter, bool> isAdapterEnabled,
         Func<TAdapter, string, TDevice?> getRemoteDevice,
@@ -76,7 +73,6 @@ internal static class BluetoothKissPreamble
         where TAdapter : class
         where TDevice : class
     {
-        ArgumentNullException.ThrowIfNull(ensurePermissionAsync);
         ArgumentNullException.ThrowIfNull(getAdapter);
         ArgumentNullException.ThrowIfNull(isAdapterEnabled);
         ArgumentNullException.ThrowIfNull(getRemoteDevice);
@@ -95,32 +91,10 @@ internal static class BluetoothKissPreamble
         }
 
         // The stack throws on a malformed address instead of returning null, so the
-        // format is rejected before a prompt is shown or the adapter is touched.
+        // format is rejected before the adapter is touched.
         string address = BluetoothDeviceAddress.Normalize(
             target.ConfiguredAddress,
             target.AddressParameterName);
-
-        context.Report(target.Transport, KissConnectionStage.RequestingPermission);
-
-        try
-        {
-            await ensurePermissionAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            context.Report(KissConnectionProgress.Cancelled(
-                target.Transport,
-                KissConnectionStage.RequestingPermission));
-            throw;
-        }
-        catch (Exception ex)
-        {
-            context.Report(KissConnectionProgress.Failed(
-                target.Transport,
-                KissConnectionStage.RequestingPermission,
-                ex.Message));
-            throw;
-        }
 
         context.Report(target.Transport, KissConnectionStage.ResolvingDevice);
 

@@ -70,20 +70,11 @@ public class LocationService(
     }
 
     /// <inheritdoc/>
-    public async Task<bool> RequestLocationPermissionAsync()
-    {
-        PermissionRequestResult result = await _permissions
-            .RequestAsync(PermissionKind.Location)
-            .ConfigureAwait(false);
-        return result.Outcome == PermissionOutcome.Granted;
-    }
-
-    /// <inheritdoc/>
     public async Task<LocationData> GetCurrentLocationAsync(CancellationToken cancellationToken = default)
     {
         if (!IsLocationGranted())
         {
-            throw new InvalidOperationException("Location permission not granted. Call RequestLocationPermissionAsync first.");
+            throw new InvalidOperationException("Location permission not granted.");
         }
 
         if (!IsLocationAvailable())

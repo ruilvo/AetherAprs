@@ -47,14 +47,9 @@ public sealed class AndroidBluetoothLeScanner : IBluetoothLeScanner
 
     public bool IsSupported => true;
 
-    public Task EnsurePermissionAsync(CancellationToken cancellationToken = default) =>
-        BluetoothAccessRequest.EnsureAsync(_permissions, _permissionAttention, cancellationToken);
-
     public async IAsyncEnumerable<BluetoothLeAdvertisement> ScanAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await EnsurePermissionAsync(cancellationToken).ConfigureAwait(false);
-
         global::Android.Bluetooth.BluetoothAdapter adapter = BluetoothAdapterProvider.GetAdapterOrThrow();
 
         if (!adapter.IsEnabled)

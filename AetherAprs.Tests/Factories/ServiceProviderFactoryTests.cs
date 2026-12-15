@@ -74,6 +74,6 @@ public class ServiceProviderFactoryTests
 
         public bool IsLocationAvailable() => false;
 
-        public Task<bool> RequestLocationPermissionAsync() => Task.FromResult(false);
+        public static Task<bool> RequestLocationPermissionAsync() => Task.FromResult(false);
     }
 }

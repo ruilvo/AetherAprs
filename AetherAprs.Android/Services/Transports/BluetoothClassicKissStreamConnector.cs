@@ -27,11 +27,6 @@ public sealed class BluetoothClassicKissStreamConnector(
 {
     private static readonly UUID SppUuid = UUID.FromString("00001101-0000-1000-8000-00805F9B34FB")!;
 
-    private readonly IPermissionService _permissions =
-        permissions ?? throw new ArgumentNullException(nameof(permissions));
-    private readonly IPermissionAttentionReporter _permissionAttention =
-        permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
-
     /// <summary>
     /// Upper bound for one blocking RFCOMM connect attempt. Some stacks report a
     /// connection failure only after 10–30 seconds, and a hung peer can block
@@ -70,9 +65,10 @@ public sealed class BluetoothClassicKissStreamConnector(
             throw new ArgumentException(reason, nameof(settings));
         }
 
-        // Address validation, the permission prompt and device resolution are the
-        // same for every Bluetooth transport, so the shared preamble runs them and
-        // reports the stage that fails.
+        // Address validation and device resolution are the same for every Bluetooth
+        // transport, so the shared preamble runs them and reports the stage that fails.
+        // Permission is requested once at launch (ADR-0037), so connect proceeds
+        // without prompting; a denied permission surfaces as a user-facing failure.
         BluetoothKissPrepared<BluetoothAdapter, BluetoothDevice> prepared =
             await BluetoothKissPreamble.PrepareAsync(
                 new BluetoothKissTarget(
@@ -81,10 +77,6 @@ public sealed class BluetoothClassicKissStreamConnector(
                     classicSettings.DeviceAddress,
                     nameof(settings)),
                 context,
-                (cancellationToken) => BluetoothAccessRequest.EnsureAsync(
-                    _permissions,
-                    _permissionAttention,
-                    cancellationToken),
                 BluetoothAdapterProvider.GetAdapterOrThrow,
                 static adapter => adapter.IsEnabled,
                 static (adapter, address) => adapter.GetRemoteDevice(address),

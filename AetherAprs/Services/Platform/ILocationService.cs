@@ -28,10 +28,4 @@ public interface ILocationService
     /// </summary>
     /// <returns>True if location services are available; otherwise, false.</returns>
     bool IsLocationAvailable();
-
-    /// <summary>
-    /// Requests location permission from the user if not already granted.
-    /// </summary>
-    /// <returns>A task that represents the asynchronous operation. The task result indicates whether permission was granted.</returns>
-    Task<bool> RequestLocationPermissionAsync();
 }

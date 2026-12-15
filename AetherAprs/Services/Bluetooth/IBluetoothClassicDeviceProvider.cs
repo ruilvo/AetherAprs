@@ -15,7 +15,5 @@ public interface IBluetoothClassicDeviceProvider
 {
     bool IsSupported { get; }
 
-    Task EnsurePermissionAsync(CancellationToken cancellationToken = default);
-
     Task<IReadOnlyList<BluetoothClassicDevice>> GetBondedDevicesAsync(CancellationToken cancellationToken = default);
 }

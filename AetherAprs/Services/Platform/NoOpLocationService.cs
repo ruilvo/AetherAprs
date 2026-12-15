@@ -24,5 +24,5 @@ public sealed class NoOpLocationService : ILocationService
     public bool IsLocationAvailable() => false;
 
     /// <inheritdoc/>
-    public Task<bool> RequestLocationPermissionAsync() => Task.FromResult(false);
+    public static Task<bool> RequestLocationPermissionAsync() => Task.FromResult(false);
 }

@@ -15,7 +15,5 @@ public interface IBluetoothLeScanner
 {
     bool IsSupported { get; }
 
-    Task EnsurePermissionAsync(CancellationToken cancellationToken = default);
-
     IAsyncEnumerable<BluetoothLeAdvertisement> ScanAsync(CancellationToken cancellationToken = default);
 }
