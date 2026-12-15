@@ -327,7 +327,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
         await vm.StartLocationTrackingAsync();
 
-        Assert.Equal(1, tracking.PermissionRequestCount);
         Assert.Equal(1, tracking.StartCount);
         Assert.Equal(0, tracking.StopCount);
     }
@@ -340,7 +339,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
         await vm.StartLocationTrackingAsync();
 
-        Assert.Equal(1, tracking.PermissionRequestCount);
         Assert.Equal(0, tracking.StopCount);
 
         // Tracking is the only reason either purpose is held, so a refused start must
@@ -348,7 +346,7 @@ public sealed class HomeViewModelTests : TestFixtureBase
         // a worker is already running.
         await vm.StartLocationTrackingAsync();
 
-        Assert.Equal(2, tracking.PermissionRequestCount);
+        Assert.Equal(2, tracking.StartCount);
     }
 
     [Fact]
@@ -390,7 +388,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
         await returning.StartLocationTrackingAsync();
 
         Assert.Equal(1, tracking.StartCount);
-        Assert.Equal(1, tracking.PermissionRequestCount);
         Assert.Equal(0, tracking.StopCount);
     }
 
@@ -534,7 +531,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
         public bool IsTracking { get; private set; }
         public bool IsLocationAvailable => true;
         public int StartCount { get; private set; }
-        public int PermissionRequestCount { get; private set; }
         public int StopCount { get; private set; }
 
         /// <summary>What the platform reports for the next start request.</summary>
@@ -552,14 +548,6 @@ public sealed class HomeViewModelTests : TestFixtureBase
 
         public Task<LocationTrackingStart> StartTrackingAsync()
         {
-            StartCount++;
-            IsTracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
-            return Task.FromResult(Outcome);
-        }
-
-        public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
-        {
-            PermissionRequestCount++;
             StartCount++;
             IsTracking = Outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning;
             return Task.FromResult(Outcome);

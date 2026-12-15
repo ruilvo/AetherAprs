@@ -19,9 +19,7 @@ namespace AetherAprs.Android.Services.Transports;
 /// <summary>
 /// Connects a KISS byte stream over Bluetooth LE GATT (Nordic UART by default).
 /// </summary>
-public sealed class BluetoothLeKissStreamConnector(
-    IPermissionService permissions,
-    IPermissionAttentionReporter permissionAttention) : IKissStreamConnector
+public sealed class BluetoothLeKissStreamConnector : IKissStreamConnector
 {
 
     /// <inheritdoc />

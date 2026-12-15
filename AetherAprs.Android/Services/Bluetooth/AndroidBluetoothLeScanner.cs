@@ -28,21 +28,12 @@ namespace AetherAprs.Android.Services.Bluetooth;
 public sealed class AndroidBluetoothLeScanner : IBluetoothLeScanner
 {
     private readonly ILogger<AndroidBluetoothLeScanner> _logger;
-    private readonly IPermissionService _permissions;
-    private readonly IPermissionAttentionReporter _permissionAttention;
 
     /// <summary>Creates a scanner that reports what a scan dropped and filtered.</summary>
     /// <param name="logger">Receives the per-scan summary.</param>
-    /// <param name="permissions">The application's permission gateway.</param>
-    /// <param name="permissionAttention">Records outcomes that still need the operator.</param>
-    public AndroidBluetoothLeScanner(
-        ILogger<AndroidBluetoothLeScanner> logger,
-        IPermissionService permissions,
-        IPermissionAttentionReporter permissionAttention)
+    public AndroidBluetoothLeScanner(ILogger<AndroidBluetoothLeScanner> logger)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
-        _permissionAttention = permissionAttention ?? throw new ArgumentNullException(nameof(permissionAttention));
     }
 
     public bool IsSupported => true;

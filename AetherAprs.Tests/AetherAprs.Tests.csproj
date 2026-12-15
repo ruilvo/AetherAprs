@@ -42,8 +42,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
              Link="Android\Services\Transports\BluetoothDeviceAddress.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BluetoothKissPreamble.cs"
              Link="Android\Services\Transports\BluetoothKissPreamble.cs" />
-    <Compile Include="..\AetherAprs.Android\Services\Transports\BluetoothAccessRequest.cs"
-             Link="Android\Services\Transports\BluetoothAccessRequest.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BlockingConnectTimeout.cs"
              Link="Android\Services\Transports\BlockingConnectTimeout.cs" />
     <Compile Include="..\AetherAprs.Android\Services\Transports\BlockingConnectRetry.cs"

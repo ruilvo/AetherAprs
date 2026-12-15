@@ -196,8 +196,6 @@ public static class DesignData
     {
         public bool IsLocationAvailable() => true;
 
-        public static Task<bool> RequestLocationPermissionAsync() => Task.FromResult(true);
-
         public Task<LocationData> GetCurrentLocationAsync(CancellationToken cancellationToken = default) =>
             // Return a fake location (Lisbon, Portugal coordinates as example)
             Task.FromResult(new LocationData

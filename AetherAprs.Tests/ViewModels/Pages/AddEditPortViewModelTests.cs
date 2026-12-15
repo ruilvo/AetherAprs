@@ -34,8 +34,6 @@ public sealed class AddEditPortViewModelTests : TestFixtureBase
     public async Task BleScanDoesNotReplaceRepeatedAdvertisementItems()
     {
         IBluetoothLeScanner scanner = Substitute.For<IBluetoothLeScanner>();
-        scanner.EnsurePermissionAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
         scanner.ScanAsync(Arg.Any<CancellationToken>())
             .Returns(_ => RepeatAdvertisementAsync(_.Arg<CancellationToken>()));
 

@@ -44,20 +44,15 @@ public sealed class FakeLocationCoordinator : ILocationCoordinator, IDisposable
     /// <summary>Gets how many times the worker was stopped by a release or a stop-all.</summary>
     public int StopCount { get; private set; }
 
-    /// <summary>Gets whether the operator was asked for the location permission.</summary>
-    public bool PermissionRequested { get; private set; }
-
     /// <inheritdoc />
     public event EventHandler<LocationSnapshot>? LocationChanged;
 
     /// <inheritdoc />
     public Task<bool> AcquireAsync(
         LocationPurpose purpose,
-        bool requestPermission = false,
         CancellationToken cancellationToken = default)
     {
         _acquisitions[purpose] = AcquisitionCount(purpose) + 1;
-        PermissionRequested |= requestPermission;
         return Task.FromResult(true);
     }
 

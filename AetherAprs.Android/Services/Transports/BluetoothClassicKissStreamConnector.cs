@@ -21,9 +21,7 @@ namespace AetherAprs.Android.Services.Transports;
 /// <summary>
 /// Connects a KISS byte stream over Bluetooth Classic SPP (RFCOMM).
 /// </summary>
-public sealed class BluetoothClassicKissStreamConnector(
-    IPermissionService permissions,
-    IPermissionAttentionReporter permissionAttention) : IKissStreamConnector
+public sealed class BluetoothClassicKissStreamConnector : IKissStreamConnector
 {
     private static readonly UUID SppUuid = UUID.FromString("00001101-0000-1000-8000-00805F9B34FB")!;
 

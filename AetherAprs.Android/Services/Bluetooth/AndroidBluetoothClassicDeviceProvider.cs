@@ -19,9 +19,7 @@ namespace AetherAprs.Android.Services.Bluetooth;
 /// <summary>
 /// Returns bonded Bluetooth Classic devices for SPP device picker UI.
 /// </summary>
-public sealed class AndroidBluetoothClassicDeviceProvider(
-    IPermissionService permissions,
-    IPermissionAttentionReporter permissionAttention) : IBluetoothClassicDeviceProvider
+public sealed class AndroidBluetoothClassicDeviceProvider : IBluetoothClassicDeviceProvider
 {
     public bool IsSupported => true;
 

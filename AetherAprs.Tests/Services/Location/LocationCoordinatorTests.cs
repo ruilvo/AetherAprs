@@ -53,17 +53,7 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
         Assert.Equal(2, coordinator.ActivePurposes.Count);
     }
 
-    [Fact]
-    public async Task AcquireAsync_WithPermission_RequestsItBeforeStarting()
-    {
-        FakeTrackingService tracking = new();
-        using LocationCoordinator coordinator = CreateCoordinator(tracking);
 
-        await coordinator.AcquireAsync(LocationPurpose.Map, requestPermission: true, TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, tracking.PermissionRequestCount);
-        Assert.Equal(1, tracking.StartCount);
-    }
 
     [Fact]
     public async Task Release_KeepsTheWorkerWhileAnotherPurposeIsHeld()
@@ -283,14 +273,6 @@ public sealed class LocationCoordinatorTests : TestFixtureBase
                 throw StartFailure;
             }
 
-            StartCount++;
-            IsTracking = true;
-            return Task.FromResult(Outcome);
-        }
-
-        public Task<LocationTrackingStart> RequestPermissionAndStartTrackingAsync()
-        {
-            PermissionRequestCount++;
             StartCount++;
             IsTracking = true;
             return Task.FromResult(Outcome);

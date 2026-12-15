@@ -73,7 +73,5 @@ public class ServiceProviderFactoryTests
             => throw new InvalidOperationException("Not available in test.");
 
         public bool IsLocationAvailable() => false;
-
-        public static Task<bool> RequestLocationPermissionAsync() => Task.FromResult(false);
     }
 }

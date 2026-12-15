@@ -154,7 +154,7 @@ internal static class StartupStepFactory
     {
         cancellationToken.ThrowIfCancellationRequested();
         await services.GetRequiredService<HomeViewModel>()
-            .StartLocationTrackingAsync(requestPermission: false)
+            .StartLocationTrackingAsync()
             .ConfigureAwait(false);
     }
 }

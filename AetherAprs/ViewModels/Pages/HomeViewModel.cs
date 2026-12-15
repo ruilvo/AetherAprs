@@ -354,18 +354,16 @@ public partial class HomeViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Starts location tracking for the map and for beaconing.
     /// </summary>
-    /// <param name="requestPermission">
-    /// Whether to ask for the location permission before starting. Permission is
-    /// requested once at launch (ADR-0037), so this should be <see langword="false"/>
-    /// for normal use. Only set to <see langword="true"/> if permission may not have
-    /// been requested yet.
-    /// </param>
-    public async Task StartLocationTrackingAsync(bool requestPermission = false)
+    /// <remarks>
+    /// Permission is requested once at launch (ADR-0037), so this should be
+    /// called without prompting. The location startup step handles this.
+    /// </remarks>
+    public async Task StartLocationTrackingAsync()
     {
         // The coordinator keeps one worker for every page that needs fixes, so this
         // only has to decide whether the permission prompt is part of this call.
         bool started = await _locationCoordinator
-            .AcquireAsync(LocationPurpose.Map, requestPermission)
+            .AcquireAsync(LocationPurpose.Map)
             .ConfigureAwait(true);
         if (!started)
         {

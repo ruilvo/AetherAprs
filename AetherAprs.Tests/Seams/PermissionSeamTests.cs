@@ -121,50 +121,7 @@ public sealed class PermissionSeamTests
             PermissionKindMapping.IsSatisfied(satisfaction, grants));
     }
 
-    [Fact]
-    public async Task BluetoothConnector_Denied_ReportsOnceAndThrows()
-    {
-        IPermissionService permissions = Substitute.For<IPermissionService>();
-        permissions.RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(PermissionRequestResult.Denied(PermissionKind.Bluetooth)));
-        IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            BluetoothAccessRequest.EnsureAsync(
-                permissions,
-                attention,
-                TestContext.Current.CancellationToken));
-
-        await permissions.Received(1).RequestAsync(
-            PermissionKind.Bluetooth,
-            Arg.Any<CancellationToken>());
-        attention.Received(1).Report(Arg.Is<PermissionRequestResult>(result =>
-            result.Kind == PermissionKind.Bluetooth &&
-            result.Outcome == PermissionOutcome.Denied));
-    }
-
-    [Fact]
-    public async Task BluetoothConnector_Granted_DoesNotPrompt()
-    {
-        IPermissionService permissions = Substitute.For<IPermissionService>();
-        permissions.RequestAsync(PermissionKind.Bluetooth, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(PermissionRequestResult.Granted(PermissionKind.Bluetooth)));
-        IPermissionAttentionReporter attention = Substitute.For<IPermissionAttentionReporter>();
-
-        await BluetoothAccessRequest.EnsureAsync(
-            permissions,
-            attention,
-            TestContext.Current.CancellationToken);
-
-        // The gateway owns the prompt; the connector asks it once and never calls a
-        // prompt path of its own.
-        await permissions.Received(1).RequestAsync(
-            PermissionKind.Bluetooth,
-            Arg.Any<CancellationToken>());
-        attention.Received(1).Report(Arg.Is<PermissionRequestResult>(result =>
-            result.Kind == PermissionKind.Bluetooth &&
-            result.Outcome == PermissionOutcome.Granted));
-    }
 
     /// <summary>
     /// The test's gateway: it delegates every kind to the same production queue,

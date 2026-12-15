@@ -64,15 +64,13 @@ public interface ILocationCoordinator : IDisposable
     /// first purpose, the worker starts.
     /// </summary>
     /// <param name="purpose">The reason the caller needs fixes.</param>
-    /// <param name="requestPermission">Ask the operator for the location permission before starting.</param>
-    /// <param name="cancellationToken">Cancels the permission request or start.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
     /// <returns>
     /// <see langword="true"/> when fixes will be delivered; <see langword="false"/>
     /// when the platform refused, in which case the purpose is not held.
     /// </returns>
     Task<bool> AcquireAsync(
         LocationPurpose purpose,
-        bool requestPermission = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>Releases <paramref name="purpose"/>. Releasing a purpose that is not held is a no-op.</summary>
@@ -166,7 +164,6 @@ public sealed class LocationCoordinator : ILocationCoordinator
     /// <inheritdoc />
     public async Task<bool> AcquireAsync(
         LocationPurpose purpose,
-        bool requestPermission = false,
         CancellationToken cancellationToken = default)
     {
         bool startWorker;
@@ -194,9 +191,7 @@ public sealed class LocationCoordinator : ILocationCoordinator
 
         try
         {
-            LocationTrackingStart outcome = requestPermission
-                ? await _trackingService.RequestPermissionAndStartTrackingAsync().ConfigureAwait(false)
-                : await _trackingService.StartTrackingAsync().ConfigureAwait(false);
+            LocationTrackingStart outcome = await _trackingService.StartTrackingAsync().ConfigureAwait(false);
 
             if (outcome is LocationTrackingStart.Started or LocationTrackingStart.AlreadyRunning)
             {
